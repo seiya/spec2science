@@ -147,8 +147,8 @@ _SCANNED_GLOBS = (
     (".", "CLAUDE.md"),
     # `("leaf_config", "**/*.json")` — the committed leaf launch configuration (issue #63) —
     # was scanned here until Z4 (issue #171) deleted the directory with the agentic leaf. Its
-    # §Scope bullet went in the same change, which is what the row below checks: every glob
-    # here maps 1:1 to a §Scope bullet, in both directions.
+    # §Scope bullet went in the same change. Every glob here maps 1:1 to a §Scope bullet; that
+    # mapping is kept by hand.
     # The dependency declaration and the CI workflow (issue #161). Same reason as the two root
     # documents above: these are where `linter`-,
     # `compiler`- and `language`-axis names are spelled, and an install line is exactly the kind
@@ -521,40 +521,6 @@ def measure(root: Path | None = None) -> dict[str, object]:
     """The regenerable half only. `direct_backend_imports` is deliberately absent — see
     `ALLOWLIST_PATH`."""
     return {"token_counts": token_counts(root)}
-
-
-#: How many of the declared axis names on one line make it a restatement of the list. Four of five
-#: rather than all five, so dropping one name is not an escape.
-_AXIS_LIST_QUORUM = 4
-
-
-def axis_list_restatements(root: Path) -> list[str]:
-    """Every markdown line under `root` that enumerates the axis list, outside its one owner.
-
-    Separator-agnostic by construction: it counts backticked axis NAMES on a line, not the commas
-    or slashes between them. The first version of this guard read two files by name and matched
-    one comma spelling — and the same branch then added two slash-separated restatements to
-    `README.md` and `docs/README.md` and one to `TODO.md`, none of which it could see. Taking a
-    `root` is what lets a synthetic tree drive it: with no violating file in this repository, a
-    guard that only ever runs here reports success whether or not it looks at anything.
-    """
-    canonical = (root / "docs" / "BACKEND_BOUNDARY.md").resolve()
-    offenders: list[str] = []
-    for path in sorted(root.rglob("*.md")):
-        rel = path.relative_to(root).as_posix()
-        # A run's State at any depth (`sample/workspace/` since issue #705 PR-2) is not a
-        # document.
-        if (rel.startswith((".git/", "docs/design/"))
-                or any(part.startswith("workspace") for part in path.relative_to(root).parts[:-1])):
-            continue
-        if path.resolve() == canonical:
-            continue
-        for lineno, line in enumerate(
-                path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-            quoted = set(re.findall(r"`([a-z_]+)`", line)) & set(registry.AXES)
-            if len(quoted) >= _AXIS_LIST_QUORUM:
-                offenders.append(f"{rel}:{lineno}")
-    return offenders
 
 
 def _load_baseline(path: Path | None = None) -> dict[str, object]:
@@ -1160,127 +1126,6 @@ class ScopePinTests(unittest.TestCase):
         self.assertEqual(pinned["skill_backend_shape"], _SKILL_BACKEND_SHAPE.pattern,
                          "the skill backend-location shape changed")
 
-    #: The heading that ends §Scope's IN-scope list. Everything after it is the "Out of scope,
-    #: each for a stated reason" list, and reading that as a declaration is how a glob under
-    #: `spec/` — a directory §Scope EXCLUDES — passed this row with no bullet (round 3).
-    _OUT_OF_SCOPE_MARKER = "Out of scope"
-
-    def _in_scope_section(self, document: str) -> str:
-        self.assertIn("## Scope", document,
-                      "docs/BACKEND_BOUNDARY.md no longer has a §Scope section")
-        section = document.split("## Scope", 1)[1].split("\n## ", 1)[0]
-        self.assertIn(
-            self._OUT_OF_SCOPE_MARKER, section,
-            "docs/BACKEND_BOUNDARY.md §Scope no longer carries its out-of-scope list; this row "
-            "cannot tell a declaration of scope from an exclusion")
-        return section.split(self._OUT_OF_SCOPE_MARKER, 1)[0]
-
-    @staticmethod
-    def _glob_is_declared(subdir: str, pattern: str, in_scope: str, root: Path) -> bool:
-        """Does `in_scope` name the glob `(subdir, pattern)`?
-
-        A module-level predicate called by BOTH the row below and its probe. The first version
-        inlined this expression in the row and re-implemented it in the probe, so nothing executed
-        the real predicate against a synthetic case — measured in round 3: replacing the row's
-        condition with `if False:` and emptying its loop both left the file green, i.e. the probe
-        that claims to witness this coupling witnessed nothing. That is the exact sin the sibling
-        `test_dependency_declaration` docstring says it avoided.
-
-        For a root-level glob the document may name the PATTERN (`requirements*.txt`) or the files
-        it actually matches (`requirements.txt` and `requirements-dev.txt`) — naming the real files
-        is what every other bullet does, and requiring the glob string refused that rewording.
-        """
-        if subdir != ".":
-            return subdir in in_scope
-        if pattern in in_scope:
-            return True
-        matched = sorted(p.name for p in (root).glob(pattern) if p.is_file())
-        return bool(matched) and all(name in in_scope for name in matched)
-
-    def test_every_scanned_glob_is_named_by_the_document_that_declares_the_scope(self) -> None:
-        """`docs/BACKEND_BOUNDARY.md` §Scope and `_SCANNED_GLOBS` say the same thing, checked.
-
-        `_SCANNED_GLOBS`'s own comment has claimed a 1:1 mapping onto §Scope's bullets since the
-        `leaf_config/` entry was added, and nothing enforced it — which is how the dependency
-        declaration came to be OUTSIDE the scan while §Scope neither listed it nor excluded it
-        with a stated reason (issue #161). Two round-2 reviewers had to verify the mapping by
-        hand, and deleting the new §Scope bullet left this file green.
-
-        Coupled by POINTER, not by wording: each glob's root path must appear somewhere in the
-        §Scope section. That is `spec2science-enforcement-change` rule 3-a's middle option, chosen
-        because §Scope is prose that explains each entry rather than a list of globs, and pinning
-        the prose would refuse every legitimate rewording. What it catches is the failure that
-        actually happened — a glob added with no bullet, or a bullet deleted while the glob stays.
-        What it does not catch is a bullet whose PROSE misdescribes its glob; that stays a review
-        matter and is said here rather than left to look covered.
-        """
-        document = (REPO_ROOT / "docs" / "BACKEND_BOUNDARY.md").read_text()
-        in_scope = self._in_scope_section(document)
-        missing = [
-            f"{subdir}/{pattern}" for subdir, pattern in _SCANNED_GLOBS
-            if not self._glob_is_declared(subdir, pattern, in_scope, REPO_ROOT)]
-        self.assertEqual(
-            [], missing,
-            "docs/BACKEND_BOUNDARY.md §Scope does not name every scanned glob, so the document "
-            "and the instrument disagree about what is measured. Add the bullet, with the reason "
-            f"the entry is in scope: {missing}")
-
-    def test_the_scope_coupling_notices_a_glob_with_no_bullet(self) -> None:
-        """The probe for the row above, DRIVING THE REAL PREDICATE.
-
-        The row is exactly the kind that goes vacuous silently — every needle it looks for is a
-        common word in a document about paths — and its first version could not have failed,
-        because this probe re-implemented the expression instead of calling it.
-
-        The `spec/` row is the one round 3 found: §Scope's out-of-scope list names `spec/` as
-        EXCLUDED, and a plain substring search over the whole section accepted a `spec` glob on the
-        strength of that sentence. The predicate is given only the in-scope half.
-
-        WHAT IS STILL NOT PINNED, measured rather than reasoned: replacing the consuming row's
-        condition with `if False` leaves this file green, and so does emptying
-        `RootFileCoverageTests`' computation. This probe pins the PREDICATE, not the row that
-        calls it — an assertion cannot witness its own weakening, which is the standing limit this
-        module's own docstring records for five other decisions here. It is covered by external
-        mutation runs and by review, not by anything inside the suite, and saying so is better
-        than letting a reader count these rows as self-witnessed.
-        """
-        holder = tempfile.TemporaryDirectory()
-        self.addCleanup(holder.cleanup)
-        root = Path(holder.name)
-        (root / "README.md").write_text("")
-        (root / "requirements.txt").write_text("")
-        (root / "requirements-dev.txt").write_text("")
-        in_scope = "- All Python under `tools/`.\n- `README.md`.\n"
-        for subdir, pattern, expected in (
-                ("tools", "**/*.py", True),          # a directory the list names
-                (".", "README.md", True),            # a root file the list names
-                (".", "requirements*.txt", False),   # a root glob it does not
-                (".github", "**/*", False),          # a directory it does not
-                ("spec", "**/*.yaml", False)):       # named only by the EXCLUSION list
-            with self.subTest(glob=f"{subdir}/{pattern}"):
-                self.assertEqual(
-                    self._glob_is_declared(subdir, pattern, in_scope, root), expected)
-        # A root glob may be declared by the FILES it matches rather than by the pattern.
-        by_filename = "- `requirements.txt` and `requirements-dev.txt`, the declaration.\n"
-        self.assertTrue(
-            self._glob_is_declared(".", "requirements*.txt", by_filename, root))
-        self.assertFalse(
-            self._glob_is_declared(".", "requirements*.txt",
-                                   "- `requirements.txt` alone.\n", root),
-            "naming only SOME of the files a glob matches must not count as declaring it")
-
-    def test_the_in_scope_slice_stops_at_the_exclusion_list(self) -> None:
-        """The bound the row above rests on, self-tested. Without it the predicate is handed the
-        exclusion list too, and a bullet saying a directory is OUT of scope reads as a
-        declaration that it is in."""
-        section = self._in_scope_section(
-            "## Scope\n- `tools/`.\n\nOut of scope, each for a stated reason:\n- `spec/`.\n")
-        self.assertIn("tools/", section)
-        self.assertNotIn("spec/", section)
-        with self.assertRaises(AssertionError) as caught:
-            self._in_scope_section("## Scope\n- `tools/`.\n")
-        self.assertIn("no longer carries its out-of-scope list", str(caught.exception))
-
     def test_the_token_classes_match_the_pinned_patterns(self) -> None:
         # Patterns, not names. Pinning names alone left the alternative level open: dropping
         # `\bgcc\b` from `compiler-driver` together with its probe shed 13 occurrences, failed
@@ -1456,41 +1301,6 @@ class ScannedSetTests(unittest.TestCase):
              "skills/some-skill/scripts/emit.py", "skills/some-skill/SKILL.md",
              "tools/prompt_templates/leaf.txt",
              "README.md", "AGENTS.md", "CLAUDE.md"},
-            found)
-
-    def test_the_axis_list_detector_flags_a_restatement_whatever_its_separators(self) -> None:
-        """A positive control, because this repository contains no violating line.
-
-        A guard with nothing to find reports success whether or not it looks: narrowing it back
-        to two named files, or back to matching one comma spelling, both left the suite green.
-        The three spellings below are the ones actually written on this branch — commas, slashes,
-        and a table cell — plus the near-miss that must NOT be flagged.
-        """
-        import tempfile
-        names = sorted(registry.AXES)
-        commas = ", ".join(f"`{n}`" for n in names)
-        slashes = " / ".join(f"`{n}`" for n in names)
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            (tmp / "docs").mkdir()
-            (tmp / "docs" / "BACKEND_BOUNDARY.md").write_text(
-                f"The declared axes are {commas}.\n", encoding="utf-8")
-            (tmp / "README.md").write_text(f"| doc | knowledge of {slashes} |\n", encoding="utf-8")
-            (tmp / "docs" / "README.md").write_text(
-                f"10. BACKEND_BOUNDARY.md (a {slashes} model)\n", encoding="utf-8")
-            (tmp / "TODO.md").write_text(f"a registry declaring {commas}\n", encoding="utf-8")
-            # Four of the five names — the exact evasion `_AXIS_LIST_QUORUM` is chosen for, and
-            # the reason it is 4 rather than 5. Setting the constant to 5 was free before this.
-            four = ", ".join(f"`{n}`" for n in names[:4])
-            (tmp / "docs" / "four_of_five.md").write_text(f"axes: {four}\n", encoding="utf-8")
-            (tmp / "docs" / "innocent.md").write_text(
-                f"the `{names[0]}` axis and the `{names[1]}` axis and `{names[2]}`\n",
-                encoding="utf-8")
-            (tmp / "docs" / "design").mkdir()
-            (tmp / "docs" / "design" / "note.md").write_text(f"{commas}\n", encoding="utf-8")
-            found = axis_list_restatements(tmp)
-        self.assertEqual(
-            ["README.md:1", "TODO.md:1", "docs/README.md:1", "docs/four_of_five.md:1"],
             found)
 
     def test_the_declared_exclusions_are_all_reachable(self) -> None:
@@ -1820,32 +1630,6 @@ class TokenClassReachTests(unittest.TestCase):
 
 class RegistryConsistencyTests(unittest.TestCase):
     """The registry's own claims, checked against itself and against the import system."""
-
-    def test_the_canonical_document_lists_exactly_the_declared_axes(self) -> None:
-        """One owner for the axis list, compared rather than restated.
-
-        Three documents spelled the five names and nothing checked them: adding a sixth axis to
-        `AXES` left all three stale with the full suite green. `AGENTS.md` and `docs/GLOSSARY.md`
-        now cite the canonical §Definitions bullet instead of repeating it, and that bullet is
-        read here. The parse is deliberately narrow — the backticked names in the sentence that
-        begins "The declared axes are" — so a rewrite that drops the list fails rather than
-        silently matching nothing.
-        """
-        doc = (REPO_ROOT / "docs" / "BACKEND_BOUNDARY.md").read_text(encoding="utf-8")
-        match = re.search(r"The\s+declared\s+axes\s+are\s+(.+?)\.\s", doc, re.DOTALL)
-        self.assertIsNotNone(match, "docs/BACKEND_BOUNDARY.md no longer lists the declared axes")
-        listed = set(re.findall(r"`([a-z_]+)`", match.group(1)))
-        self.assertEqual(set(registry.AXES), listed)
-        # And nowhere else may enumerate it. Checked over EVERY markdown file in the tree, with a
-        # separator-agnostic rule (a line quoting four or more axis names), because the first
-        # version of this guard read two named files for one comma spelling — and the same branch
-        # then added two slash-separated restatements to `README.md` and `docs/README.md`, plus
-        # one in `TODO.md`, none of which it could see. A guard that names its subjects is a
-        # sample; this one enumerates the corpus.
-        self.assertEqual(
-            [], axis_list_restatements(REPO_ROOT),
-            "these lines enumerate the axis list, which has one owner "
-            "(docs/BACKEND_BOUNDARY.md §Definitions); cite that section instead")
 
     def test_every_axis_has_at_least_one_backend(self) -> None:
         for axis in registry.AXES:

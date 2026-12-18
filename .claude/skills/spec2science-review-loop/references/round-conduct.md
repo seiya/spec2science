@@ -383,7 +383,9 @@ It was failing on paths under `.claude/worktrees/agent-…`, i.e. on the agents'
 tree, not on anything the branch changed. `git worktree remove` on the three paths made the
 row green, with no other change. The paths were found by running the failing row serially and
 reading its assertion. The rule in SKILL.md therefore puts the removal between taking the
-commits and the next suite run. Nothing in the diff points at the cause.
+commits and the next suite run. Nothing in the diff points at the cause. (That row was deleted
+in stage 3 of the test-suite trim, 2026-12-19, as a document-agreement check; a row that walks
+the whole tree can still trip on a leftover worktree the same way.)
 
 ## Hand-resolved cherry-picks keep the agent's message (issue #643 PR-4, PR #670, 2026-11-18)
 
