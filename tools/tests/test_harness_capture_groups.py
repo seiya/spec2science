@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+import pytest
 import yaml
 
 from tools import capture_store
@@ -614,19 +615,23 @@ class _SeriesChunkRows:
         self.assertEqual(chunks(self.clean[-1]), [f"{CASE}__{i}.json" for i in range(3)])
 
 
+@pytest.mark.e2e
 class FortranCpuCaptureGroupTests(_CaptureGroupRows, _SeriesChunkRows, unittest.TestCase):
     harness = staticmethod(_fortran_cpu)
 
 
+@pytest.mark.e2e
 class FortranCpuMpiCaptureGroupTests(_CaptureGroupRows, _SeriesChunkRows, unittest.TestCase):
     harness = staticmethod(_fortran_cpu_mpi)
 
 
 @skip_probes.skip_unless_installed("cuda_compiler_driver")
+@pytest.mark.e2e
 class CppGpuCaptureGroupTests(_CaptureGroupRows, _SeriesChunkRows, unittest.TestCase):
     harness = staticmethod(_cpp_gpu)
 
 
+@pytest.mark.e2e
 class FortranCpuNetcdfCaptureGroupTests(_CaptureGroupRows, unittest.TestCase):
     harness = staticmethod(_fortran_cpu_netcdf)
 
@@ -692,6 +697,14 @@ class FortranCpuNetcdfCaptureGroupTests(_CaptureGroupRows, unittest.TestCase):
         # (The stub quality check's own lines went with issue #643: the gate no longer re-reads
         # the conductor's quality_check.json.)
         self.assertEqual(got, [])
+
+
+class FortranCpuNetcdfFanoutGateTests(unittest.TestCase):
+    """The netcdf fanout case's predicate through the TestContract gates: no build, so it stays
+    in the default suite while `FortranCpuNetcdfCaptureGroupTests` is in the `e2e` tier."""
+
+    def setUp(self) -> None:
+        self.h = _fortran_cpu_netcdf()
 
     def test_the_fanout_predicate_passes_the_test_contract_stage_gates(self) -> None:
         """As `CaptureGroupDocumentTests` holds the capture-group case's: a gate that came to

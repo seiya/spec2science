@@ -19,7 +19,8 @@ What this script reproduces:
 * Every `CLAUDE*` and `CODEX*` variable an agent session sets, and `PYTEST_ADDOPTS` /
   `PYTEST_PLUGINS`, are removed. The MPI oversubscription and OpenBLAS thread settings match
   CI's suite step.
-* CI's guard: a pristine collection (`-o addopts=`, nothing selecting) is counted first, and
+* CI's guard: a pristine collection (`-o addopts=`, `--e2e`, nothing selecting; less the
+  `e2e` tier's count when the run is without `--e2e`) is counted first, and
   the run fails unless the report holds exactly that many `<testcase>` elements and none of them
   carries a `<failure>` or `<error>` — so a subset selected by `pytest.ini`'s `addopts`, a
   plugin or anything else, and a failure whose exit status a hook rewrote, read red, as they do
@@ -37,7 +38,7 @@ operator's home", not "green in CI".
 
 Run from the checkout root:
 
-    python3 .claude/skills/spec2science-verification/scripts/ci_shape_suite.py [--jobs N] [--keep]
+    python3 .claude/skills/spec2science-verification/scripts/ci_shape_suite.py [--jobs N] [--e2e] [--keep]
 
 The temporary directory is removed at exit unless `--keep` is given.
 Exit status: 0 only when the suite exited 0, the report holds the pristine number of tests and
@@ -145,6 +146,8 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--jobs", type=int, default=24,
                         help="pytest-xdist workers (default 24; CI uses 4; 0 runs serially)")
+    parser.add_argument("--e2e", action="store_true",
+                        help="also run the tests marked e2e (both the collection and the run)")
     parser.add_argument("--keep", action="store_true",
                         help="keep the temporary HOME, shim and report (removed by default)")
     args = parser.parse_args(argv)
@@ -179,18 +182,34 @@ def _run(args: argparse.Namespace, hide: set[str], root: Path,
         return 2
     print(f"hidden: {', '.join(sorted(hide))}; HOME={home}; jobs={args.jobs}")
 
-    pristine = runner([sys.executable, "-m", "pytest", "tools/tests", "--collect-only", "-q",
-                       "-o", "addopts=", "-p", "no:cacheprovider"],
+    e2e = ["--e2e"] if getattr(args, "e2e", False) else []
+
+    def collected(*extra: str) -> str:
+        """The leading field of pytest's count line, `--e2e` always given: nothing deselects."""
+        proc = runner([sys.executable, "-m", "pytest", "tools/tests", "--collect-only", "-q",
+                       "-o", "addopts=", "-p", "no:cacheprovider", "--e2e", *extra],
                       env=env, capture_output=True, text=True, check=False)
-    tail = [line for line in pristine.stdout.splitlines() if line.strip()]
-    first = tail[-1].split()[0] if tail else ""
-    if pristine.returncode != 0 or not first.isdigit():
-        print("the pristine collection failed:\n" + pristine.stdout[-2000:], file=sys.stderr)
+        tail = [line for line in proc.stdout.splitlines() if line.strip()]
+        if proc.returncode != 0:
+            print(f"collecting {' '.join(extra) or 'the suite'} exited {proc.returncode}:\n"
+                  + (proc.stdout + proc.stderr)[-2000:], file=sys.stderr)
+            return ""
+        return tail[-1].split()[0] if tail else ""
+
+    first = collected()
+    if not first.isdigit():
+        print(f"the pristine collection failed or selected a subset: {first!r}", file=sys.stderr)
         return 2
     expected = int(first)
+    if not e2e:
+        tier = collected("-m", "e2e").split("/")[0]
+        if not tier.isdigit():
+            print("the e2e tier's collection failed", file=sys.stderr)
+            return 2
+        expected -= int(tier)
 
     cmd = [sys.executable, "-m", "pytest", "tools/tests", "-q", "-p", "no:randomly", "-rfEs",
-           f"--junitxml={report}"]
+           f"--junitxml={report}", *e2e]
     if args.jobs > 0:
         if importlib.util.find_spec("xdist") is None:
             print("pytest-xdist is not installed: pass --jobs 0", file=sys.stderr)

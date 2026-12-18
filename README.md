@@ -129,28 +129,24 @@ They are the sample Project's, under `sample/spec/`. `sample/spec/registry/spec_
 
 ## Tests
 
-From the framework checkout, run the full suite in parallel with pytest-xdist.
-The examples use 12 workers. Adjust the count to the cores available for the run.
+From the framework checkout, run the default suite in parallel with pytest-xdist.
+The examples use 4 workers; adjust the count to the cores available for the run.
 
 ```bash
-python3 -m pytest tools/tests/ -q -n 12
+python3 -m pytest tools/tests/ -q -n 4
 ```
 
-For local feedback between edits, omit the scripted end-to-end workflow runs and the
-wall-clock deadline tests.
+The end-to-end runs (scripted workflow runs, seeded defects through a whole harness or
+driver, real leaf CLIs) are marked `e2e` and left out unless `--e2e` is given, a node id
+included. Run them before a change to the workflow, and label its pull request `e2e` so
+CI runs them too (`docs/DEVELOPMENT.md` §Test suite budget).
 
 ```bash
-python3 -m pytest tools/tests/ -q -n 12 -m "not workflow_e2e and not slow"
+python3 -m pytest tools/tests/ -q -n 12 --e2e -m e2e
+python3 -m pytest -q --e2e tools/tests/test_fake_leaf.py::FakeLeafTests::test_compile_to_validate
 ```
 
-When editing the workflow, run the relevant end-to-end scenario directly. For example,
-this test exercises the sample component and its harness from Compile through Validate.
-
-```bash
-python3 -m pytest -q tools/tests/test_fake_leaf.py::FakeLeafTests::test_compile_to_validate
-```
-
-Both groups run by default and in CI. A bare `pytest` runs the full suite serially.
+A bare `pytest` runs the default suite serially.
 `pytest.ini` sets `testpaths` to `tools/tests` and disables the `randomly` plugin.
 
 The review instrument under `.claude/skills/` — `spec2science-verification/scripts/mutation_check.py` —

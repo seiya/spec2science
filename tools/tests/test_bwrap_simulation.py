@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+import pytest
 import yaml
 
 from tools import capture_store, leaf_netns
@@ -48,6 +49,7 @@ from tools.orchestration_runtime import (
     build_lineage_bwrap_profile,
     render_bwrap_command,
 )
+from tools.tests.orchestration_fixtures import _bwrap_usable
 from tools.tests import skip_probes
 from tools.tests.http_stand_ins import ScriptedMessagesApi, start_serving
 from tools.tests.llm_samples import sample_config_with, workshop_yaml
@@ -116,23 +118,6 @@ def _bwrap_stdout(cmd: list[str], *, timeout: int = 90) -> str:
             f"stdout: {res.stdout.strip() or '(empty)'}\n"
             f"argv[0:6]: {cmd[:6]}")
     return res.stdout
-
-
-def _bwrap_usable() -> bool:
-    if shutil.which("bwrap") is None:
-        return False
-    binds: list[str] = []
-    for p in ("/usr", "/bin", "/lib", "/lib64"):
-        if Path(p).exists():
-            binds += ["--ro-bind", p, p]
-    try:
-        r = subprocess.run(
-            ["bwrap", *binds, "--dev", "/dev", "--", "/bin/true"],
-            capture_output=True, timeout=15,
-        )
-        return r.returncode == 0
-    except Exception:
-        return False
 
 
 def _prepared_lineage(test: unittest.TestCase, repo: Path, orch: str, backend: str,
@@ -2274,6 +2259,7 @@ _ScriptedApi = ScriptedMessagesApi
 
 
 @skip_probes.skip_unless_installed("claude")
+@pytest.mark.e2e
 class WorkshopLeafCliTests(unittest.TestCase):
     """UNBILLED (issue #534 PR-2): the real claude CLI under a workshop leaf's launch shape —
     the production argv (`Conductor.leaf_command` with the wrapper's `--mcp-config`) under the
@@ -2839,6 +2825,7 @@ def _exec_call(js: str, n: int = 1) -> dict:
             "name": "exec", "input": js}
 
 
+@pytest.mark.e2e
 class _CodexLeafCliCase(unittest.TestCase):
     """The fixture of the two codex workshop CLI classes below: a lineage home under the homes
     root, the operator's codex auth, the scripted Responses-API stand-in, and the production

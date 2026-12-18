@@ -169,6 +169,10 @@ def pytest_addoption(parser) -> None:
              "a serial run reports the rest as deselected. "
              "CI runs the N shards as parallel jobs and checks that together they ran every "
              "collected test.")
+    parser.addoption(
+        "--e2e", action="store_true", default=False,
+        help="also run the tests marked `e2e` (whole-workflow runs, seeded-defect runs, real "
+             "leaf CLIs). Without it they are deselected; `-m e2e --e2e` runs them alone.")
 
 
 def _suite_shard(config) -> tuple[int, int] | None:
@@ -217,16 +221,30 @@ def pytest_configure_node(node) -> None:
     node.workerinput["suite_dist"] = node.config.option.dist
 
 
+def pytest_itemcollected(item) -> None:
+    """A scripted workflow run (`workflow_e2e`) is end to end by definition: it carries `e2e`,
+    so `-m e2e` selects it too."""
+    if item.get_closest_marker("workflow_e2e") and not item.get_closest_marker("e2e"):
+        item.add_marker("e2e")
+
+
 def pytest_collection_modifyitems(config, items) -> None:
     """Spread scripted workflow runs across worksteal's contiguous initial queues.
 
     At 76d91ef5 with 12 workers, the 63 workflow cases accounted for 3,543 of
     4,926 aggregate test seconds. Pytest collects them together in one module.
 
-    `--suite-shard I/N` first keeps every Nth test of the collection order, so each file's
-    expensive rows, which sit next to each other, are dealt across the shards. Every xdist
+    Tests marked `e2e` are deselected first unless `--e2e` is given (the default suite's time
+    budget is `docs/DEVELOPMENT.md` §Test suite budget). `--suite-shard I/N` then keeps every
+    Nth test of the collection order, so each file's expensive rows, which sit next to each
+    other, are dealt across the shards. Every xdist
     worker collects the same items and keeps the same ones.
     """
+    if not config.getoption("--e2e"):
+        e2e = [item for item in items if item.get_closest_marker("e2e")]
+        if e2e:
+            config.hook.pytest_deselected(items=e2e)
+            items[:] = [item for item in items if not item.get_closest_marker("e2e")]
     shard = _suite_shard(config)
     if shard is not None:
         index, count = shard

@@ -185,16 +185,23 @@ class RunWiringTests(unittest.TestCase):
         self.work.mkdir()
         self.calls: list[tuple[list[str], dict[str, str]]] = []
 
+    E2E = 2  # the tier's size in the stub's collection
+
     def _runner(self, ran: int, suite_rc: int = 0, check_rc: int = 0, pristine_rc: int = 0,
-                failed: int = 0):
+                failed: int = 0, stray_deselect: int = 0):
         def run(cmd, env, **_kwargs):
             self.calls.append((list(cmd), dict(env)))
             if "--collect-only" in cmd:
                 # The checkout's addopts would select a subset; only `-o addopts=` gives the
                 # pristine count. The ids come first, the count line last, as pytest prints.
                 pristine = "-o" in cmd and cmd[cmd.index("-o") + 1] == "addopts="
-                count = self.PRISTINE if pristine else ran
-                out = "tools/tests/test_a.py::T::t\n\n" + f"{count} tests collected in 0.1s\n"
+                total = self.PRISTINE + self.E2E if pristine and "--e2e" in cmd else ran
+                kept = total - stray_deselect
+                if "e2e" in cmd:  # `-m e2e` (argv[1] is the interpreter's own `-m`)
+                    kept = self.E2E
+                line = (f"{kept} tests collected" if kept == total else
+                        f"{kept}/{total} tests collected ({total - kept} deselected)")
+                out = "tools/tests/test_a.py::T::t\n\n" + line + " in 0.1s\n"
                 return subprocess.CompletedProcess(cmd, pristine_rc, out, "")
             if "tools.tests.skip_probes" in cmd:
                 return subprocess.CompletedProcess(cmd, check_rc, "skipped=0 accepted=0 refused=0\n", "")
@@ -206,19 +213,35 @@ class RunWiringTests(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, suite_rc, "3 passed\n", "")
         return run
 
-    def _go(self, **kw) -> int:
-        args = argparse.Namespace(jobs=0, keep=False)
+    def _go(self, e2e: bool = False, **kw) -> int:
+        args = argparse.Namespace(jobs=0, keep=False, e2e=e2e)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return ci_shape_suite._run(args, {"claude"}, self.work, environ=self.operator,
                                        runner=self._runner(**kw))
 
     def test_green_run_and_every_subprocess_gets_the_reduced_environment(self) -> None:
         self.assertEqual(self._go(ran=self.PRISTINE), 0)
-        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(len(self.calls), 4)
         for cmd, env in self.calls:
             with self.subTest(cmd=cmd[:4]):
                 self.assertEqual(env["HOME"], str(self.work / "home"))
                 self.assertIsNone(shutil.which("claude", path=env["PATH"]))
+
+    def test_e2e_reaches_both_the_collection_and_the_run(self) -> None:
+        for e2e in (False, True):
+            self.calls.clear()
+            shutil.rmtree(self.work)
+            self.work.mkdir()
+            with self.subTest(e2e=e2e):
+                self.assertEqual(self._go(e2e=e2e, ran=self.PRISTINE + e2e * self.E2E), 0)
+                suite = next(cmd for cmd, _ in self.calls if "--junitxml" in " ".join(cmd))
+                self.assertEqual("--e2e" in suite, e2e)
+
+    def test_the_default_suite_is_the_pristine_total_less_the_tier(self) -> None:
+        self.assertEqual(self._go(ran=self.PRISTINE + self.E2E), 1)
+
+    def test_a_deselection_in_the_pristine_collection_is_two(self) -> None:
+        self.assertEqual(self._go(ran=self.PRISTINE, stray_deselect=1), 2)
 
     def test_a_failed_suite_is_one(self) -> None:
         self.assertEqual(self._go(ran=self.PRISTINE, suite_rc=1), 1)

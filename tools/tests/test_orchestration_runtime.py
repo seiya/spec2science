@@ -187,7 +187,7 @@ from tools.tests.target_fixtures import SAMPLE_ROOT
 # ONE answer to "can bwrap actually run here", shared with test_bwrap_simulation.py:
 # `shutil.which` alone says the binary exists, not that unprivileged user namespaces
 # are permitted, and the two would drift into disagreeing about the same host.
-from tools.tests.test_bwrap_simulation import _bwrap_usable
+from tools.tests.orchestration_fixtures import _bwrap_usable
 
 
 

@@ -25,13 +25,29 @@ on:
   # at the operator's expense. A change that also touches any other path runs as before.
   # `workflow_dispatch` is the manual run for when one is wanted anyway
   # (`gh workflow run tests.yml --ref <branch>`); it runs the branch head, not the merge.
+  #
+  # E2E: the tests marked `e2e` (`docs/DEVELOPMENT.md` §Test suite budget) run only when asked
+  # for — a pull request carrying the `e2e` label (adding the label starts a run; every later
+  # push re-runs them while it stays), or `workflow_dispatch` with `e2e: true`. A run that adds
+  # them runs the default suite too, in the same shards.
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths-ignore:
       - ".claude/skills/**"
   workflow_dispatch:
+    inputs:
+      e2e:
+        description: "also run the tests marked e2e"
+        type: boolean
+        default: false
+
+env:
+  E2E_FLAG: ${{ ((github.event_name == 'workflow_dispatch' && inputs.e2e) || contains(github.event.pull_request.labels.*.name, 'e2e')) && '--e2e' || '' }}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A run started by a label other than `e2e` skips every job, so it takes a group of its own:
+  # in the branch's group it would cancel the run that is measuring the head.
+  group: ${{ github.workflow }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'e2e') && github.run_id || github.ref }}
   # Superseded pushes to a branch are cancelled; a run on `main` (only `workflow_dispatch` starts
   # one) is not, because it is the record for that commit and there is nothing later to read it
   # from.
@@ -52,6 +68,8 @@ jobs:
     # the wrong one — the profile is what confines a leaf in production, and widening it for a CI
     # image is exactly the shape this repository calls a leaf shortcut when a leaf does it.
     runs-on: ubuntu-22.04
+    # A label other than `e2e` changes nothing the suite reads.
+    if: github.event.action != 'labeled' || github.event.label.name == 'e2e'
     # THREE SHARDS, each a job of its own on its own runner: `--suite-shard I/3` keeps every
     # third collected test (`tools/tests/conftest.py`). One four-CPU runner is CPU-bound on this
     # suite — measured 2026-12-15 at 9ea04896 on four pinned cores of the development host:
@@ -138,12 +156,22 @@ jobs:
       - name: Collect the suite under a pristine configuration
         # The GUARD'S REFERENCE, taken before the suite runs and deliberately not through the same
         # configuration: `-o addopts=` discards `pytest.ini`'s, and `PYTEST_ADDOPTS` is unset for
-        # this command only. What it produces is the number of tests pytest would collect with
-        # nothing selecting a subset. Every shard takes it, on its own runner, and
-        # `suite-complete` requires the shards to agree on it.
+        # this command only. It collects with `--e2e`, so nothing may print `N/M … deselected`:
+        # a deselection there is something selecting a subset, and the step fails. Without
+        # `$E2E_FLAG` the reference is that total less the `e2e` tier's own count, which
+        # `tools/tests/conftest.py` deselects on the run's side. Every shard takes it, on its
+        # own runner, and `suite-complete` requires the shards to agree on it.
         run: |
-          count=$(env -u PYTEST_ADDOPTS python3 -m pytest tools/tests/ \
-            --collect-only -q -o addopts= -p no:cacheprovider | tail -1 | cut -d' ' -f1)
+          collect() { env -u PYTEST_ADDOPTS python3 -m pytest tools/tests/ --e2e "$@" \
+            --collect-only -q -o addopts= -p no:cacheprovider | tail -1 | cut -d' ' -f1; }
+          total=$(collect)
+          case "$total" in ''|*[!0-9]*)
+            echo "::error::the pristine collection selected a subset: $total" >&2; exit 1;; esac
+          count=$total
+          if [ -z "$E2E_FLAG" ]; then
+            e2e=$(collect -m e2e | cut -d/ -f1)
+            count=$((total - e2e))
+          fi
           mkdir -p "${{ runner.temp }}/shard"
           printf '{"shard": %s, "collected": %s}\n' "${{ matrix.shard }}" "$count" \
             > "${{ runner.temp }}/shard/reference.json"
@@ -177,7 +205,7 @@ jobs:
         # review loop's mutation check, whose baseline is one serial run. The guards read
         # the report and the collected count, which `-n` changes neither of.
         run: >
-          python3 -m pytest tools/tests/ -n 4 -q -rs
+          python3 -m pytest tools/tests/ -n 4 -q -rs ${{ env.E2E_FLAG }}
           --suite-shard ${{ matrix.shard }}/${{ strategy.job-total }}
           --junitxml="${{ runner.temp }}/shard/pytest-report.xml"
 
@@ -273,7 +301,7 @@ jobs:
     # rather than skipping it or leaving it green beside a red shard: the run is red either way,
     # and this job is the one place that states the whole suite's outcome.
     needs: suite
-    if: always()
+    if: always() && (github.event.action != 'labeled' || github.event.label.name == 'e2e')
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:

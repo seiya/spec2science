@@ -603,7 +603,7 @@ class BuildAndRunTests(_Fixture):
     def test_the_build_and_run_under_the_wrapper_s_sandbox_with_a_cleared_environment(
             self) -> None:
         from tools.orchestration_runtime import render_wrapper_sandbox_prefix
-        from tools.tests.test_bwrap_simulation import _bwrap_usable
+        from tools.tests.orchestration_fixtures import _bwrap_usable
         self.assertTrue(_bwrap_usable(), "bwrap is absent or unprivileged user namespaces "
                         "are disabled; see docs/BWRAP_ENABLEMENT.md")
         resolved = self.resolved()
