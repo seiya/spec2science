@@ -111,8 +111,9 @@ _RUNNER = textwrap.dedent('''\
             print("frame %02d " % i + "x" * 300, file=sys.stderr)
         print("launcher summary: one process exited", file=sys.stderr)
         sys.exit(3)
-    # A run that leaves a symbolic link among its captures (issue #764).
-    if os.environ.get("LINK_CAPTURE"):
+    # A run that leaves a symbolic link among its captures (issue #764): every run, or the one
+    # `LINK_CAPTURE` names as `SECRET_FAIL` does.
+    if os.environ.get("LINK_CAPTURE") in ("1", _here):
         os.symlink(cases[0] + ".json", "raw/state_snapshots/linked.json")
     sys.exit(int(os.environ.get("RUNNER_RC") or 0))
 ''')
@@ -521,6 +522,30 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                 self.assertNotIn("SECRET-", quality)
                 self.assertIn("    the first case with no final record was c_beta: inputs ",
                               excerpt)
+
+    def test_a_shape_whose_directory_is_refused_names_no_case_and_no_entry(self) -> None:
+        """A sweep shape that leaves a symbolic link among its captures (issue #764) fails, and
+        the host reads nothing in its directory: on a node whose runner the host renders its
+        row records that the case is not known (`case_known: false`) rather than reading the
+        store through the link, and the excerpt names neither a case nor the entry, whose path
+        the operator reads in `stderr.log`."""
+        shape = self.n.target.sweep_shapes[0]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                wc.Conductor, "_conductor_authors_runner", return_value=True):
+            n = _Node(tmp, site=Site(LOCAL_SITE, ("cpu",)))
+            self.assertEqual(n.execute(LINK_CAPTURE=f"threads={shape.threads_per_rank}")
+                             ["returncode"], 0)
+            quality = json.loads((n.node_dir / "quality_check.json").read_text())
+            record = {r["label"]: r for r in quality["shapes"]}[shape.label]["run_failure"]
+            self.assertIs(record["case_known"], False)
+            self.assertNotIn("case_id", record)
+            self.assertTrue(record["error"].startswith(wc.RUN_DIR_ENTRY_REFUSED), record)
+            excerpt = json.loads((n.node_dir / "trial_meta.json").read_text())[
+                "failure_excerpt"]
+            self.assertIn("    the first case with no final record is not known: the host did "
+                          "not read the run's directory", excerpt)
+            self.assertNotIn("linked.json", excerpt)
+            self.assertIn("linked.json", (n.node_dir / "stderr.log").read_text())
 
     def test_a_reference_that_exits_non_zero_fails_with_no_further_shape(self) -> None:
         """Issue #674: on a target with neither a sweep shape nor a checked row, a quality-check
