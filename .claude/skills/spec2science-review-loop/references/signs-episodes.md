@@ -492,7 +492,8 @@ running the command it implied, so on a deletion or prose diff that has to be as
 is not what the sentence says".
 
 **The one functional defect on the branch, and which rule names it.** The move took 70 test names
-out of the glob `test_every_test_this_change_cites_by_name_exists` builds its vocabulary from, so a
+out of the glob `test_every_test_this_change_cites_by_name_exists` (deleted by the test-budget
+pruning PR) built its vocabulary from, so a
 citation of any of them was reported as pointing at nothing — a false RED telling the author to
 delete a correct pointer. The rule that names this is the sibling skill's rule 1-b, "MOVING a fact
 is deleting a defense you never classified … before moving a fact between structures, list the
