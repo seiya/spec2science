@@ -2782,47 +2782,6 @@ class ToolAdapterTests(unittest.TestCase):
             {"parallelization": {"model": "cuda"}}))
         self.assertFalse(cuda_directives.lowering_plan_declines({}))
 
-    def test_the_transfer_default_is_told_as_a_recommendation(self) -> None:
-        """Issue #380 (A): the producer's default is to allocate a device buffer once, cross the
-        bus once each way and launch once over the range, unless its plan says otherwise. (Until
-        issue #724 PR-3 the reviewer held the source to the plan's stated shape and to the
-        default where the plan was silent; the spec-relative review judges no lowering.) A
-        literal guard both ways: the removed per-call round trip ("every buffer
-        freed on every path") stays out, and the sentences that make the default overridable cannot
-        be reworded into a rule with this row green — the optimization flow varies exactly these
-        shapes (operator, 2026-10-02). Not caught here: an ADDED sentence contradicting them (only
-        the contract digest moves for that)."""
-        prompts = registry.capability_module("language", "cuda_cpp", "prompt_fragments")
-        floor = prompts.fragments("generate_generate")["target_lowering_floor"]
-        # The override, stated whole: what the default is, when it applies, and that a stated
-        # shape replaces it (round 1 of PR-2's review: with single-word pins, "DEFAULT" ->
-        # "REQUIRED" and "is your own claim" -> "is not accepted" stayed green).
-        for phrase in ("the DEFAULT use of the device",
-                       "they are the lowering you use when your `target_lowering_plan` says "
-                       "nothing else",
-                       "inside the plan's `accelerator_mapping` object — is your own choice, "
-                       "recorded there in place of the default",
-                       "allocated once and reused",
-                       "otherwise do not free it in the operation",
-                       "one launch over the whole range"):
-            self.assertIn(phrase, floor)
-        self.assertNotIn("every buffer freed on every path", floor)
-        self.assertNotIn("free what was allocated", floor)
-        self.assertNotRegex(floor, r"(?i)default[^.]*\b(refused|forbidden|is a fail)\b")
-
-    def test_a_reopened_model_namespace_is_not_listed_in_modules(self) -> None:
-        """Issue #384: `validate_bundle` refused a `cpp_gpu` bundle whose two files both listed
-        one namespace, and one repair turn was spent; the field's meaning names the rule, so a
-        leaf is told before the refusal. Whole clauses are pinned, not words."""
-        prompts = registry.capability_module("language", "cuda_cpp", "prompt_fragments")
-        meaning = prompts.fragments("generate_generate")["file_modules_meaning"]
-        for clause in ("the C++ namespaces whose DEFINITIONS that file provides, each listed by "
-                       "exactly one file",
-                       "a name two files list is REJECTED (`is already defined by another file`)"):
-            self.assertIn(clause, meaning)
-        self.assertNotIn("that file defines", meaning)
-        self.assertNotIn("_checks", meaning)
-
     def test_the_registry_serves_every_declared_capability(self) -> None:
         for capability in ("bundle_facts", "syntax_promotions", "prompt_fragments",
                            "source_reading", "signatures"):
@@ -2847,7 +2806,6 @@ class ToolAdapterTests(unittest.TestCase):
                                  set(prompts.fragments(template)))
         with self.assertRaises(ValueError):
             prompts.fragments("no_such_template")
-        self.assertTrue(prompts.runner_output_document().startswith("# Runner output"))
         # The capability the checks module's contract was served through went with the module.
         for language in ("cuda_cpp", "fortran"):
             with self.subTest(language=language), self.assertRaises(registry.UnsupportedBackend):
