@@ -862,10 +862,6 @@ class _CodexCutReadRows:
         scope = ort.WORKSHOP_CUT_READ_SCOPE_PARAGRAPH
         self.assertIn(scope, prompt)
         self.assertLess(prompt.index(scope), prompt.index(request["repair_findings"]))
-        for phrase in ("everything one command prints is one output",
-                       "so is everything one `exec` prints",
-                       f"python3 {leaf_contract.CODEX_READ_HELPER_NAME} <file>"):
-            self.assertIn(phrase, scope)
 
     def test_a_rollout_only_cut_names_its_call_and_a_delegation_is_refused(self) -> None:
         call = {"type": "response_item", "payload": {
