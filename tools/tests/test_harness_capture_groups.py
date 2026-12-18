@@ -698,6 +698,14 @@ class FortranCpuNetcdfCaptureGroupTests(_CaptureGroupRows, unittest.TestCase):
         # the conductor's quality_check.json.)
         self.assertEqual(got, [])
 
+
+class FortranCpuNetcdfFanoutGateTests(unittest.TestCase):
+    """The netcdf fanout case's predicate through the TestContract gates: no build, so it stays
+    in the default suite while `FortranCpuNetcdfCaptureGroupTests` is in the `e2e` tier."""
+
+    def setUp(self) -> None:
+        self.h = _fortran_cpu_netcdf()
+
     def test_the_fanout_predicate_passes_the_test_contract_stage_gates(self) -> None:
         """As `CaptureGroupDocumentTests` holds the capture-group case's: a gate that came to
         refuse the fanout case's predicate would stop the harness's TestContract."""
