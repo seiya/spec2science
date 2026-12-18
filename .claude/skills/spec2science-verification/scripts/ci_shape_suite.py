@@ -189,7 +189,11 @@ def _run(args: argparse.Namespace, hide: set[str], root: Path,
                        "-o", "addopts=", "-p", "no:cacheprovider", "--e2e", *extra],
                       env=env, capture_output=True, text=True, check=False)
         tail = [line for line in proc.stdout.splitlines() if line.strip()]
-        return (tail[-1].split()[0] if tail else "") if proc.returncode == 0 else ""
+        if proc.returncode != 0:
+            print(f"collecting {' '.join(extra) or 'the suite'} exited {proc.returncode}:\n"
+                  + (proc.stdout + proc.stderr)[-2000:], file=sys.stderr)
+            return ""
+        return tail[-1].split()[0] if tail else ""
 
     first = collected()
     if not first.isdigit():
