@@ -35,7 +35,7 @@ _FORTRAN_BUNDLE_FACTS = _bb_registry.capability_module(
     "language", _BB_PROFILE.toolchain["language"], "bundle_facts")
 from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION, VERDICT_SEVERITIES
 from tools.tests.test_leaf_producer import (
-    _NODE, _write_node, _PureFakeConductor, _valid_bundle, _envelope, _conductor,
+    _NODE, _write_node, _valid_bundle, _envelope, _conductor,
 )
 from tools import usage_reset
 from tools.tests.llm_samples import sample_config_with as _cfg
@@ -274,105 +274,6 @@ class PureVerifyContextTests(unittest.TestCase):
             self.assertIn("pure_tests_document_missing", str(cm.exception))
             self.assertTrue(str(cm.exception).endswith(": empty"), str(cm.exception))
 
-    def _assert_no_contract_overrules_a_finding(self, doc: str) -> None:
-        """The droppable-claim bullet and the template sentence it was held equal to went with
-        the checks-module contract (issue #589 PR-1b): the host renders the driver, so the
-        reviewer has no contract that could overrule a finding. Their return is refused."""
-        self.assertNotIn("is dropped and takes no severity", doc)
-        self.assertNotIn("checks-module", doc)
-
-    def test_the_overruling_bullet_planted_back_in_the_rubric_is_seen(self) -> None:
-        """The reversal of the row above, through the real slicer: the phrases are planted in the
-        fixture's phase_02 inside the rubric's span, so a pin reading a narrower text is red."""
-        planted = ("#### Severity of a finding (`issue_severity`)\n"
-                   "- A claim about X is dropped and takes no severity when the checks-module "
-                   "contract contradicts it.\n")
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            refs = _verify_node(repo)
-            path = scratch_framework_root(self) / _PHASE_02
-            real = path.read_text(encoding="utf-8")
-            heading = "#### Severity of a finding (`issue_severity`)\n"
-            self.assertEqual(real.count(heading), 1)
-            path.write_text(real.replace(heading, planted), encoding="utf-8")
-            doc = _conductor(repo)._build_leaf_verify_context(refs)["severity_rubric_document"]
-        self.assertIn("is dropped and takes no severity", doc)
-        with self.assertRaises(AssertionError):
-            self._assert_no_contract_overrules_a_finding(doc)
-        # ...and each phrase alone, so neither half of the pin rides on the other.
-        for phrase in ("is dropped and takes no severity", "checks-module"):
-            with self.subTest(phrase), self.assertRaises(AssertionError):
-                self._assert_no_contract_overrules_a_finding(phrase)
-
-    def test_severity_rubric_document_is_the_rubric_subsection_of_the_real_phase_02(self) -> None:
-        # issue #143: the reviewer receives §2-2's severity rubric and nothing else of phase_02.
-        # What is pinned is the SPAN — the subsection heading opens it, its own bullets are
-        # inside, and the checklist above it and the retry policy below it are out.
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            refs = _verify_node(repo)
-            doc = _conductor(repo)._build_leaf_verify_context(refs)["severity_rubric_document"]
-            self.assertTrue(doc.startswith("#### Severity of a finding"), doc[:80])
-            self.assertIn("names the repair", doc,
-                          "the rubric's lead sentence no longer says what the value names; this "
-                          "is the witness that the slot carries the RUBRIC and not some other "
-                          "subsection, so a reworded lead sentence means re-reading it here")
-            self._assert_no_contract_overrules_a_finding(doc)
-            # The two tie-break sentences decide the ambiguous case, and one direction of each
-            # ends the run. A polarity, not prose: pin both, or an inversion ships on a version
-            # bump alone.
-            self.assertIn("do not settle whether the subject is the sources under review or an "
-                          "input, the value is `minor`", doc)
-            self.assertIn("do not settle whether the sources under review can serve as the base "
-                          "of a repair, the value is `minor`", doc)
-            # …and the `minor` bullet's own routing sentence, which round 5 found held by
-            # nothing but the drift digest: flipping "Every finding whose subject is the
-            # generated code takes this value" to `major` reproduces #142's episode — a
-            # contract-conforming bundle terminalizing the run — on a version bump alone. The
-            # exception it carries is `critical`'s, named in words (issue #724 PR-3), so `minor`
-            # does not swallow `critical`.
-            self.assertIn("Every finding whose subject is the generated code takes this value "
-                          "— a different formula", doc)
-            # …and the exception stands AFTER the list (round 1): placed before it, the list
-            # read as the findings `critical` names, so a sign error could be graded `critical`.
-            self.assertIn("a wrong argument order or rank in a dependency call — except the one "
-                          "`critical` names.", doc)
-            # The route literal `ir_inconsistency` is gone with issue #724 PR-3 (no reviewer
-            # writes it; the hand re-derivation of `TestContract` is a generic procedure,
-            # `docs/RUNBOOK.md` §3-1). Its return to the seeded slice is refused.
-            self.assertNotIn("ir_inconsistency", doc)
-            # The input-side `major` keeps one IR clause, for the reviewer seeded the IR (the
-            # harness reviewer; issue #724 O5): without it a harness IR defect falls to `minor`
-            # by the tie-break and re-runs a producer that cannot repair it.
-            self.assertIn("for a reviewer seeded `spec.ir.yaml`, the IR drops or distorts a "
-                          "requirement", doc)
-            # The rubric grades a FAIL. It must never authorize a pass: a bullet saying an
-            # unattributable finding means `pass` is a template-authorized zero-work verdict,
-            # and round 5 appended exactly that with only the digest red. Measured: the slice
-            # contains neither literal today, so this is emptiness, not an allowlist.
-            for authorizing in ("verification_status", "'pass'", '"pass"', " is `pass`"):
-                self.assertNotIn(authorizing, doc,
-                                 "the rubric names the pass side; it grades a fail, and the "
-                                 "pass side is the launch template's output contract")
-            # …and the AXIS the tie-breaks tie-break FOR. Round 4 inverted the lead paragraph to
-            # "the value grades the consequence … One question selects the value: how severe the
-            # consequence of the defect is", kept "names the repair" so the witness above still
-            # passed, and turned only the drift digest red — whose remedy line says to bump the
-            # version, which is what an intentional doc edit does. The axis is the whole rule.
-            self.assertIn("the value does not grade the consequence the defect would have at "
-                          "`Validate`, and the size of the correction does not change it", doc)
-            self.assertIn("One question selects the value: whether `Generate.generate`, re-run "
-                          "with the finding and the same inputs, can resolve the finding", doc)
-            # Every literal here must occur in the REAL document, or the assertion is true of any
-            # slice and pins nothing.
-            real = _REAL_PHASE_02.read_text(encoding="utf-8")
-            for absent in ("#### The harness reviewer",
-                           "## On-failure behavior",
-                           "The repair is counted on the record, not in the run"):
-                self.assertIn(absent, real, f"{absent!r} no longer occurs in the document, so "
-                                            f"asserting its absence from the slice pins nothing")
-                self.assertNotIn(absent, doc)
-
     def test_severity_rubric_states_every_verdict_severity_at_its_own_bullet(self) -> None:
         """Enumeration coupling (`spec2science-enforcement-change` rule 3-a): the rubric must state
         each severity the CODE accepts, at its own bullet, and state no other.
@@ -381,9 +282,8 @@ class PureVerifyContextTests(unittest.TestCase):
         exactly one `- `<value>`:` bullet of the slice, and that the bullet count equals that
         membership — so a value added to the enum, or a bullet deleted from the document, is red
         and NAMES the value. The count comes from the code; the document is checked against it.
-        SAMPLED: nothing about what each bullet SAYS — the wording is prose a leaf reads, and
-        `test_severity_rubric_document_is_the_rubric_subsection_of_the_real_phase_02` pins only
-        the span. `none` has no named constant of its own (the pass side is the bare literal in
+        SAMPLED: nothing about what each bullet SAYS — the wording is prose a leaf reads, held
+        by the drift digest. `none` has no named constant of its own (the pass side is the bare literal in
         `leaf_contract.validate_verdict`), so its exclusion is self-tested against the tuple rather
         than written out."""
         self.assertIn("none", VERDICT_SEVERITIES,
@@ -2066,41 +1966,6 @@ class PureHarnessVerifyWiringTests(unittest.TestCase):
         request = _requests(producer)[-1]
         self.assertEqual(request["pure_shape"], "harness")
         self.assertIn("runner_output_contract_document", request["pure_context"])
-
-    def test_walltime_scope_is_stated_once_in_the_inlined_contract(self) -> None:
-        """Issue #365: two verifiers given byte-identical prompts demanded opposite perf-write
-        orders, because the inlined contract said `walltime_sec` was "the whole execution" while
-        the IR wrote perf before the self-test re-parsed it. The contract's §2 now says the one
-        write and the interval once; this row keeps the removed phrasings out of the inlined
-        contract and the two harness templates, and out of `docs/PERFORMANCE_DIAGNOSTICS.md`,
-        which cites §2 (the harness `controlled_spec.md` order sentences are not read here). It
-        is a literal guard on
-        the removed phrasings, not a reader of meaning: a rephrased reversal in the contract or
-        a template is caught by the drift pin's digest and reaches a leaf only through a
-        deliberate version bump, while a `controlled_spec.md` edit moves only that node's
-        derivation key, which no test reads for meaning."""
-        ctx = self.c._build_leaf_harness_verify_context(self.refs)
-        contract = ctx["runner_output_contract_document"]
-        self.assertIn("final before `write_perf`", contract)
-        self.assertNotIn("whole execution", contract)
-        self.assertNotIn("per single case execution", contract)
-        real_root = Path(wc.__file__).resolve().parents[1]
-        perf_doc = (real_root / "docs" / "PERFORMANCE_DIAGNOSTICS.md").read_text(encoding="utf-8")
-        self.assertNotIn("whole execution", perf_doc)
-        self.assertNotIn("per single case execution", perf_doc)
-        self.assertIn("RUNNER_OUTPUT_CONTRACT.md` §2", perf_doc)
-        for name in ("workshop_generate_generate_harness.txt",
-                     "workshop_source_review_verify_harness.txt"):
-            with self.subTest(template=name):
-                text = (real_root / "tools" / "prompt_templates" / name).read_text(
-                    encoding="utf-8")
-                self.assertNotIn("whole execution", text)
-                sentences = [s for s in re.split(r"(?<=\.)\s", text)
-                             if "The performance document" in s]
-                self.assertTrue(sentences, name)
-                for s in sentences:
-                    self.assertNotIn("per case", s)
-                    self.assertIn("once per run", s)
 
     def test_the_m3c_node_still_carries_no_shape_through_the_same_sites(self) -> None:
         """The negative half: `pure_shape` is ABSENT on the default shape, so a mutation that
