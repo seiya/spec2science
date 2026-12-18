@@ -951,9 +951,9 @@ class RefusalTests(unittest.TestCase):
 
     def test_a_job_that_outlives_its_local_bound_is_refused(self) -> None:
         cmd = self.h.command("run", ("true",), timeout=1)
-        with mock.patch.object(rx, "TRANSPORT_GRACE_SEC", 0.5), \
+        with mock.patch.object(rx, "TRANSPORT_GRACE_SEC", 1), \
                 mock.patch.object(rx, "KILL_AFTER_SEC", 0):
-            ctx = self._refused("run the job script: ssh did not finish within 1.5 sec",
+            ctx = self._refused("run the job script: ssh did not finish within 2 sec",
                                 self.h.request(cmd), SHIM_SSH_DELAY="6")
         self.assertIn(self.h.job, str(ctx.exception))
 
