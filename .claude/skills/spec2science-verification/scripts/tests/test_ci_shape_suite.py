@@ -194,7 +194,9 @@ class RunWiringTests(unittest.TestCase):
                 # pristine count. The ids come first, the count line last, as pytest prints.
                 pristine = "-o" in cmd and cmd[cmd.index("-o") + 1] == "addopts="
                 count = self.PRISTINE if pristine else ran
-                out = "tools/tests/test_a.py::T::t\n\n" + f"{count} tests collected in 0.1s\n"
+                # pytest's form when the default deselects the `e2e` tier
+                out = ("tools/tests/test_a.py::T::t\n\n"
+                       + f"{count}/{count + 2} tests collected (2 deselected) in 0.1s\n")
                 return subprocess.CompletedProcess(cmd, pristine_rc, out, "")
             if "tools.tests.skip_probes" in cmd:
                 return subprocess.CompletedProcess(cmd, check_rc, "skipped=0 accepted=0 refused=0\n", "")

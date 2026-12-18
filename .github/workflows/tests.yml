@@ -160,7 +160,7 @@ jobs:
         # `suite-complete` requires the shards to agree on it.
         run: |
           count=$(env -u PYTEST_ADDOPTS python3 -m pytest tools/tests/ $E2E_FLAG \
-            --collect-only -q -o addopts= -p no:cacheprovider | tail -1 | cut -d' ' -f1)
+            --collect-only -q -o addopts= -p no:cacheprovider | tail -1 | cut -d' ' -f1 | cut -d/ -f1)
           mkdir -p "${{ runner.temp }}/shard"
           printf '{"shard": %s, "collected": %s}\n' "${{ matrix.shard }}" "$count" \
             > "${{ runner.temp }}/shard/reference.json"
