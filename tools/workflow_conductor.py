@@ -15278,17 +15278,12 @@ class Conductor:
         restart_record: dict[str, Any] = {}
         restart_causes: dict[str, dict[str, str]] = {}
         restart_failed: dict[str, dict[str, Any]] = {}
-        # Each failed second-pass process's stderr, for the operator alone (the returned stderr
-        # and `stderr.log`): a record's `restart_failed` carries none where the host renders the
-        # runner.
-        restart_stderr: dict[str, str] = {}
         for label, files in restart_files.items():
             rows, causes, failed = case_execution.fold_continuation(
                 ir, shape_dirs[label], files, restart_refused.get(label, {}),
                 restart_results.get(label, []), target.output_format)
             if failed is not None:
                 case_id, res = failed
-                restart_stderr[label] = (res or {}).get("stderr") or ""
                 restart_failed[label] = {
                     "case_id": case_id,
                     **({"not_run": "an earlier command of the second job failed first"}
@@ -15302,13 +15297,18 @@ class Conductor:
         if "run" in restart_failed or "qc_run" in restart_failed:
             label = "run" if "run" in restart_failed else "qc_run"
             failed = restart_failed[label]
+            # This failure returns before the quality check's runs are kept for the operator
+            # (`failed_runs`, below), so every failed second-pass process's stderr is kept here,
+            # in the returned stderr: a record's `restart_failed` carries none where the host
+            # renders the runner, and no repair is handed this stream.
             res_run = {**res_run, "ok": False,
                        "stderr": (res_run.get("stderr") or "")
                        + f"\n[second pass: continuation {failed['case_id']!r} failed: "
                        + json.dumps({k: v for k, v in failed.items() if k != "case_id"})
                        + "]"
-                       + (f"\n[its stderr follows]\n{restart_stderr[label]}"
-                          if restart_stderr[label] else "")}
+                       + "".join(f"\n[{lb} second pass failed; its stderr follows]\n{r['stderr']}"
+                                 for lb, rs in restart_results.items() for r in rs
+                                 if r is not None and not r.get("ok") and r.get("stderr"))}
 
         stdout = res_run.get("stdout", "") or ""
         stderr = res_run.get("stderr", "") or ""

@@ -17,6 +17,7 @@ import itertools
 import json
 import os
 import platform
+import re
 import stat
 import subprocess
 import sys
@@ -1787,6 +1788,27 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             runs = [e for e in n.log_entries(n.node_dir / "command_log.jsonl")
                     if e.get("tool_name") == "run_program"]
             self.assertTrue(runs and all(e["return_code"] == 0 for e in runs))
+
+    def test_every_failed_second_pass_s_stderr_is_kept_when_the_run_s_own_fails(self) -> None:
+        """Round 3 (correctness F1): the run's own second pass failing returns before the
+        quality check's failed runs are written to `stderr.log`, so the returned stderr keeps
+        every failed second-pass process's stderr, each under its label, and the excerpt none."""
+        with tempfile.TemporaryDirectory() as tmp:
+            n = self._node(tmp)
+            runner = _LOOP_RUNNER.replace(
+                'os.environ.get("FAIL_CONT_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS")',
+                'True').replace('print("bounds error at step "',
+                                'print("bounds error in " + os.getcwd() + " at step "')
+            n.binary.write_text(runner, encoding="utf-8")
+            out = self._execute(n)
+            self.assertIn("second pass: continuation 'm0_cont' failed", out["stderr"])
+            labels = re.findall(r"\n\[(\S+) second pass failed; its stderr follows\]\n"
+                                r"bounds error in ", out["stderr"])
+            self.assertIn("run", labels)
+            self.assertIn("qc_run", labels)
+            self.assertGreater(len(labels), 2, labels)
+            self.assertNotIn("bounds error", json.loads(
+                (n.node_dir / "trial_meta.json").read_text())["failure_excerpt"])
 
     def test_the_build_control_file_s_default_lists_the_base_cases(self) -> None:
         """The control file defaults `CASES` to the base cases: a hand-run quality check then runs."""

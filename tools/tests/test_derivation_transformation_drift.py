@@ -3080,7 +3080,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # status is fail, which fails the run, so no certified record carries it and no key
     # selects one; what a passing run executes, captures and judges is unchanged. The digest at
     # cd2a7462 is kept above.
-    "execute-29": "853a15d59e710a490ea312013018432483ae960e400a80fd047b0871f6c2059e",
+    "execute-29": "730812324c48af9f70e165ed1e62acd6319042973ae21fb0c443b62eba2ac5d5",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
