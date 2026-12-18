@@ -1902,9 +1902,9 @@ class FakeLeafTests(unittest.TestCase):
     @_starts_after("test_contract")
     def test_a_crashed_candidate_s_repair_is_told_the_crash(self) -> None:
         """C4 (4.6), the design note's §Repair and routes: the repair of a crash is told it —
-        the case the run ended in with its inputs as a failed test's notice shows a case, that
-        no predicate was evaluated, and the exit — and no more of the contract than a test
-        finding discloses: no test, no predicate, no threshold (`_runtime_error_notice`; its
+        the first case with no final record, with its inputs as a failed test's notice shows a
+        case, that no predicate was evaluated, and the exit — and no more of the contract than a
+        test finding discloses: no test, no predicate, no threshold (`_runtime_error_notice`; its
         disclosure control is `test_workflow_conductor.RuntimeErrorNoticeTests`). Nor the run's
         own standard error: the crashing candidate prints another case's input there before it
         stops, and the repair is not handed it."""

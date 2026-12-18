@@ -566,8 +566,9 @@ def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, err
     contract is in it: the run ended before any was evaluated
     (`docs/design/three_phase_workflow.md` §Repair and routes). The run's own standard error is
     not in it: the certifying run is handed every base case, and what the candidate prints there
-    could carry another case's inputs back to its repair; the operator reads it in the command
-    log. The whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: the case's fields are bounded each,
+    could carry another case's inputs back to its repair; the operator reads it in the substep's
+    returned stderr (`dialogs/deterministic.stderr.log`; the command log records no output). The
+    whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: the case's fields are bounded each,
     and the reason, last, is cut to what they leave."""
     lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated.",
              "  " + _failed_run_case_line(ir, case_id, case_known=case_known)]

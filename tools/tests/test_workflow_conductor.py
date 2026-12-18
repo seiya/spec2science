@@ -20738,9 +20738,9 @@ class DeterministicBuildTest(unittest.TestCase):
 
     def test_execute_inproc_a_refused_run_directory_is_not_read_for_the_case(self) -> None:
         """A run whose directory holds an entry the host refuses (`run_dir_entry_refused`) is
-        not read to find the case it ended in: a store's reader opens its files by path and
-        would follow the refused entry. The notice says the case is not known and carries the
-        refusal."""
+        not read to find the first case with no final record: a store's reader opens its files
+        by path and would follow the refused entry. The notice says the case is not known and
+        carries the refusal."""
         import tempfile
         from unittest import mock
         build_runtime = _build_runtime()
