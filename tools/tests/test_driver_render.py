@@ -414,7 +414,9 @@ def run_cpp(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
     the harness model are host code, and the runner's one CUDA dependency is `cudaDeviceReset`,
     so the device pass adds time and no observation. The real `nvcc` front end on each runner
     shape is witnessed by `test_language_cuda_cpp_runner.NvccSmokeTest.
-    test_each_shape_of_driver_passes_the_syntax_stage` and the `e2e` `CppGpuPackageCompilesTest`."""
+    test_each_shape_of_driver_passes_the_syntax_stage` and `CppGpuPackageCompilesTest` (both
+    `e2e`), and on one shape in the default suite by `NvccSmokeTest.
+    test_the_init_driver_passes_the_syntax_stage`."""
     ids = _prepare(tmp, ir, None)
     hid = rename or "harness_cpp_gpu"
     api = json.loads(json.dumps(_harness_public_api()).replace("harness_cpp_gpu", hid))

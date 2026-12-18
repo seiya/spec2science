@@ -23,6 +23,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tools.tests.target_fixtures import SAMPLE_ROOT, provides_for
@@ -594,7 +595,8 @@ class NvccSmokeTest(unittest.TestCase):
         # most rows, and were 4 s of each row's 7 s single-command build. Each is compiled as
         # host C++ (`-x c++ -include cuda_runtime.h`): no source here holds device code, and the
         # rows built here observe what the runner does at run time. The real `nvcc` front end
-        # on the runner is `test_each_shape_of_driver_passes_the_syntax_stage`'s.
+        # on the runner is `test_the_init_driver_passes_the_syntax_stage`'s (every shape:
+        # `test_each_shape_of_driver_passes_the_syntax_stage`, `e2e`).
         harness = ["harness_cpp_gpu_model.cuh", "harness_cpp_gpu_model.cu"]
         stages = {"harness_cpp_gpu_model": harness,
                   f"{sid}_model": [harness[0], f"{sid}_model.cuh", f"{sid}_model.cu"],
@@ -619,36 +621,50 @@ class NvccSmokeTest(unittest.TestCase):
                               capture_output=True, text=True, check=False,
                               env={**os.environ, "SPEC2SCIENCE_CUDA_BLOCK": "", **(env or {})})
 
-    def test_each_shape_of_driver_passes_the_syntax_stage(self) -> None:
-        """Each driver shape's rendered runner, for `GPU_TARGET` (`threads_per_rank: 3`), passes
-        the `Generate.gate` syntax stage's own argv (the compiler adapter's, with the language's
-        promotions) beside the host-rendered headers: a finding in the runner alone is one no
-        leaf can repair. `test_driver_render` builds the shapes for `test_driver_render.GPU`
-        (`threads_per_rank: 1`) only; a runner text rendered only under `threads_per_rank != 1`
-        is compiled here and nowhere else. This is the only default-suite witness that the real
-        `nvcc` gate argv accepts each runner shape (every other build here and in
-        `test_driver_render` compiles host-only), so it stays despite its time."""
+    def _passes_the_syntax_stage(self, ir: dict, sid: str) -> None:
+        """``ir``'s rendered runner, for `GPU_TARGET`, passes the `Generate.gate` syntax stage's
+        own argv (the compiler adapter's, with the language's promotions) beside the
+        host-rendered headers: a finding in the runner alone is one no leaf can repair."""
         from tools.backends import registry
         from tools.backends.compiler.nvcc import syntax as nvcc_syntax
         promotions = tuple(registry.capability_module(
             "language", "cuda_cpp", "syntax_promotions").PROMOTED_WARNINGS)
         toy = (DRIVER_E2E / "drv_toy_model.cu").read_text()
-        # `list` is the list form's entry dispatch; `ranks` renders the rank 2..4 views.
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            self._tree(d, ir, sid, toy if sid == "drv_toy" else None)
+            (d / ".m").mkdir()
+            r = subprocess.run(
+                nvcc_syntax.argv(standard="c++17", scratch_dir=".m", parallel_backend=None,
+                                 promotions=promotions, architecture=None,
+                                 sources=[f"{sid}_runner.cu"]),
+                cwd=d, capture_output=True, text=True, check=False)
+            self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+
+    def test_the_init_driver_passes_the_syntax_stage(self) -> None:
+        """The default suite's one witness that the real `nvcc` gate argv accepts a rendered
+        runner (every other build here and in `test_driver_render` compiles host-only). The
+        `init` shape is the largest rendered runner: a loop node whose `init` writes the loop
+        scalars and the state, so it carries the loop's text and the init's. Every shape is
+        `test_each_shape_of_driver_passes_the_syntax_stage`'s, in the `e2e` tier."""
+        self._passes_the_syntax_stage(init_ir(0), "drv_toy")
+
+    @pytest.mark.e2e
+    def test_each_shape_of_driver_passes_the_syntax_stage(self) -> None:
+        """Each driver shape's rendered runner passes the `Generate.gate` syntax stage
+        (`_passes_the_syntax_stage`). Rendering for `GPU_TARGET` (`threads_per_rank: 3`) and for
+        `test_driver_render.GPU` (`threads_per_rank: 1`) differs only in one integer literal, so
+        this row adds the shapes, not a target: `list` is the list form's entry dispatch,
+        `ranks` renders the rank 2..4 views. Six real `nvcc` front-end runs (11.6 s), so it is
+        `e2e`; `test_the_init_driver_passes_the_syntax_stage` keeps one shape in the default
+        suite."""
         for label, ir, sid in (("loop", loop_ir(0), "drv_toy"), ("init", init_ir(0), "drv_toy"),
                                ("call", call_ir(0), "drv_toy"),
                                ("procedure", procedure_ir(), "drv_toy"),
                                ("list", list_ir(0, 1), "drv_toy"),
                                ("ranks", _smoke_ir(), RANK_SID)):
-            with self.subTest(label), tempfile.TemporaryDirectory() as td:
-                d = Path(td)
-                self._tree(d, ir, sid, toy if sid == "drv_toy" else None)
-                (d / ".m").mkdir()
-                r = subprocess.run(
-                    nvcc_syntax.argv(standard="c++17", scratch_dir=".m", parallel_backend=None,
-                                     promotions=promotions, architecture=None,
-                                     sources=[f"{sid}_runner.cu"]),
-                    cwd=d, capture_output=True, text=True, check=False)
-                self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+            with self.subTest(label):
+                self._passes_the_syntax_stage(ir, sid)
 
     def test_the_runner_writes_every_output_through_the_harness(self) -> None:
         with tempfile.TemporaryDirectory() as td:
