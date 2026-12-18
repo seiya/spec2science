@@ -206,8 +206,8 @@ class RunWiringTests(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, suite_rc, "3 passed\n", "")
         return run
 
-    def _go(self, **kw) -> int:
-        args = argparse.Namespace(jobs=0, keep=False)
+    def _go(self, e2e: bool = False, **kw) -> int:
+        args = argparse.Namespace(jobs=0, keep=False, e2e=e2e)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return ci_shape_suite._run(args, {"claude"}, self.work, environ=self.operator,
                                        runner=self._runner(**kw))
@@ -219,6 +219,15 @@ class RunWiringTests(unittest.TestCase):
             with self.subTest(cmd=cmd[:4]):
                 self.assertEqual(env["HOME"], str(self.work / "home"))
                 self.assertIsNone(shutil.which("claude", path=env["PATH"]))
+
+    def test_e2e_reaches_both_the_collection_and_the_run(self) -> None:
+        for e2e in (False, True):
+            self.calls.clear()
+            shutil.rmtree(self.work)
+            self.work.mkdir()
+            with self.subTest(e2e=e2e):
+                self.assertEqual(self._go(e2e=e2e, ran=self.PRISTINE), 0)
+                self.assertEqual([("--e2e" in cmd) for cmd, _ in self.calls[:2]], [e2e, e2e])
 
     def test_a_failed_suite_is_one(self) -> None:
         self.assertEqual(self._go(ran=self.PRISTINE, suite_rc=1), 1)
