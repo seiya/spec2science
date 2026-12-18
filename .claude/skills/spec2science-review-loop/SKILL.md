@@ -43,10 +43,11 @@ resolves them).
   commit is red for a bisect (→ `references/round-conduct.md` §"A commit red on the row it moved").
 - **Do not rewrite pushed or built-on history to tidy it**; say in a later commit which work is
   where, and cite only SHAs that resolve in a clone.
-- **After a hand-resolved cherry-pick, read `git diff --cached` against the message and continue
-  (`git -c core.editor=true cherry-pick --continue`), then fix the message with
-  `git commit --amend --only -F <msgfile>` before the next pick** (no interactive editor here); before the push, read every picked message for claims about code another
-  group touched (→ `references/round-conduct.md` §"Hand-resolved cherry-picks keep the agent's message").
+- **After a hand-resolved cherry-pick, read `git diff --cached` against the message, continue
+  with `git -c core.editor=true cherry-pick --continue`, and if the message no longer matches the
+  resolved diff amend it with `git commit --amend --only -F <msgfile>` (the full message, trailers
+  included) before the next pick**; before the push, read every picked message for claims about
+  code another group touched (→ `references/round-conduct.md` §"Hand-resolved cherry-picks keep the agent's message").
 - **A clean pick keeps measurements of the agent's branch.** Brief implementing agents to write a
   suite figure as "on `<branch>` at `<sha>`", cite own commits by subject, cite the record not a
   scratch file; at integration fix any count, green/red claim, hash or scratch path with
@@ -155,10 +156,11 @@ Hand these over as named mechanisms; the prose rule alone was broken four times
 (→ `references/round-conduct.md` §"Process and shared-resource discipline").
 
 - **No `run_in_background`, `sleep`, `until`, `while … done` polling, `pgrep` loops or `&`; foreground
-  commands with a bounded `timeout`; never the whole suite in one command; no unscoped `pkill`;
+  commands with a bounded `timeout` (`mutation_check.py` excepted, below); never the whole suite in one command; no unscoped `pkill`;
   delete what you create in `/tmp`. "If a sweep would not fit, shrink it and say what you cut."**
   A reviewer mutates by hand, or runs `mutation_check.py` only over a narrow `--range` /
-  `--test-cmd`, bounded by the script's own `--timeout` (never an outer `timeout` or `| tail`),
+  `--test-cmd` (never an outer `timeout` or `| tail`), chosen so its worst case — baseline plus
+  hunks × the per-test-run `--timeout` / `--jobs` — fits the tool's foreground limit;
   output to a file, the script's own exit code read, `git worktree list` afterwards; never a
   whole-suite script sweep — that is the author's round 0.
 - **The DEV hook refuses any command containing a sleep-based wait**

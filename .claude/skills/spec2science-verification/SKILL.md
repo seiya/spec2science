@@ -83,8 +83,8 @@ python3 .claude/skills/spec2science-verification/scripts/mutation_check.py \
 - **Never wrap the script in `timeout` or pipe it into `tail`, author or reviewer: redirect its
   output to a file and read the exit code the script returned.** The author's whole-suite sweep
   runs for many minutes, so run it in the background. A reviewer runs the script only over a
-  narrow `--range` / `--test-cmd`, bounded by the script's own `--timeout` (`spec2science-review-loop` §"Processes and shared
-  resources"). **After any interrupted run, `git worktree list` before the next one**
+  narrow `--range` / `--test-cmd` whose worst case fits the foreground limit (`--timeout` bounds
+  each test run, not the sweep; `spec2science-review-loop` §"Processes and shared resources"). **After any interrupted run, `git worktree list` before the next one**
   (→ references/mutation-testing.md §"A foreground bound killed a sweep").
 
 ### Reading the result
