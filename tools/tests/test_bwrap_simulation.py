@@ -2241,7 +2241,10 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
         from tools.orchestration_runtime import render_wrapper_sandbox_prefix
 
         marker = self.paths.tree / "survivor.txt"
-        late = (f"import time; time.sleep(1.3); open({str(marker)!r}, 'w').write('x')")
+        # The writer fires 0.8 s past the 1 s timeout: the host's kill lands after
+        # `communicate()` returns, so a smaller margin turns a loaded machine's rescheduling
+        # into a false "survived" (Codex, round 2 of stage 3 of the test-suite trim).
+        late = (f"import time; time.sleep(1.8); open({str(marker)!r}, 'w').write('x')")
         hang = "import time; time.sleep(15)"
         env = dict(self.ctx.base_env)
         prefix = render_wrapper_sandbox_prefix(
@@ -2257,7 +2260,7 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
         self.assertIsNone(result["return_code"], result)
         self.assertLess(elapsed, 10, f"the call outlived its timeout by {elapsed - 1:.1f} s")
         # Past the moment a surviving descendant would have written the marker.
-        time.sleep(max(0.0, started + 1.6 - time.monotonic()))
+        time.sleep(max(0.0, started + 2.1 - time.monotonic()))
         self.assertFalse(marker.exists(), "a descendant of the timed-out run kept running")
 
 
