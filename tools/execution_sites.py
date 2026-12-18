@@ -59,8 +59,8 @@ LOCAL_DEFAULT_EXECUTES: tuple[str, ...] = ("cpu",)
 #: the ssh call; every other scheduler submits it as a batch job (`remote_execution`).
 DIRECT_SCHEDULER = "none"
 
-#: Every refusal this loader can raise. `docs/ORCHESTRATION.md` §Execution sites lists them and
-#: `tools/tests/test_execution_sites.py` compares that list with this set.
+#: Every refusal this loader can raise. `docs/ORCHESTRATION.md` §Execution sites lists them; keep
+#: that list in step with this set by hand.
 SITES_CONFIG_RULES: frozenset[str] = frozenset({
     "sites_config_unreadable",
     "sites_config_not_a_mapping",
