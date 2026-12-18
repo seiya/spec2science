@@ -1,6 +1,6 @@
 ---
 name: spec2science-enforcement-change
-description: Use when changing this repository's enforcement machinery — a gate, a validator, a build-runtime or launch-record refusal, the workshop leaf's sandbox, seeds, wrapper operations or call cap, the DEV hook layer (`tools/hooks/`), the gates in `validate_pipeline_semantics.py`, `orchestration_runtime.py` or `workflow_conductor.py` — and when fixing a fail-open or an audit finding, adding to an allowlist or denylist, deleting or moving a check, or writing a refusal message or its remedy. Required whenever you are about to classify a review finding as 「残余」「到達不能」「対象外」 (residual / unreachable / out of scope) or decide its severity, and when triaging a subagent's or Codex's review findings, even with no code touched. Holds the judgment rules (attack before calling it unreachable, evidence before deleting a defense, out of scope only by naming what the leaf gains), the input surfaces to inventory, failure attribution and remedy wording, and the traps of tests that pin enforcement.
+description: Use when changing this repository's enforcement machinery — a gate, validator, build-runtime or launch-record refusal, the workshop leaf's sandbox, seeds, wrapper operations or call cap, `check_ir`'s scratch IR directory, a READING leaf (judging substep, `escalate` diagnostician, seeds-only reseed), the DEV hook layer (`tools/hooks/`), the gates in `validate_pipeline_semantics.py`, `orchestration_runtime.py` or `workflow_conductor.py` — and when fixing a fail-open or audit finding, adding to an allowlist or denylist, deleting or moving a check, or writing a refusal message or its remedy. Required before classifying a finding as 「残余」「到達不能」「対象外」 (residual / unreachable / out of scope) or judging its severity, and when triaging subagent or Codex findings, even with no code touched. Holds the judgment rules (attack before calling it unreachable, evidence before deleting a defense, out of scope only by naming the leaf's gain), input surfaces, failure attribution, remedy wording, and the traps of enforcement pins.
 ---
 
 # Changing Spec2Science's enforcement machinery
@@ -68,8 +68,8 @@ occur" (PR #53 shipped a fail-open on one compiler probe).
   import the importer at startup** and run `python3 -c "import <entry>, sys; print('<module>' in
   sys.modules)"` at both revisions (issue #444).
 - **After renaming X to Y and giving the name X to something new, list the rows that enumerate the
-  family** and say for each whether the new member has the property; prefer deriving the list from
-  the code's own tuple (issue #816 W-1).
+  family**, say for each whether the new member has the property, and add it where it does; prefer
+  deriving the list from the code's own tuple (issue #816 W-1).
 - **Do not delete a step as redundant "because every caller already did it"**: keep it guarded by
   the state it relies on (`if ended_by is None: end it`), so a caller added later cannot miss the
   premise (issue #534 PR-J3-b).
@@ -247,7 +247,10 @@ question, and its episodes are in `references/input-surfaces.md` under the same 
   dies on a list rebuild, so witness it through the real CLI in a subprocess; a site left unchanged
   gets a comment proving it unreachable by call-graph closure. When the evaluated program can write
   the emitter, or the record is a transcript the leaf was shown, those are on the channel too: a
-  record is a channel only while complete and uneditable (issues #293, #547).
+  record is a channel only while complete and uneditable: enumerate every path by which content
+  reaches the model that the record misses (a later cut, another thread) and every configuration in
+  which the leaf can write it, measure each on the real tool, and repair a reading refusal COLD (a
+  warm turn answers from memory) (issues #293, #547).
 - **Surface 6 — what else does a printed remedy rewrite?** Never let a pin and the command with
   authority to loosen it live in the same file or procedure; pin the rule, not its result (PR #66).
   The message rules are in §3.
@@ -276,7 +279,8 @@ question, and its episodes are in `references/input-surfaces.md` under the same 
   that adds `normpath`/`realpath`/`resolve()` to a comparison. For an installation or a linked
   runtime, no path comparison works: ask it what it DOES (issues #226, #227, #316).
 - **Surface 10 — can the external tool a gate delegates to decline the work and report success?**
-  Enumerate the tool's OWN limits from its `--help`; prefer removing a cap to raising it; check the
+  Enumerate the tool's OWN limits from its `--help`, and for each limit ask what it reports and
+  where; prefer removing a cap to raising it; check the
   degenerate case fails closed. The tell: a tool that reports partial work as completion (PR #125).
 - **Surface 11 — does a field the LEAF authors decide which gate applies to its own artifact?**
   Resolve the fact from the host's own identity for the node (`node_key`, launch request,
@@ -358,8 +362,9 @@ once a warm retry under its message converges (L174).
   longer than the cut (issue #680 PR-2).
 - **A remedy naming `--rederive <phase>` must name every phase it has to re-run**, since a re-derived
   phase that reproduces its bytes moves no downstream key; run the remedy on a byte-identical
-  reproduction first (issue #333 PR-2). Across a dependency edge, a consumer moves only when the
-  dependency's published surface moves (issue #574).
+  reproduction first (issue #333 PR-2). Any prose saying "X re-derives Y" is true only when X's
+  output changes. Across a dependency edge, under one `spec_version`, a consumer's TestContract and
+  Generate move only when the dependency's published surface moves (issue #574).
 - **A remedy that edits another check's input weakens that check**: for each remedy, name every check
   that reads what it edits, give the remedy that removes only what the refusal is about, and grep
   every copy of the remedy (code, RUNBOOK, phase document) (issue #680 PR-3).
@@ -378,8 +383,9 @@ once a warm retry under its message converges (L174).
   real input (issue #644 P1).
 - **Do not call a sample a pin**: a test outside the place that defines a set only samples it. Write
   in the docstring what is pinned and what is sampled, and probe each branch of the predicate (PR #55).
-- **If one string states two rules, a substring pin is true via the other one**: split on the half
-  the rule governs, then read, and confirm the pin fails against `origin/main`'s wording (PR #76).
+- **If one string states two rules, a substring pin is true via the other one**: before writing a
+  pin, read the whole message and count whether the same word explains another rule; split on the
+  half the rule governs, then read, and confirm the pin fails against `origin/main`'s wording (PR #76).
 
 ### 5. Run the mutation check before committing
 

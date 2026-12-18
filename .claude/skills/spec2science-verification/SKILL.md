@@ -66,7 +66,8 @@ python3 .claude/skills/spec2science-verification/scripts/mutation_check.py \
   `~/.cache/mutation-check`); the runner stops the command's process group on completion,
   timeout, Ctrl+C and SIGTERM. A detached child can keep its old working directory.
 - **`--jobs`**: hunks run in parallel worktrees, `min(cores - 2, 4)` by default, never more than
-  the hunk count. On this machine pass `--jobs 24` (`CLAUDE.local.md`).
+  the hunk count; pass as many jobs as the host allows. **Re-run serially (`--jobs 1`) any kill
+  that only a parallel run reported before you bank it**, surprising or not.
 - **Pass `-x` only with a `--test-cmd` whose baseline is green.** **Never put a `TMPDIR=` prefix in
   either test command** — each job has its own temp root, a prefix collapses them, and failures that
   belong to no hunk are scored `killed` (the script refuses it at more than one job, exit 2).
@@ -78,9 +79,11 @@ python3 .claude/skills/spec2science-verification/scripts/mutation_check.py \
   **so read the hunk count**. 1 = an unannotated survivor, an inconclusive or skipped hunk, or a
   change with no revertible hunk. 2 = the run cannot be trusted (red baseline, baseline
   `--timeout`, unresolvable range, `--repo` that is not one, `TMPDIR=` with several jobs).
-- **Never wrap the script in `timeout` or pipe it into `tail`. Run it in the background with output
-  redirected to a file and read the exit code the script returned.** A whole-suite sweep runs for
-  many minutes. **After any interrupted run, `git worktree list` before the next one**
+- **The author's sweep: never wrap the script in `timeout` or pipe it into `tail`. Run it in the
+  background with output redirected to a file and read the exit code the script returned.** A
+  whole-suite sweep runs for many minutes. A reviewer runs the script only with a narrow
+  `--test-cmd`, foreground and bounded (`spec2science-review-loop` §"Processes and shared
+  resources"). **After any interrupted run, `git worktree list` before the next one**
   (→ references/mutation-testing.md §"A foreground bound killed a sweep").
 
 ### Reading the result
@@ -221,7 +224,7 @@ references/mutation-testing.md §"Tests spinning in neutral" and the sections af
 ## The suite and the CI-shape run
 
 ```bash
-python3 -m pytest tools/tests -q -p no:randomly -n 24 > <scratch>/suite.txt 2>&1; echo rc=$?; tail -1 <scratch>/suite.txt
+python3 -m pytest tools/tests -q -p no:randomly -n <workers> > <scratch>/suite.txt 2>&1; echo rc=$?; tail -1 <scratch>/suite.txt
 ```
 
 - **Run the WHOLE suite after every commit of the loop, a comment-only one included.** Prose has
@@ -239,8 +242,8 @@ python3 -m pytest tools/tests -q -p no:randomly -n 24 > <scratch>/suite.txt 2>&1
   command).
 - **Read the SKIP count, not only the failures.** The report check
   (`python3 -m tools.tests.skip_probes <report>`) accepts only the probe skips
-  `tools/tests/skip_probes.py` `DEPENDENCIES` names, and only where the tool is absent; on this host
-  the expected count is 0. Run `-rs`; put a skipped row's tool on PATH or name it in the record as
+  `tools/tests/skip_probes.py` `DEPENDENCIES` names, and only where the tool is absent; with every
+  `DEPENDENCIES` tool installed the expected count is 0. Run `-rs`; put a skipped row's tool on PATH or name it in the record as
   unrun — a branch touching a path a skipped row covers is not verified by a green summary.
 - **A row behind a host tool uses `skip_probes.skip_unless_installed`**, never a bare `skipUnless`
   (issue #589 PR-1b: 37 rows CI refused).
@@ -290,7 +293,8 @@ python3 -m pytest tools/tests -q -p no:randomly -n 24 > <scratch>/suite.txt 2>&1
   coverage window, and enumerate with `find` / `os.walk`, not `grep` (shadowed by `ugrep
   --ignore-files` in an agent session; `type grep`). This is the evidence half of
   `spec2science-enforcement-change` rule 1-b (→ references/procedures.md §Establishing that a mechanism was never reached).
-- **Tidying tangled history without `rebase -i`**: safety ref and tree fingerprint first,
+- **Tidying tangled history without `rebase -i`** (unpushed history only; never rewrite pushed or
+  built-on history — `spec2science-review-loop` §"Review target and commit granularity"): safety ref and tree fingerprint first,
   `git reset --mixed origin/main`, stage per item (re-read `@@` lines before each partial patch),
   and require `git diff backup-pre-tidy HEAD` empty; run the suite on every new commit
   (→ references/procedures.md §Tidying tangled commit history).

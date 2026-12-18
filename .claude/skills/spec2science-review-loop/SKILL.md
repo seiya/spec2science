@@ -34,8 +34,10 @@ resolves them).
   fixed. Fold only when splitting is unnatural, for an experiment or an expected revert — say why.
 - **Read `git show --stat` before writing the message and name every file**: a file the message
   omits is a file the round does not attack (issue #142).
-- **One file edited for two findings: `git add -p`, or commit in the order it was edited**
-  (issue #169; nothing detects the swap).
+- **One file edited for two findings: stage a partial patch with `git apply --cached`
+  (`spec2science-verification` `references/procedures.md` §"Tidying tangled commit history"), or
+  commit in the order it was edited** — interactive staging is unavailable (issue #169; nothing
+  detects the swap).
 - **A commit that changes what a suite row compares against (a `spec` signature, a contract
   version, a pinned document) carries the row's fixture change**, or run the suite per commit, so no
   commit is red for a bisect (→ `references/round-conduct.md` §"A commit red on the row it moved").
@@ -43,11 +45,11 @@ resolves them).
   where, and cite only SHAs that resolve in a clone.
 - **After a hand-resolved cherry-pick, read `git diff --cached` against the message and continue
   WITH the editor**; before the push, read every picked message for claims about code another
-  group touched (→ §"Hand-resolved cherry-picks keep the agent's message").
+  group touched (→ `references/round-conduct.md` §"Hand-resolved cherry-picks keep the agent's message").
 - **A clean pick keeps measurements of the agent's branch.** Brief implementing agents to write a
   suite figure as "on `<branch>` at `<sha>`", cite own commits by subject, cite the record not a
   scratch file; at integration fix any count, green/red claim, hash or scratch path with
-  `git commit --amend --only` before the next pick (→ §"Clean picks keep the agent's measurements").
+  `git commit --amend --only` before the next pick (→ `references/round-conduct.md` §"Clean picks keep the agent's measurements").
 - **`--amend` for a message-only fix needs an empty index or `--only`** (PR #58). An unpushed
   mistake may be squashed; say so.
 - **Staged PRs: close each stage (implement → review → fix → merge) before starting the next**;
@@ -90,11 +92,11 @@ runs no security agent, so it neither advances nor resets the two-clean-security
   Do not edit until both reports are in; if you do, tell the next round when.
 - **"Do not modify the checkout; mutate in a worktree at an absolute path under your own scratch
   directory, and `git worktree remove` it."** Not a `git archive` export: rows that call `git` fail
-  there and every mutant reads killed (→ §"Rows that need a checkout").
+  there and every mutant reads killed (→ `references/round-conduct.md` §"Rows that need a checkout").
 - **"Own scratch subdirectory with your PID in its name; never reuse, overwrite or delete anything
   else."**
 - **"A hand mutation mutates, runs and restores in ONE Bash call, with `cmp` against the backup;
-  never `git checkout -- <file>`"** (→ §"A reviewer's restore landed in the primary checkout").
+  never `git checkout -- <file>`"** (→ `references/round-conduct.md` §"A reviewer's restore landed in the primary checkout").
 - **"`grep` may be `ugrep --ignore-files` (`type grep`); enumerate files with `find` / `os.walk`."**
 - **"Report only what you ran, with reproduction steps and file:line. State explicitly if you
   found nothing."**
@@ -133,7 +135,7 @@ runs no security agent, so it neither advances nor resets the two-clean-security
 - **Read `route not established` yourself every round** — input to your reproduction, never
   carried forward (PR #98).
 - **Frame an axis by the property the record must have, not by the adversary**; retry a
-  safety-classifier stop with a reworded brief (→ §"A reviewer stopped by the safety classifier").
+  safety-classifier stop with a reworded brief (→ `references/round-conduct.md` §"A reviewer stopped by the safety classifier").
 - **Round 1: "run every command and mechanism claim the prose asserts; report outputs that differ
   from the sentence."**
 
@@ -154,13 +156,19 @@ Hand these over as named mechanisms; the prose rule alone was broken four times
 - **No `run_in_background`, `sleep`, `until`, `while … done` polling, `pgrep` loops or `&`; foreground
   commands with a bounded `timeout`; never the whole suite in one command; no unscoped `pkill`;
   delete what you create in `/tmp`. "If a sweep would not fit, shrink it and say what you cut."**
+  A reviewer mutates by hand, or runs `mutation_check.py` only with a narrow `--test-cmd`, in the
+  foreground and bounded; never a whole-suite script sweep — that is the author's round 0.
 - **The DEV hook refuses any command containing a sleep-based wait**
   (`tools/hooks/dev_session_hygiene.py`), an edit included: a blocking fixture uses
   `exec /usr/bin/tail -f /dev/null`, a long edit goes through Write.
 - **A wait never names what it waits for in its command line**: use the completion notification, a
   PID, or a split string; evaluate its exit condition once by hand first.
-- **End each round with `ListAgents`, `ps`, `git status --porcelain`, `git worktree list`.** Select
-  orphans by process name, `kill` by PID, never `pkill -f`. `isolation: "worktree"` agents leave a
+- **End each round with `ListAgents`, `ps`, `git status --porcelain`, `git worktree list`.** It is a
+  reconciliation: keep the PID of every wait you start and match the list (a backgrounded wait
+  returns immediately, so launching one is not waiting); look for `sleep` / `until` / `pgrep`
+  leftovers in `ps`; confirm nothing doing real work is alive, then select orphans by process name,
+  `kill` by PID, never `pkill -f`. An agent `ListAgents` shows running that never returns → suspect
+  its child processes. `isolation: "worktree"` agents leave a
   worktree under `.claude/worktrees/`: remove it before the next suite run.
 - **A reviewer "waiting on its own job" has no report: read the job's output
   (`ls -l /proc/<pid>/fd/1`)**; if nothing was measured, kill it and have the reviewer report now.
@@ -168,7 +176,7 @@ Hand these over as named mechanisms; the prose rule alone was broken four times
 - **Reviewers that cannot launch make the round neither clean nor spent** (check the transcript for
   tool calls; a classifier stop hands back reads and no command). Retry once, then
   delegate the axis as a checklist or run it yourself, and say which; an author-run axis advances no
-  stopping condition (→ §"When the round's reviewers cannot launch").
+  stopping condition (→ `references/round-conduct.md` §"When the round's reviewers cannot launch at all").
 
 ### Mutating mid-loop
 
@@ -187,10 +195,10 @@ mutation would redden** — if that includes a vacuous assertion, it is not a wi
 - **"Only X caught it"** → was the other guards' file inside the reviewer's test command? (PR #66)
 - **An absence claim needs a named enumerator** (`find` / `os.walk`; not `grep`, not reading).
 - **A positive "verified" is worth its run**: a verdict from structure ("X runs before Y") is a
-  reading; re-run the ones your change rests on (→ §"A positive claim by reading").
+  reading; re-run the ones your change rests on (→ `references/round-conduct.md` §"A positive claim by reading").
 - **Two reports from one agent: diff them; each finding the later omits is open** (issue #177).
 - **A notification is not a stop**: act once the report is stable, then `TaskStop` the agent and
-  remove its worktree and scratch yourself (→ §"An agent that notifies twice").
+  remove its worktree and scratch yourself (→ `references/round-conduct.md` §"An agent that notifies twice").
 
 ## Delegation and model choice
 
@@ -209,8 +217,8 @@ mutation would redden** — if that includes a vacuous assertion, it is not a wi
   failure class has a test; call-site counts; prose vs implementation.
 - **Not delegable**: open-ended "find bugs", and hypothesis → mutate → run layers (gate semantics,
   parsers, offset arithmetic).
-- **Brief it as a checklist, and have it report claims it cannot locate** — refusing a false premise
-  is its most reproducible yield (7 of 14).
+- **Brief it as a checklist with the same ground rules as a reviewer, and have it report claims it
+  cannot locate** — refusing a false premise is its most reproducible yield (7 of 14).
 - **Results hold per axis only**; keep logging real/total, time and overlap, and drop the axis if it
   stops paying (→ `references/sonnet-delegation.md`).
 
@@ -241,7 +249,7 @@ An exclusion list propagates your own errors: PR #51's only P1 survived five rou
   files, counterexamples not attack — one retry.
 - **Use it as one independent pass on what subagents miss** (dependencies, preflight, execution
   policy, conventions, inputs you did not build), not as a convergence signal; it reads only
-  `AGENTS.md`, so do not over-brief it (→ §"Where Codex sees what subagents do not").
+  `AGENTS.md`, so do not over-brief it (→ `references/codex-episodes.md` §"Where Codex sees what subagents do not").
 
 ## Fix or out of scope (cut by this repository's purpose)
 
@@ -279,7 +287,7 @@ census included; Codex rides inside a round.
 
 - **The cap ends the search, not the repair**: an in-scope finding on the table is fixed first, and
   that fix is not a new round.
-- **Past the cap rounds still find defects; the cap is a cost decision** (→ §"The budget"). Do not
+- **Past the cap rounds still find defects; the cap is a cost decision** (→ `references/class-descent-log.md` §"The budget"). Do not
   call it convergence: name the unmet condition in the PR and to the user.
 - **The remainder is a PR-body disclosure, not an issue** (an issue is for decided work).
 - **The cap with something in scope open is a signal about the change**: split, narrow, or hand it
@@ -290,12 +298,14 @@ census included; Codex rides inside a round.
 design → in my fix → in the witnesses", not a count (issue #63); (2) **a round whose findings are
 all out of scope**; (3) **only unmeasured prose about untouched code remains** → delete the claim
 (issue #40 / PR #41); (4) superior, never yet reached: **the security axis finds nothing new two
-rounds running** (disclosure rounds skipped). **"Codex is clean" is never a condition** (PR #67,
+rounds running** (disclosure rounds skipped) — run assuming you will not reach it; do not add rounds
+waiting for it. **"Codex is clean" is never a condition** (PR #67,
 issue #153).
 
 **Bounded remainder** = a no-exclusion reviewer finds zero functional defects **and** a sweep the
 reviewer built is fully killed. For **added** checking machinery the sweep cannot see a missing
-mechanism: require **zero functional defects from a blank-slate review two rounds running**.
+mechanism: require **zero functional defects from a blank-slate review two rounds running**; still
+run the sweep, but read it as a list of "unpinned but correct behaviour".
 
 **"Only prose remains" is wrong whenever someone executes the prose**: text a leaf or operator ACTS
 ON (refusals, remedies, the leaf-read contract, a runbook step — tell: an imperative or a refusal
@@ -331,7 +341,7 @@ Keep "killed only by the token ratchet" as a fourth class; close a vacuous one b
 be; aim over-refusal at the instrument; claim vacuity only by construction; re-run the census the
 round after using it, keeping surviving conclusions; witness a computation that replaced an
 enumeration on a synthetic tree (cf. `test_backend_boundary.py::ScannedSetTests`)
-(→ §"Census practical notes").
+(→ `references/class-descent-log.md` §"Census practical notes").
 
 - **Recurrence: split inherited decisions from the last fix's** — inherited worse → shape (stop);
   concentrated in the fix → habit (write witnesses).
@@ -415,16 +425,19 @@ Sign → criterion; cases in `references/signs-episodes.md`.
   takes the spelling; check members against each other. A loop asserting what every curated member
   must have is a future-guard, exempt (PR #98).
 - **`pass` cases hold one value of an input** → compare with consumers' values per §5.1 scalar and
-  extent; sweep every node (issue #589 PR-3).
+  extent; sweep every node; a constant the spec fixes is excepted (issue #589 PR-3).
 - **A seeded mutant declared unobservable** → run the domain member where it differs (PR #629).
 - **A test dropped as a REPEAT** → list every parameter each row passes; seed a defect only the
   dropped row catches; rename merged rows (PR #627).
-- **A subagent's seeded-defect bench** → read each patch against its declaration (issue #632 P2).
+- **A subagent's seeded-defect bench** → read each patch against its declaration; for each departure
+  add a row of the declared class or disclose it in the mutant's title and the PR (issue #632 P2).
 - **A version bump read by scripts outside the suite** → grep `tools/tests/data/` and operator
   scripts; run each or say so (issue #632 P2).
-- **Credit for a test that moved on an absent capture** → must-catch credit needs a written record
-  failing by value; must-not-catch rows judged by any movement; read the evaluator's writer first
-  (issue #632 P4, issue #788).
+- **Credit for a test that moved on an absent capture** → credit a must-catch row only when the run
+  wrote the record for every case the test targets, counted over the cases the evaluator LOADS (a
+  NaN or an extent off its declaration is refused at load and still counts as a catch); judge a
+  must-not-catch row by any movement; before keying on `reason` / `case`, read where the evaluator
+  writes it (issue #632 P4, issue #788).
 - **Two runs of the kernel compared** → build the commuting defect; add an outside anchor and state
   its resolution (issue #632 P4).
 - **A process made to die with its starter** → signal in the fork and exit windows (issue #632 P5).

@@ -460,7 +460,7 @@ The five that were measured false, in the order they were written and caught:
 
 **And a sixth, which is the reason this section is worth its length: it went into the first version
 of this very entry.** Both #202's body and the first draft here said the loop could not use its own
-round-0 sweep, "three whole-file deletions (no revertible hunk, so `scripts/mutation_check.py`
+round-0 sweep, "three whole-file deletions (no revertible hunk, so `.claude/skills/spec2science-verification/scripts/mutation_check.py`
 exits 1 and answers nothing)". Driven on the range it is about, all three halves are false: a
 whole-file deletion produces an ordinary revertible hunk (the run reports ten and drops them by the
 TEST-FILE filter, which is a different mechanism); with `--paths tools mcp_servers` the run prints
