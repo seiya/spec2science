@@ -405,6 +405,20 @@ def _no_real_usage_reset_probe(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_compiler_version_carries_over():
+    """`build_runtime._syntax_compiler_version` caches a compiler's `--version` answer for the
+    process. A row that mocks `subprocess.run` leaves its fake answer there, and a later row in
+    the same worker that derives a build key from the real compiler is then refused with
+    `derivation_key_mismatch:toolchain.compiler_version` (measured: five classes in three files
+    polluted it, and the run_configuration signals row failed after each). Cleared after every
+    row, so no row reads another's answer."""
+    yield
+    from tools import build_runtime
+
+    build_runtime._syntax_compiler_version.cache_clear()
+
+
+@pytest.fixture(autouse=True)
 def _driver_stands_in_where_it_cannot_render(request, monkeypatch):
     """A driver that does not render becomes one constant line, so a row about keys, selection or
     the leaf loop needs no certified harness and no renderable IR (issue #816 W-2b: the build key

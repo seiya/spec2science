@@ -69,11 +69,10 @@ def seed_codex_auth(directory: Path) -> Path:
 #
 # WITNESSED FROM OUTSIDE THE PROCESS, because it cannot be witnessed from inside: under
 # pytest conftest redirects anyway, so a mutant deleting this changes nothing that the
-# suite can see. `test_a_module_run_outside_pytest_writes_nothing_into_the_home` runs two
-# dependent classes under plain `unittest` in a subprocess with a fake `$HOME` and
-# asserts that `.spec2science` never appears there at all — one of them prepares a home, the
-# other calls `init_orchestration`, and until the second was added the witness observed
-# only the homes half.
+# suite can see. `test_a_module_run_outside_pytest_writes_nothing_into_the_home` runs one
+# method that prepares a home under plain `unittest` in a subprocess with a fake `$HOME` and
+# asserts that `.spec2science` never appears there at all. A second method, one calling
+# `init_orchestration`, was dropped: with this redirect removed it wrote nothing there.
 _MODULE_HOMES_REDIRECTS: dict[str, tuple] = {}
 
 

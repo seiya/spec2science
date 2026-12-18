@@ -1034,7 +1034,9 @@ class BwrapLineageProfileTests(unittest.TestCase):
         foreign mount between the root and the checkout), the bind-of-the-root shape the
         second rule must still catch, and a stacked mount (`_fs_identity` read the hidden
         bottom entry). The accepted exempt rows also observe the probe under the rendered
-        profile: the dialogs stay hidden at the checkout's path and under it."""
+        profile: the dialogs stay hidden at the checkout's path and under it. A bind mount
+        exists only inside a mount namespace, so this runs nested bwrap and cannot be reduced
+        to a direct call."""
         with tempfile.TemporaryDirectory() as t:
             d = Path(t).resolve()
             home = d / "home" / "user"
@@ -1217,6 +1219,7 @@ class BwrapLineageProfileTests(unittest.TestCase):
             backend_command=backend, backend_type=backend, **kwargs)
         return argv, profile, repo
 
+    @pytest.mark.e2e
     def test_codex_pure_launch_reaches_the_api_from_the_empty_cwd(self) -> None:
         """UNBILLED measurement of what issue #227 costs the codex launch, under real bwrap.
 
@@ -1347,6 +1350,7 @@ class BwrapLineageProfileTests(unittest.TestCase):
         return subprocess.run(command, input=prompt, capture_output=True, text=True,
                               timeout=180, check=False)
 
+    @pytest.mark.e2e
     def test_a_second_codex_leaf_cannot_read_the_first_leafs_rollout_anywhere_under_its_home(
             self) -> None:
         """UNBILLED, under real bwrap with the real CLI: the issue #227 finding, closed.
@@ -1444,6 +1448,7 @@ class BwrapLineageProfileTests(unittest.TestCase):
                 "MARKER_HITS:", "OWN_MARKER_HITS:")]))
         self.assertIn(f"OWN_MARKER_HITS:{len(holders)}", out, out)
 
+    @pytest.mark.e2e
     def test_a_warm_exec_resume_reaches_the_api_from_its_own_lineage_home(self) -> None:
         """UNBILLED: `codex exec resume <thread>` works from the lineage home and only there.
 
@@ -1488,6 +1493,7 @@ class BwrapLineageProfileTests(unittest.TestCase):
         self.assertIsNone(_prepare_codex_workflow_home(repo, orch, str(uuid.uuid4()),
                                                        resume=True))
 
+    @pytest.mark.e2e
     def test_claude_pure_launch_reaches_the_api_from_the_empty_cwd(self) -> None:
         """UNBILLED: the claude leaf takes the same profile shape as codex (one profile for
         both backends — the decision recorded on issue #227; a workshop lineage's since issue
@@ -1515,6 +1521,7 @@ class BwrapLineageProfileTests(unittest.TestCase):
 
 
 @skip_probes.skip_unless_installed("claude")
+@pytest.mark.e2e
 class ClaudeSettingsIsolationTests(unittest.TestCase):
     """UNBILLED (issue #453): the operator's settings FILE does not reach a claude leaf.
 
@@ -2234,7 +2241,7 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
         from tools.orchestration_runtime import render_wrapper_sandbox_prefix
 
         marker = self.paths.tree / "survivor.txt"
-        late = (f"import time; time.sleep(4); open({str(marker)!r}, 'w').write('x')")
+        late = (f"import time; time.sleep(2); open({str(marker)!r}, 'w').write('x')")
         hang = "import time; time.sleep(60)"
         env = dict(self.ctx.base_env)
         prefix = render_wrapper_sandbox_prefix(
@@ -2244,12 +2251,13 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
         result = tool_run_program({
             "project_dir": str(self.paths.tree),
             "command": ["sh", "-c", f'python3 -c "{late}" & python3 -c "{hang}"'],
-            "env": env, "timeout_sec": 2, "sandbox_argv_prefix": prefix,
+            "env": env, "timeout_sec": 1, "sandbox_argv_prefix": prefix,
         })
         elapsed = time.monotonic() - started
         self.assertIsNone(result["return_code"], result)
-        self.assertLess(elapsed, 10, f"the call outlived its timeout by {elapsed - 2:.1f} s")
-        time.sleep(5)
+        self.assertLess(elapsed, 10, f"the call outlived its timeout by {elapsed - 1:.1f} s")
+        # Past the moment a surviving descendant would have written the marker.
+        time.sleep(max(0.0, started + 3 - time.monotonic()))
         self.assertFalse(marker.exists(), "a descendant of the timed-out run kept running")
 
 

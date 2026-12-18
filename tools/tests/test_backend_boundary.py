@@ -1300,7 +1300,8 @@ class DirectImportPinTests(unittest.TestCase):
     def _data_files_in_a_temporary_directory(self):
         """Point `BASELINE_PATH` and `ALLOWLIST_PATH` at copies in a temporary directory.
 
-        The two rows below run the real `_write_baseline()` with its default arguments, and each
+        The two rows below run the real `_write_baseline()` with its default baseline path (over a
+        synthetic tree), and each
         used to plant a sentinel in the REAL file and restore it in a `finally`. For the length of
         that `try`, any other process reading the file read the sentinel: a parallel suite
         (`pytest -n`) reported `TokenRatchetTests` red, and two mutants were scored killed on that
@@ -1344,10 +1345,12 @@ class DirectImportPinTests(unittest.TestCase):
         # identical bytes on a clean tree and differing bytes exactly when a bypass has just been
         # added. The sentinel makes ANY write to this path visible, clean tree or not.
         sentinel = real_allowlist + b"\n"
-        with self._data_files_in_a_temporary_directory() as (_, allowlist):
+        with self._data_files_in_a_temporary_directory() as (_, allowlist), \
+                tempfile.TemporaryDirectory() as tree:
+            _synthetic_tree(Path(tree), "docs/kept.md")
             allowlist.write_bytes(sentinel)
             with contextlib.redirect_stdout(io.StringIO()):
-                _write_baseline()
+                _write_baseline(root=Path(tree))
             after = allowlist.read_bytes()
         self.assertEqual(sentinel, after,
                          "--write-baseline wrote to the hand-edited pin")
@@ -1363,20 +1366,26 @@ class DirectImportPinTests(unittest.TestCase):
         `_write_baseline` prints it from a re-read of the file, so on a clean tree it prints the
         right numbers whether or not the write happened.
 
-        Both sides are measured from the SAME tree, so this row says nothing about whether the
-        tree matches the recorded baseline — `TokenRatchetTests` does, once.
+        Both sides are measured from the SAME synthetic tree, so this row says nothing about
+        whether this repository matches the recorded baseline — `TokenRatchetTests` does, once.
         """
         real_baseline, real_allowlist = BASELINE_PATH.read_bytes(), ALLOWLIST_PATH.read_bytes()
-        with self._data_files_in_a_temporary_directory() as (baseline, _):
+        with self._data_files_in_a_temporary_directory() as (baseline, _), \
+                tempfile.TemporaryDirectory() as raw:
+            tree = Path(raw)
+            _synthetic_tree(tree, "docs/kept.md", "docs/other.md")
+            expected = measure(tree)
+            # An empty write equals an empty measurement, so the tree must give a non-empty one.
+            self.assertTrue(expected["token_counts"])
             baseline.write_bytes(b'{"token_counts": {"docs/sentinel.md": {"fortran": 1}}}\n')
             with contextlib.redirect_stdout(io.StringIO()):
-                _write_baseline()
+                _write_baseline(root=tree)
             written = json.loads(baseline.read_text(encoding="utf-8"))
         self._assert_the_real_files_are_untouched(real_baseline, real_allowlist)
         # Equality against a fresh measurement, not a shape check: an empty write and a write of
         # `measure()` with every count raised are both well-formed, and both are the shape that
         # blesses a tree nobody measured.
-        self.assertEqual(measure(), written)
+        self.assertEqual(expected, written)
         self.assertNotIn("docs/sentinel.md", written["token_counts"])
 
     def test_the_regenerable_half_cannot_carry_the_allowlist(self) -> None:
@@ -1384,7 +1393,9 @@ class DirectImportPinTests(unittest.TestCase):
         # the command that the sampled check tells maintainers to run rewrote the pin too, and a
         # bypass added in the same commit was absorbed silently. Pinned on `measure()`'s keys
         # rather than on the file's, so re-adding it fails here and not two review rounds later.
-        self.assertEqual({"token_counts"}, set(measure()))
+        with tempfile.TemporaryDirectory() as raw:
+            _synthetic_tree(Path(raw), "docs/kept.md")
+            self.assertEqual({"token_counts"}, set(measure(Path(raw))))
         self.assertNotIn("direct_backend_imports", _load_baseline())
         self.assertNotEqual(BASELINE_PATH, ALLOWLIST_PATH)
 

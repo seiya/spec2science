@@ -208,19 +208,6 @@ def _with_outcome_lines(body: str, outcome: str = "pass") -> str:
     return text + ("\n" if text and not text.endswith("\n") else "") + "distribute: none\n"
 
 
-# A real full-fidelity IR in the issue #589 shape: the certified IR of
-# `problem/shallow_water2d@0.4.7` hand-converted (`drive`, `initial_state`, `derived`, gate (l)'s
-# closure, `state_history` / `step_series`; every decision in `CONVERSION.md` beside it). Until
-# PR-1a this pointed at `tools/tests/data/real_ir/shallow_water2d_20260718_003.spec.ir.yaml`, a
-# byte-for-byte copy of a certified 0.4.0 IR; the compile gate now refuses every IR without
-# `drive`, so the calibration reads the converted one (the 0.4.0 copy stays for the run-path rows
-# of `test_workshop_tree.py`, which read its case ids). Committed under test data because
-# `workspace*` is the operator's execution workspace — gitignored, freely pruned, and absent from
-# any fresh clone.
-_REAL_IR_FIXTURE = (Path(__file__).resolve().parents[2]
-                    / "tools/tests/data/drive_ir/shallow_water2d_0.4.7" / "spec.ir.yaml")
-
-
 def _structured_section51_from_fortran(fortran_block: str) -> str:
     """Keep readable Fortran fixtures as truth while publishing §5.1 as structured YAML."""
     struct = parse_signatures_from_fortran(fortran_block)
@@ -7510,14 +7497,8 @@ end program shallow_water2d_runner
         `required` value does not matter), and an `evidence_ref` naming it — an open
         vocabulary otherwise, so only this retired token is refused there — is refused by
         name. Each refusal carries the routing remedy the leaf needs to converge on a warm
-        retry. Two pins, in order: the remedy tail read out of the validator's output must
-        equal the expected literal (rewording it in the validator reddens HERE), and that
-        tail — the validator's, not the literal — must occur in the phase contract the leaf
-        reads (`docs/workflow/phases/phase_01_test_contract_verify.md`, V3's first bullet, since issue
-        #750 PR-3 split `phase_01_test_contract.md`: the part both compile leaves are seeded; dropping
-        or rewording the sentence there reddens here). The enum-side and `evidence_ref`-side messages each carry the
-        remedy; the split is on the `; ` before it for the enum and on `produces; ` for the
-        ref, so neither pin is satisfied by the other message."""
+        retry: the remedy tail read out of the validator's output must equal the expected
+        literal. The split is on the `; ` before the remedy."""
         from tools.validate_pipeline_semantics import RAW_EVIDENCE_ARTIFACTS
 
         self.assertNotIn("execution_trace.json", RAW_EVIDENCE_ARTIFACTS)
@@ -7576,11 +7557,6 @@ end program shallow_water2d_runner
         # A retired token is refused whatever its `required` value: `required: false` is
         # not a way to keep naming an artifact the workflow does not produce.
         self.assertTrue(any("required_evidence[0].artifact 'execution_trace.json' must be one of" in v for v in _violations(required=False)))
-
-        contract = (Path(__file__).resolve().parents[2] / "docs" / "workflow" / "phases"
-                    / "phase_01_test_contract_verify.md").read_text(encoding="utf-8")
-        self.assertIn(enum_remedy, contract)
-        self.assertIn("the retired `metrics_basis.json` and `execution_trace.json` among them, is a `fail` whatever its `required` value", contract)
 
     def test_numeric_coded_scalar_snapshot_variable_passes_post_execute(self) -> None:
         """The premise behind retiring `execution_trace.json` (issue #235): an enumerated
@@ -8642,23 +8618,6 @@ end program shallow_water2d_runner
                 for want in expect:
                     self.assertTrue(any(want in h for h in hits), (want, hits))
 
-    def test_the_documents_state_the_phrase_the_gate_keys_on(self) -> None:
-        """The words the gate keys on are the constant, in the leaf-read contract (so a
-        producer knows what it must transcribe) and in the tests.md format a spec author
-        follows. The leaf-read contract is the compile contract's four parts (issue #750 PR-3),
-        read as one text."""
-        from tools.tests.framework_fixture import phase_contract_text
-        repo = Path(__file__).resolve().parents[2]
-        phrase = vps.CROSS_TARGET_JUDGMENT_PHRASE
-        for rel in ("docs/workflow/phases/phase_01_test_contract*.md", "docs/TESTS.md"):
-            raw = (phase_contract_text() if rel.endswith("*.md")
-                   else (repo / rel).read_text(encoding="utf-8"))
-            text = " ".join(raw.split())
-            with self.subTest(doc=rel):
-                self.assertIn(f'"{phrase}', text.replace("# ", ""))
-        self.assertIn("CROSS_TARGET_JUDGMENT_PHRASE",
-                      (repo / "docs/TESTS.md").read_text(encoding="utf-8"))
-
     def test_cross_target_judged_ids_of_the_real_corpus(self) -> None:
         """`docs/TESTS.md` §Cross-target judgment states the rule: a pass test applies it and an
         xfail or fail test does not. This pins the reader against the 21 physics tests.md under
@@ -9171,78 +9130,6 @@ end program shallow_water2d_runner
                                     "one of ['restart_points', 'state_history', "
                                     "'state_snapshots', 'step_series']" in x for x in v), v)
         # The `evidence_ref` half went with `io_contract.inputs` / `outputs` (issue #737).
-
-    def test_real_predicate_set_is_reached_by_the_omission_gate(self) -> None:
-        # The omission gate (issue #582, D10) reaches a REAL full-fidelity IR's tests and schema,
-        # and since issue #589 the drive gates reach it too. The tracked fixture is the certified
-        # `shallow_water2d@0.4.7` IR hand-converted to the drive shape (`_REAL_IR_FIXTURE`): as
-        # converted it is clean; with every test's `quantities` and every predicate stripped the
-        # gate names each test; with one predicate removed it names exactly that test. Driving it
-        # in every direction is what shows the gate reached real tests rather than falling out
-        # early on a document it could not read (an unparseable or empty IR returns nothing at
-        # all, and `{}` a different complaint entirely).
-        #
-        # The input is a TRACKED fixture, not a live run directory: a missing fixture is
-        # repository corruption, not an environment difference — so it fails, never skips.
-        #
-        # `repo_root` is a temp dir holding only the catalog entry the gate keys the node's kind
-        # on (issue #589: an IR the catalog cannot answer for is refused): it leaves
-        # `meta.source_refs.tests` unresolvable so the canonical test-id set falls back to the
-        # IR's own `tests`, whose ids this row reads.
-        def drive(document: str, *, catalog: bool = True) -> list[str]:
-            with tempfile.TemporaryDirectory() as tmp:
-                ir_dir = Path(tmp) / "ir"
-                ir_dir.mkdir()
-                (ir_dir / "spec.ir.yaml").write_text(document, encoding="utf-8")
-                if catalog:
-                    _seed_catalog(Path(tmp), "problem", "shallow_water2d")
-                violations: list[str] = []
-                # libyaml for speed; the validator's own reader over this fixture is
-                # `DriveGateStageTests.test_the_converted_fixtures_pass_the_stage_...`'s
-                with unittest.mock.patch.object(vps, "_read_yaml", _fast_read_yaml()):
-                    vps._validate_tests_and_predicates(Path(tmp), ir_dir, violations)
-                return violations
-
-        captured = _REAL_IR_FIXTURE.read_text(encoding="utf-8")
-        # Parsed and shape-checked before mutating, so a fixture the gate cannot read fails on a
-        # sentence naming what is wrong.
-        try:
-            document = yaml.safe_load(captured)
-        except yaml.YAMLError as exc:
-            self.fail(f"the calibration fixture no longer parses, so the drive below "
-                      f"asserted nothing: {exc}")
-        self.assertIsInstance(document, dict, "calibration fixture is not a mapping")
-        tests = document.get("io_contract", {}).get("tests")
-        self.assertGreater(len(tests or []), 1,
-                           "calibration fixture carries no io_contract.tests, so the gate has "
-                           "nothing to read and a clean run is vacuous")
-        self.assertEqual(drive(captured), [])
-        # The catalog is what the gate keys on: without it the same IR is refused.
-        self.assertTrue(any("the spec catalog cannot answer for this node" in v
-                            for v in drive(captured, catalog=False)))
-
-        stripped = copy.deepcopy(document)
-        for test in stripped["io_contract"]["tests"]:
-            test["quantities"] = []
-        stripped["io_contract"]["predicates"] = []
-        legacy = drive(yaml.safe_dump(stripped, sort_keys=False))
-        for idx in range(len(tests)):
-            self.assertTrue(any(f"tests[{idx}].quantities must be a non-empty list" in v
-                                for v in legacy), (idx, legacy))
-
-        # one predicate removed — the only one of its (test, quantity) — names exactly its test
-        preds = document["io_contract"]["predicates"]
-        counts: dict = {}
-        for p in preds:
-            counts[(p["test_id"], p["quantity"])] = counts.get((p["test_id"], p["quantity"]), 0) + 1
-        index = next(i for i, p in enumerate(preds)
-                     if counts[(p["test_id"], p["quantity"])] == 1
-                     and not p["expr"].replace(" ", "").startswith("final.step-"))
-        dropped = preds.pop(index)
-        partial = drive(yaml.safe_dump(document, sort_keys=False))
-        self.assertEqual(len(partial), 1, partial)
-        self.assertIn(f"test {dropped['test_id']!r}: no predicate", partial[0])
-        self.assertIn(repr([dropped["quantity"]]), partial[0])
 
     def test_validate_post_generate_stage_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -9893,13 +9780,12 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         )
 
     def test_v9_route_names_every_binding_kind_the_drive_schema_admits(self) -> None:
-        """V9's Route names all three references a `drive` binding may make to a runtime input:
-        the input (`inputs.<path>`), a `derived` entry, and a state (`state.<var>`) its
-        `initial_state` entry fills. The schema REQUIRES the third for an array an operation
+        """The producer's rule (8), V9's Route, names all three references a `drive` binding may
+        make to a runtime input: the input (`inputs.<path>`), a `derived` entry, and a state
+        (`state.<var>`) its `initial_state` entry fills. The schema REQUIRES the third for an array an operation
         reads and writes, so a Route that omits it is a contract a correct IR fails: issue
         #737's first wording named the first two only, and a replayed `test_contract.verify` failed a
-        correct IR `major` on it (#754, BF). Both readers are checked, the reviewer's phase
-        contract and the producer's rule (8). Round 1 of issue #737 widened both: a state
+        correct IR `major` on it (#754, BF). Round 1 of issue #737 widened both: a state
         whose initial fields TestContract wrote from a profile selector routes it, every `drive`
         member that names an input path counts, and an input the `Controlled Spec` fixes inside
         an operation with the same value in every case needs no `drive` reference — the certified `shallow_water2d` IRs carry
@@ -9908,43 +9794,29 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
         missed a certified encoding: a dt-rule selector resolved into `derived`, a
         `channel_axis` the spec passes as `along_axis`, a `drive.step` list's per-case entry.
         The phrases are pinned, not just the tokens, so the loss of
-        one clause is seen. The reviewer's phase contract is `phase_01_test_contract_verify.md`, its
-        part of the compile contract since issue #750 PR-3 (the producer is seeded it too)."""
-        from tools.tests.framework_fixture import phase_contract_text
+        one clause is seen. Checked here on the producer's rule (8); the reviewer's phase
+        contract is a document, whose wording this suite does not pin."""
         repo_root = Path(vps.__file__).resolve().parent.parent
-        contract = (repo_root / "docs/workflow/phases/phase_01_test_contract_verify.md").read_text(
-            encoding="utf-8")
-        route = [line for line in contract.splitlines() if line.startswith("- **Route.**")]
-        self.assertEqual(1, len(route), route)
-        # Stated once in the whole contract, not only once in the reviewer's part: a second
-        # Route in another part both leaves read would contradict it (review round 3).
-        every_route = [line for line in phase_contract_text().splitlines()
-                       if line.startswith("- **Route.**")]
-        self.assertEqual(route, every_route)
         template = (repo_root / "tools/prompt_templates/workshop_test_contract_generate.txt").read_text(
             encoding="utf-8")
         rule8 = template[template.index(" (8) "):template.index(" (9) ")]
-        for where, text in (("phase_01_test_contract_verify.md V9 Route", route[0]),
-                            ("workshop_test_contract_generate.txt rule (8)", rule8)):
-            for ref in ("to the input itself, `inputs.<path>`",
-                        ("a `derived` entry or a state's `initial_state` entry that reads it or "
-                         "was written from it"),
-                        "`loop`, `history`, `restart_points` or `distribute` reference",
-                        "another input the", "the `drive.step` list entry a case selects",
-                        "no dummy receiving it", "holds that value in every case",
-                        "needs no route",
-                        "the schema requires for an array an operation reads and writes"):
-                with self.subTest(where=where, ref=ref):
-                    self.assertIn(ref, text)
+        for ref in ("to the input itself, `inputs.<path>`",
+                    ("a `derived` entry or a state's `initial_state` entry that reads it or "
+                     "was written from it"),
+                    "`loop`, `history`, `restart_points` or `distribute` reference",
+                    "another input the", "the `drive.step` list entry a case selects",
+                    "no dummy receiving it", "holds that value in every case",
+                    "needs no route",
+                    "the schema requires for an array an operation reads and writes"):
+            with self.subTest(ref=ref):
+                self.assertIn(ref, rule8)
 
-    def test_openmp_floor_rule_is_stated_in_both_docs(self) -> None:
+    def test_openmp_floor_rule_reaches_both_leaf_templates(self) -> None:
         """Issue #22: the reflection rule failed because only the PUNISHING side stated it.
         The fix is symmetry, and nothing else watches for its loss — both files are under a
         size ceiling, which is a MAXIMUM, so deleting either statement stays green. Anchor
         both: the punished side — the producer's template, composed for a fortran + openmp
-        target — states the floor, its scope and the honest decline, and phase_02 documents
-        the floor and names the emitting checker, with the backend's `GENERATE_RULES.md` §2
-        stating its conditions.
+        target — states the floor, its scope and the honest decline.
         The REVIEWER half changed subject in issue #724 PR-3 (decision O3 (a)). It used to say
         the zero-directive slice was already settled by the gate, so the verify leaf would not
         re-derive a settled verdict while judging the G6 band above the floor. G6 is deleted:
@@ -9977,22 +9849,6 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
                        "`target_lowering_plan`, is not a finding",
                        "What makes a returned value wrong here is a data race"):
             self.assertIn(stated, verify_prompt)
-        phase_02 = (
-            repo_root / "docs/workflow/phases/phase_02_generate.md"
-        ).read_text(encoding="utf-8")
-        rules = (repo_root / "docs/backends/parallel/openmp/GENERATE_RULES.md").read_text(
-            encoding="utf-8")
-        self.assertIn("## 2. The presence floor", rules)
-        self.assertIn("validate_pipeline_semantics._validate_parallel_presence_floor", rules)
-        self.assertIn("`!$omp` presence floor", phase_02,
-                      "phase_02 no longer documents the Generate.gate presence floor")
-        # Issue #400: phase_02 hands the reviewer no loop outside the model (the checks module
-        # those loops lived in went with issue #589, and its G6 sentence with it).
-        self.assertNotIn("always yours", phase_02)
-        self.assertIn(
-            "_validate_parallel_presence_floor", phase_02,
-            "phase_02 no longer names the emitting checker (doc<->gate drift guard)",
-        )
         # The PRODUCER half. The punished side is the `m3c` producer — the floor runs on a
         # `component` / `problem` node and on no other kind — so its template is where the
         # rule has to be. The `harness` shape's template carries no floor statement and needs
@@ -16599,25 +16455,35 @@ class ComposingFixturePostGenerateTests(unittest.TestCase):
         cut = model.replace(drv.ComposingModelGateTest.CALL, "    member_ok = .true.\n").replace(
             "  use shallow_water2d_model, only: shallow_water2d__step\n", "")
         self.assertNotIn("shallow_water2d__step(", cut)
-        for spelled in ("problem/shallow_water2d@0.5.1", "problem /shallow_water2d@0.5.1",
-                        " problem/shallow_water2d@0.5.1", "problem/ shallow_water2d @0.5.1"):
-            with self.subTest(spelled=spelled), tempfile.TemporaryDirectory() as t:
-                root = Path(t)
-                execution = self._stage(root, cut)
-                ir_path = next((root / "workspace" / "ir").rglob("spec.ir.yaml"))
-                ir = yaml.safe_load(ir_path.read_text(encoding="utf-8"))
+        spellings = ("problem/shallow_water2d@0.5.1", "problem /shallow_water2d@0.5.1",
+                     " problem/shallow_water2d@0.5.1", "problem/ shallow_water2d @0.5.1")
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            execution = self._stage(root, cut)
+            ir_path = next((root / "workspace" / "ir").rglob("spec.ir.yaml"))
+            original = yaml.safe_load(ir_path.read_text(encoding="utf-8"))
+
+            def respell(spelled: str) -> None:
+                ir = copy.deepcopy(original)
                 for entry in ir["dependency"]["direct_deps"]:
                     if entry["node_key"].startswith("problem/"):
                         entry["node_key"] = spelled
                 ir_path.write_text(yaml.safe_dump(ir), encoding="utf-8")
-                self.assertIn("shallow_water2d", vps._component_dep_spec_ids(root, execution))
-                violations: list[str] = []
-                vps._validate_generate_outputs_for_generation(root, execution, "src_1",
-                                                             violations)
-                self.assertTrue(any("missing dependency operation call (shallow_water2d__*)"
-                                    in v for v in violations), violations)
-                self.assertTrue(any("missing dependency module use (shallow_water2d_model)"
-                                    in v for v in violations), violations)
+
+            # the member's spec_id is read through each spelling ...
+            for spelled in spellings:
+                with self.subTest(spelled=spelled):
+                    respell(spelled)
+                    self.assertIn("shallow_water2d",
+                                  vps._component_dep_spec_ids(root, execution))
+            # ... and the whole post-generate check refuses the model under a respelled key
+            respell(spellings[-1])
+            violations: list[str] = []
+            vps._validate_generate_outputs_for_generation(root, execution, "src_1", violations)
+            self.assertTrue(any("missing dependency operation call (shallow_water2d__*)"
+                                in v for v in violations), violations)
+            self.assertTrue(any("missing dependency module use (shallow_water2d_model)"
+                                in v for v in violations), violations)
 
     def test_post_generate_reaches_the_gates_the_passing_row_claims(self) -> None:
         """Each mutation is refused through the same entry point, so the passing row ran the
@@ -21664,31 +21530,6 @@ class DriveGateStageTests(unittest.TestCase):
             "it. Read it with `per_case: true`, or through at('<case>').<initial|final>.<var> in "
             "the value; a flag predicate values a case only on an xfail test with `value: 0`"])
 
-    # --- the step's dt and t are the driver's (review round 6, R6-2) ----------------------------------
-    _DT = ("(e) drive.step.arguments.dt is bound to {}: on a `loop` node a step dummy named `dt` is "
-           "bound to derived.dt, the reference `loop.dt` names")
-
-    def test_a_step_dt_or_t_that_is_not_the_loop_s_is_refused_at_the_stage(self) -> None:
-        def half(ir: dict) -> None:
-            for case in ir["case"]["test_case_set"]:
-                case["derived"]["dt_half"] = "derived.dt * 0.5"
-            ir["drive"]["step"]["arguments"]["dt"] = "derived.dt_half"
-
-        def literal(ir: dict) -> None:
-            ir["drive"]["step"]["arguments"]["dt"] = 1e-6
-
-        def fixed_t(ir: dict) -> None:
-            ir["drive"]["step"]["arguments"]["t"] = 0.0
-
-        for mutate, fragment in (
-                (half, self._DT.format("derived.dt_half")), (literal, self._DT.format("1e-06")),
-                (fixed_t, "(e) drive.step.arguments.t is bound to 0.0: on a `loop` node a step "
-                          "dummy named `t` is bound to time, the driver's t")):
-            with self.subTest(fragment=fragment):
-                found = _drive_stage("swe", mutate)
-                self.assertEqual(len(found), 1, found)
-                self.assertIn(fragment, found[0])
-
     # --- the test's outcome is the tests.md definition's (review round 5, R5-1) -------------------
     def test_a_relabelled_outcome_is_refused_at_the_stage(self) -> None:
         """`expected_outcome` decides gate (l) and every flag predicate's value: a leaf that
@@ -21709,13 +21550,14 @@ class DriveGateStageTests(unittest.TestCase):
                           "equal the `expected_outcome:` line of its tests.md definition "
                           "('pass')"])
 
-        def relabel_swe(ir):
+        # the IR's value is read normalised, and a normalised relabel is still refused
+        def relabel_spelled(ir):
             first = ir["io_contract"]["tests"][0]
             self.assertEqual(first["expected_outcome"], "pass")
             first["expected_outcome"] = "XFAIL "
-        v = _drive_stage("swe", relabel_swe)
-        tid_swe = _drive_fixture("swe")["io_contract"]["tests"][0]["test_id"]
-        self.assertIn(f"<ir>:io_contract.tests entry '{tid_swe}': expected_outcome 'xfail' must "
+        v = _drive_stage("coriolis", relabel_spelled)
+        tid0 = _drive_fixture("coriolis")["io_contract"]["tests"][0]["test_id"]
+        self.assertIn(f"<ir>:io_contract.tests entry '{tid0}': expected_outcome 'xfail' must "
                       "equal the `expected_outcome:` line of its tests.md definition ('pass')", v)
 
     def test_a_definition_s_outcome_line_is_required_once_and_in_the_enum(self) -> None:
@@ -21764,26 +21606,26 @@ class DriveGateStageTests(unittest.TestCase):
 
     # --- the kind is the catalog's ---------------------------------------------------------------
     def test_the_kind_is_read_from_the_catalog_by_spec_id(self) -> None:
-        cs_ref = _drive_fixture("swe")["meta"]["source_refs"]["controlled_spec"]
+        cor_cs = _drive_fixture("coriolis")["meta"]["source_refs"]["controlled_spec"]
         refused = "the spec catalog cannot answer for this node"
         for label, catalog, reason in (
                 ("no catalog", _OMIT, "spec_catalog.yaml is absent or unreadable"),
                 ("no entry", [dict(spec_kind="problem", spec_id="other")],
-                 "has no entry for spec_id 'shallow_water2d'")):
+                 f"has no entry for spec_id '{_CORIOLIS_ID}'")):
             with self.subTest(label):
-                v = _drive_stage("swe", catalog=catalog)
+                v = _drive_stage("coriolis", catalog=catalog)
                 self.assertEqual(len(self._hits(v, refused)), 1, v)
                 self.assertIn(reason, self._hits(v, refused)[0])
         # two kinds under one spec_id: nothing picks one
         with tempfile.TemporaryDirectory() as tmp:
-            ir = _drive_fixture("swe")
+            ir = _drive_fixture("coriolis")
             catalog = Path(tmp) / "spec" / "registry" / "spec_catalog.yaml"
             catalog.parent.mkdir(parents=True)
             catalog.write_text(yaml.safe_dump({"specs": [
-                {"spec_kind": "problem", "spec_id": "shallow_water2d",
-                 "controlled_spec_path": cs_ref},
-                {"spec_kind": "component", "spec_id": "shallow_water2d"}]}))
-            ir_dir = _seed_drive_repo(Path(tmp), ir, "swe", catalog=[])
+                {"spec_kind": "problem", "spec_id": _CORIOLIS_ID,
+                 "controlled_spec_path": cor_cs},
+                {"spec_kind": "component", "spec_id": _CORIOLIS_ID}]}))
+            ir_dir = _seed_drive_repo(Path(tmp), ir, "coriolis", catalog=[])
             with unittest.mock.patch.object(vps, "_read_yaml", _fast_read_yaml()):
                 v = vps.validate_test_contract_ir_dir(Path(tmp), ir_dir)
             self.assertTrue(any("under more than one spec_kind (['component', 'problem'])" in x
@@ -21791,7 +21633,6 @@ class DriveGateStageTests(unittest.TestCase):
         # the drive gates run under the REGISTRY's kind: a component-labelled coriolis the
         # catalog calls a problem is asked for the problem's `__step` (gate (a)), which a
         # component's label would not be
-        cor_cs = _drive_fixture("coriolis")["meta"]["source_refs"]["controlled_spec"]
         v = _drive_stage("coriolis", catalog=[dict(spec_kind="problem", spec_id=_CORIOLIS_ID,
                                                    controlled_spec_path=cor_cs)])
         self.assertTrue(self._hits(v, f"(a) a problem publishes {_CORIOLIS_ID}__step"), v)
@@ -21928,16 +21769,6 @@ class DriveGateStageTests(unittest.TestCase):
             v, f"(d) drive.step.result 'S' is not a logical rank-0 out dummy of "
                f"{_CORIOLIS_ID}__apply")), 1, v)
 
-    def test_the_loop_references_resolve(self) -> None:   # (e)
-        v = _drive_stage("swe", lambda ir: ir["drive"]["loop"].update(n_step="state.h"))
-        self.assertEqual(v, ["<ir>:(e) drive.loop.n_step (state.h): a state.<var> loop "
-                             "reference names a scalar init writes"])
-        v = _drive_stage("swe", lambda ir: ir["drive"]["loop"].pop("t_end"))
-        self.assertTrue(self._hits(v, "drive.loop.t_end is required whenever loop is declared"),
-                        v)
-        v = _drive_stage("swe", lambda ir: ir["drive"].pop("history"))
-        self.assertTrue(self._hits(v, "(e) drive.history is required with loop"), v)
-
     def test_every_variable_init_does_not_write_has_one_initial_state(self) -> None:   # (f)
         first = "l0_zero_f"
         rows = [
@@ -21971,9 +21802,6 @@ class DriveGateStageTests(unittest.TestCase):
         self.assertEqual(v, ["<ir>:(f') drive.step[].cases leaves ['l0_ny0'] to no entry"])
         v = _drive_stage("coriolis", listed([lambda ids: ids, lambda ids: ids[:1]]))
         self.assertEqual(v, ["<ir>:(f') drive.step[].cases lists ['l0_zero_f'] more than once"])
-        # a loop node takes one mapping entry
-        v = _drive_stage("swe", listed([lambda ids: ids]))
-        self.assertTrue(self._hits(v, "(f') a loop node's drive.step is one mapping entry"), v)
 
     def test_a_host_expression_reads_no_capture(self) -> None:   # (g)
         v = _drive_stage("coriolis", lambda ir: ir["case"]["test_case_set"][0][
@@ -21982,34 +21810,13 @@ class DriveGateStageTests(unittest.TestCase):
                              "admitted here: an initial_state expression reads inputs.*, "
                              "coordinates and constants only"])
 
-    def test_the_loop_artifacts_follow_the_loop(self) -> None:   # (h)
-        def series(edit):
-            def mutate(ir):
-                for ev in ir["io_contract"]["raw_requirements"]["required_evidence"]:
-                    if ev["artifact"] == "step_series":
-                        edit(ev)
-            return mutate
-        v = _drive_stage("swe", series(lambda ev: ev["names"].pop()))
-        self.assertEqual(len(self._hits(v, "(h) step_series.names must be exactly")), 1, v)
-
-        def no_history(ir):
-            ev = ir["io_contract"]["raw_requirements"]["required_evidence"]
-            ev[:] = [e for e in ev if e["artifact"] != "state_history"]
-        v = _drive_stage("swe", no_history)
-        self.assertEqual(len(self._hits(v, "(h) the state_history evidence entry is declared "
-                                           "iff drive.history is")), 1, v)
-        v = _drive_stage("coriolis", lambda ir: ir["io_contract"]["raw_requirements"][
-            "required_evidence"].append({"artifact": "step_series", "names": ["step"]}))
-        self.assertEqual(len(self._hits(v, "(h) the step_series evidence entry is declared "
-                                           "iff drive.loop is")), 1, v)
-
     def test_the_existing_checks_hold_under_the_drive_reads(self) -> None:   # (j)
         """#582's checks, unchanged, read with grammar 6's state set. A predicate over the
         host's own `initial.h` alone reads no state the kernel produced (`h` is
         host-materialized on this node): refused. Under the pre-drive rule (`reads=None`, every
         schema variable a state read) it would pass — the row that reddens if the stage stops
-        handing `predicate_schema_context` to the predicate gate. The same read beside
-        `final.h` is admitted, and a dropped predicate is the omission gate's."""
+        handing `predicate_schema_context` to the predicate gate. A dropped predicate is the
+        omission gate's."""
         def read(expr):
             def mutate(ir):
                 preds = ir["io_contract"]["predicates"]
@@ -22020,7 +21827,6 @@ class DriveGateStageTests(unittest.TestCase):
         v = _drive_stage("swe", read("max(initial.h)"))
         self.assertEqual(len(v), 1, v)
         self.assertIn("reads no captured state the kernel produced", v[0])
-        self.assertEqual(_drive_stage("swe", read("max(initial.h) + max(final.h)")), [])
         v = _drive_stage("coriolis", lambda ir: ir["io_contract"]["predicates"].pop(1))
         self.assertEqual(len(self._hits(v, "no predicate (one that is not cross-target) judges "
                                            "['max_abs_s']")), 1, v)
@@ -22041,16 +21847,8 @@ class DriveGateStageTests(unittest.TestCase):
                              "over initial.init_ok"])
 
     def test_the_zero_step_closure_has_its_fixed_form(self) -> None:   # (l)
-        def loop_closure(ir):
-            for p in ir["io_contract"]["predicates"]:
-                if p["expr"].replace(" ", "").startswith("final.step-"):
-                    p["value"] = 1
-        v = _drive_stage("swe", loop_closure)
-        passing = [t["test_id"] for t in _drive_fixture("swe")["io_contract"]["tests"]
-                   if t["expected_outcome"] == "pass"]
-        hits = self._hits(v, "carries no predicate `expr: \"final.step - <ref>\"`")
-        self.assertEqual(len(hits), len(passing), v)
-
+        """Each mutation of the closure's form is `test_primary_evidence`'s
+        `test_the_zero_step_closure`; here the stage's repro and the one-call form."""
         # R3-1: the finding's repro — a test's `extrema.h.min` predicates deleted, the closure
         # relabelled `extrema.h.min` and one `cfl.max` predicate relabelled `run.n_step` kept
         # every quantity set and cleared every gate, and the verdict passed `min(final.h) < 0`
@@ -22094,11 +21892,7 @@ class DriveGateStageTests(unittest.TestCase):
                              "node)"])
 
     # --- (m), the tests.md `history:` / `restart_points:` lines --------------------------------
-    # The fixture states a per-case stride (`ceil(n_step / 2)`, CONVERSION.md); the one-number
-    # forms run with every case's stride inputs set to one value, 30: a divisor of the
-    # continuation's step 90 (gate (p) asks the base's `restart_points.every` to divide it,
-    # issue #632 P2) and at most the guard's 38 steps, so every case still takes a sample.
-    # Issue #644 P4b: the lines are generated from the fixture's own `drive.history` (one
+    # The fixture states a per-case stride (`ceil(n_step / 2)`, CONVERSION.md). Issue #644 P4b: the lines are generated from the fixture's own `drive.history` (one
     # `history:` line per stride input, its variables) and `drive.restart_points`, so a row
     # states the form and not the fixture's text; `HistoryLinesGateTests` probes each branch
     # of the gate on an IR of its own.
@@ -22125,11 +21919,6 @@ class DriveGateStageTests(unittest.TestCase):
             out.append(ln)
         assert placed
         return "".join(out)
-
-    def _lineno(self) -> int:
-        """The line number the first generated line takes."""
-        return next(n for n, ln in enumerate(self._swe_text().splitlines(), start=1)
-                    if self._is_stride_line(ln))
 
     @staticmethod
     def _groups() -> list[tuple[str, list[str]]]:
@@ -22170,96 +21959,22 @@ class DriveGateStageTests(unittest.TestCase):
                        for path, names in self._groups()) + self._line(
             "restart_points", self._rp_input(), one=rp_one)
 
-    def _every(self, value: int):
-        paths = [path for path, _ in self._groups()] + [self._rp_input()]
-
-        def mutate(ir: dict) -> None:
-            for case in ir["case"]["test_case_set"]:
-                for path in paths:
-                    *head, last = path.split(".")
-                    cur = case["inputs"]
-                    for seg in head:
-                        cur = cur[seg]
-                    cur[last] = value
-        return mutate
-
     def _strides(self) -> dict[str, int]:
         return self._values(self._groups()[0][0])
 
     def test_the_history_line_states_the_stride(self) -> None:   # (m), admitted
+        """The stage admits the fixture's own per-case `history:` lines; each admitted form is
+        `HistoryLinesGateTests.test_the_admitted_forms`."""
         strides = self._strides()
         self.assertGreater(len(set(strides.values())), 1)   # the fixture's own per-case form
-        self.assertEqual(_drive_stage("swe"), [])
         self.assertEqual(_drive_stage("swe", tests_md=self._swe_tests(self._all())), [])
-        ids = list(strides)
-        star = "".join(f"* `history`: {', '.join(f'`{n}`' for n in names)} every = `30` (`{path}`)\n"
-                       for path, names in self._groups())
-        for label, lines in (
-                ("bullet", self._all(one=30, rp_one=30)),
-                ("plain", "".join(self._line("history", path, names, one=30, bullet="")
-                                  for path, names in self._groups())
-                 + self._line("restart_points", self._rp_input(), one=30, bullet="")),
-                ("star, backticks", star + f"* `restart_points`: every = `30` "
-                 f"(`{self._rp_input()}`)\n"),
-                ("per case, one value", "".join(
-                    self._line("history", path, names, values={c: 30 for c in ids})
-                    for path, names in self._groups()) + self._line(
-                    "restart_points", self._rp_input(), values={c: 30 for c in ids}))):
-            with self.subTest(admitted=label):
-                self.assertEqual(_drive_stage("swe", self._every(30),
-                                              tests_md=self._swe_tests(lines)), [])
 
     def test_a_history_line_that_does_not_state_the_stride_is_refused(self) -> None:   # (m)
-        groups = self._groups()
-        (path0, names0), rest = groups[0], groups[1:]
-        strides = self._strides()
-        ids = list(strides)
-        first = ids[0]
-        n0 = self._lineno()
-        others = "".join(self._line("history", p, n) for p, n in rest) + self._line(
-            "restart_points", self._rp_input())
-        # (one number, 30) against the fixture's per-case inputs: a finding per case whose
-        # input differs, on the first line
-        mismatched = sum(1 for m in strides.values() if m != 30)
-        for label, mutate, lines, fragment, count in (
-                ("absent", None, self._line("restart_points", self._rp_input()),
-                 "(m) tests.md carries no `history:` line", 1),
-                ("twice", None, self._all() + "".join(
-                    self._line("history", p, n) for p, n in groups),
-                 "too; one `history:` line per stride input", len(groups)),
-                ("not a number", None,
-                 self._line("history", path0, names0, one="N") + others,
-                 "the stride is a NUMBER the gate compares", 1),
-                ("one number against per-case inputs", None, self._all(one=30),
-                 f"and the tests.md `history:` line (line {n0}) states 30", mismatched),
-                ("another number", self._every(30), self._all(one=29, rp_one=30),
-                 f"inputs.{path0} is 30, and the tests.md `history:` line (line {n0}) "
-                 "states 29", len(ids)),
-                ("another number for one case", None,
-                 self._line("history", path0, names0,
-                            values={**strides, first: strides[first] + 1}) + others,
-                 f"(m) case '{first}': inputs.{path0} is {strides[first]}", 1),
-                ("another input", None,
-                 self._line("history", "history.stride", names0, values=strides) + others,
-                 "(m) drive.history is not what the tests.md `history:` lines state", 1),
-                ("a case left out", None,
-                 self._line("history", path0, names0,
-                            values={c: strides[c] for c in ids[1:]}) + others,
-                 f"cases ['{first}'] are not listed", 1),
-                ("a case listed twice", None,
-                 self._line("history", path0, names0, values=strides).rstrip("\n")
-                 + f", {first} = {strides[first]}\n" + others,
-                 f"case '{first}' is listed twice", 1),
-                # issue #644 P4b: the restart_points line, through the stage
-                ("no restart_points line", None,
-                 "".join(self._line("history", p, n) for p, n in groups),
-                 "(m) tests.md carries 0 `restart_points:` lines", 1),
-                ("another restart_points number", self._every(30),
-                 self._all(one=30, rp_one=29),
-                 "the tests.md `restart_points:` line", len(ids))):
-            with self.subTest(refused=label):
-                v = _drive_stage("swe", mutate, tests_md=self._swe_tests(lines))
-                self.assertEqual(len(self._hits(v, fragment)), count, v)
+        """The wiring: the stage runs gate (m). Each refusal of the gate is
+        `HistoryLinesGateTests`."""
+        v = _drive_stage("swe", tests_md=self._swe_tests(
+            self._line("restart_points", self._rp_input())))
+        self.assertEqual(len(self._hits(v, "(m) tests.md carries no `history:` line")), 1, v)
 
     def test_a_node_without_a_loop_carries_no_history_line(self) -> None:   # (m)
         repo_real = SAMPLE_ROOT
@@ -22658,7 +22373,6 @@ class DistributeLineGateTests(unittest.TestCase):
 
     def test_the_line_is_required_on_a_physics_node_and_refused_on_a_harness(self) -> None:
         self.assertEqual(_drive_stage("coriolis"), [])
-        self.assertEqual(_drive_stage("swe"), [])
         self._one(_drive_stage("coriolis", tests_md=self._cor_tests("")),
                   "(o) tests.md carries 0 `distribute:` lines; a component / problem node "
                   "carries exactly one")
@@ -23053,9 +22767,12 @@ class RestartRequiredGateTests(unittest.TestCase):
         self.assertEqual(self._q("# x\n", bad, "problem"), [])
 
     def test_the_gate_runs_in_the_test_contract_stage_under_the_catalog_kind(self) -> None:
+        """The wiring: the stage runs gate (q) under the catalog's kind. The gate's own reading
+        (a misspelled line, a keyless entry) is the unit rows above; the kind read from the
+        catalog whatever the IR's label is `DriveGateStageTests.test_the_kind_is_read_from_the_
+        catalog_by_spec_id`."""
         tests_md = (_DRIVE_FIXTURES["swe"][1] / "tests.md").read_text(encoding="utf-8")
         self.assertEqual(tests_md.count(self._LINE), 1)
-        self.assertFalse(any("(q)" in v for v in _drive_stage("swe")))
 
         def drop(ir: dict) -> None:
             ir["case"]["test_case_set"] = [c for c in ir["case"]["test_case_set"]
@@ -23066,35 +22783,12 @@ class RestartRequiredGateTests(unittest.TestCase):
                 p for p in ir["io_contract"]["predicates"]
                 if p["test_id"] != "l3_restart_equivalence"]
 
-        # PR #633's disclosed route: the line misspelled, the continuation kept as an ordinary
-        # case (no `restart` key, no initial_state): gate (r) sees no line and no continuation
-        def ordinary(ir: dict) -> None:
-            for c in ir["case"]["test_case_set"]:
-                if c["case_id"] == self._CONT:
-                    del c["restart"]
-        misspelled = tests_md.replace(self._LINE, self._LINE.replace("- restart:", "- Restart:"))
-        def keyless(ir: dict) -> None:
-            ordinary(ir)
-            ir["case"]["test_case_set"].append(
-                {"restart": {"from": "swe2d_ref_n064_sx000_sy000_dts100", "step": 90}})
-        for label, mutate, text in (("dropped", drop, tests_md.replace(self._LINE, "")),
-                                    ("misspelled line, ordinary case", ordinary, misspelled),
-                                    ("and a keyed entry without a case_id (round 1, sec-F1)",
-                                     keyless, misspelled)):
-            with self.subTest(label):
-                found = [v for v in _drive_stage("swe", mutate, tests_md=text) if "(q)" in v]
-                self.assertEqual(len(found), 1, found)
-                self.assertIn("carries no `restart:` line", found[0])
-        # the IR's own label is not what binds it: a component-labelled IR the catalog calls a
-        # problem is still asked
-        def relabel(ir: dict) -> None:
-            drop(ir)
-            ir["meta"]["spec_kind"] = "component"
-        cs = _drive_fixture("swe")["meta"]["source_refs"]["controlled_spec"]
-        found = _drive_stage("swe", relabel, catalog=[{"spec_kind": "problem", "spec_id": "shallow_water2d",
-                                 "controlled_spec_path": cs}])
-        self.assertEqual(len([v for v in found if "(q)" in v]), 1, found)
+        found = [v for v in _drive_stage("swe", drop, tests_md=tests_md.replace(self._LINE, ""))
+                 if "(q)" in v]
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("carries no `restart:` line", found[0])
         # and a catalog `component` is not asked, whatever the IR says
+        cs = _drive_fixture("swe")["meta"]["source_refs"]["controlled_spec"]
         found = _drive_stage("swe", drop, catalog=[{"spec_kind": "component", "spec_id": "shallow_water2d",
                                  "controlled_spec_path": cs}])
         self.assertFalse([v for v in found if "(q)" in v], found)

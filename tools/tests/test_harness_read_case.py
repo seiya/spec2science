@@ -505,12 +505,14 @@ class ReaderAgainstTheHostWriterTests(unittest.TestCase):
         self.assertEqual([float(t) for t in res.stdout.splitlines()[2].split()], values)
 
     def test_a_line_longer_than_any_record_buffer_reads_whole(self) -> None:
-        values = [float(i) + 0.25 for i in range(40000)]
+        # 10000 values are a 78905-byte line, still above 65536 bytes (64 KiB); 40000 (348905
+        # bytes) observed nothing more and took 4.2 s to read against 0.14 s (measured)
+        values = [float(i) + 0.25 for i in range(10000)]
         ir = {"case": {"test_case_set": [{"case_id": "long", "inputs": {"v": values}}]}}
         pe.write_case_inputs(ir, self.ir_dir)
         res = self._run("read:long", "r1:inputs.v")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertEqual(res.stdout.splitlines()[1].split()[1:], ["40000"])
+        self.assertEqual(res.stdout.splitlines()[1].split()[1:], ["10000"])
 
     def test_zero_extents_read_at_every_rank(self) -> None:
         self._write_case("zero", '{"e":[],"f":[[],[]]}\n')

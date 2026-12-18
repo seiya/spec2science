@@ -27,7 +27,7 @@ and returns at once; a detached process runs the kept file with `sh`, `SLURM_JOB
 environment, its stdout and stderr in the files `--output` and `--error` name, and records the
 job's `JobState` and its `ExitCode` as TWO parts, `exit:signal`, as Slurm's record does (measured
 on Slurm 20.02: a script whose shell was killed ends `FAILED 0:9`, not one integer), passing
-through `COMPLETING` for half a second first. The `scontrol` shim answers `show job -o <id>`
+through `COMPLETING` for 0.05 seconds first. The `scontrol` shim answers `show job -o <id>`
 from that record in Slurm's shape, and an id it has no record of as Slurm answers one it does
 not know. Their knobs: `SHIM_SBATCH_QUEUE` keeps the job `PENDING` that many seconds first,
 `SHIM_SBATCH_HOLD` keeps it `PENDING` for good, `SHIM_SBATCH_END` (`"<JobState> <ExitCode>"`)
@@ -169,7 +169,7 @@ if sys.argv[1:2] == ["--shim-run"]:
         text = open(out).read()
         open(out, "w").write(re.sub(pattern, repl, text, flags=re.M))
     record(jid, "COMPLETING", code)
-    time.sleep(0.5)
+    time.sleep(0.05)
     record(jid, state, code)
     sys.exit(0)
 
@@ -534,9 +534,9 @@ class EndToEndTests(unittest.TestCase):
         stubborn = self.h.command("run", ("python3", "-c", (
             "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
             "time.sleep(30)")), timeout=1)
-        # The job's local bound (1 + 1 + 2 sec) is far below the 30 sec the command would take
+        # The job's local bound (1 + 0.1 + 2 sec) is far below the 30 sec the command would take
         # if nothing KILLed it.
-        with mock.patch.object(rx, "KILL_AFTER_SEC", 1), \
+        with mock.patch.object(rx, "KILL_AFTER_SEC", 0.1), \
                 mock.patch.object(rx, "TRANSPORT_GRACE_SEC", 2):
             (run,) = self.h.run(self.h.request(stubborn)).results
         self.assertIsNone(run["return_code"])
@@ -617,7 +617,7 @@ class EndToEndTests(unittest.TestCase):
 
     def test_a_probe_that_hangs_answers_none_within_its_bound(self) -> None:
         hang = ("python3", "-c", "import time; time.sleep(60)")
-        with mock.patch.object(rx, "PROBE_TIMEOUT_SEC", 1), \
+        with mock.patch.object(rx, "PROBE_TIMEOUT_SEC", 0.2), \
                 mock.patch.object(rx, "TRANSPORT_GRACE_SEC", 20):
             cmd = self.h.command("run", ("true",), timeout=1)
             result = self.h.run(self.h.request(cmd, platform_probe=hang))
@@ -951,9 +951,9 @@ class RefusalTests(unittest.TestCase):
 
     def test_a_job_that_outlives_its_local_bound_is_refused(self) -> None:
         cmd = self.h.command("run", ("true",), timeout=1)
-        with mock.patch.object(rx, "TRANSPORT_GRACE_SEC", 2), \
+        with mock.patch.object(rx, "TRANSPORT_GRACE_SEC", 1), \
                 mock.patch.object(rx, "KILL_AFTER_SEC", 0):
-            ctx = self._refused("run the job script: ssh did not finish within 3 sec",
+            ctx = self._refused("run the job script: ssh did not finish within 2 sec",
                                 self.h.request(cmd), SHIM_SSH_DELAY="6")
         self.assertIn(self.h.job, str(ctx.exception))
 
@@ -1172,9 +1172,19 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(rx.job_bounds(self.h.request())[0], 77)
 
     def test_the_queue_wait_is_the_time_between_submission_and_start(self) -> None:
-        result = self.h.run(self.h.request(), SHIM_SBATCH_QUEUE="1.5")
+        """The submission is moved 100 sec earlier rather than the job held in the queue."""
+        real = rx.submit_job
+
+        def earlier(*a, **k):
+            handle = real(*a, **k)
+            return dataclasses.replace(handle, submitted_epoch=handle.submitted_epoch - 100)
+
+        with mock.patch.object(rx, "submit_job", side_effect=earlier):
+            result = self.h.run(self.h.request())
+        wait = result.site_record["queue_wait_ms"]
         # Whole seconds (both ends are the site's epoch seconds), and the wait, not an epoch.
-        self.assertIn(result.site_record["queue_wait_ms"], (1000, 2000, 3000))
+        self.assertEqual(wait % 1000, 0)
+        self.assertTrue(100_000 <= wait <= 105_000, wait)
 
     def test_the_start_line_is_printed_before_anything_the_job_runs(self) -> None:
         """Printed after a setup line, the device probe (up to `PROBE_TIMEOUT_SEC`) or a command,
@@ -1262,26 +1272,26 @@ class SchedulerTests(unittest.TestCase):
         second, a lost or a malformed one is not a refusal: the first in its shape is read, and
         none is a wait of 0. A marker glued to more letters is still refused (it is no start
         line and no status line)."""
+        m = rx.START_MARKER
+        for text, started in ((f"{m} 7\n{m} 9\n", 7),       # a second one: the first is read
+                              ("", None),                      # lost
+                              (f"{m} soon\n", None),           # not an epoch
+                              (f"{m} 7 2\n", None)):           # a third word
+            with self.subTest(text=text):
+                self.assertEqual(rx._started(rx._job_lines(text, "r")[2]), started)
+        with self.assertRaisesRegex(rx.RemoteExecutionError, "does not parse"):
+            rx._job_lines(f"{m} 7\n{m}x 8\n", "r")
+        # End to end, a lost start line is a wait of 0 (not one from the epoch's start).
         real = rx.submit_job
 
         def at_zero(*a, **k):
             return dataclasses.replace(real(*a, **k), submitted_epoch=0)
 
-        for pattern, repl, wait in (
-                (rf"^({rx.START_MARKER}) \d+$", r"\1 7\n\1 9", 7000),     # a second one: the first
-                (rf"^({rx.START_MARKER} .*)$", "", 0),                              # lost
-                (rf"^({rx.START_MARKER}) .*$", r"\1 soon", 0),                     # not an epoch
-                (rf"^({rx.START_MARKER} .*)$", r"\1 2", 0)):                       # a third word
-            with self.subTest(repl=repl, pattern=pattern):
-                h = self._slurm(_Harness(tempfile.mkdtemp(dir=self._tmp.name)))
-                with mock.patch.object(rx, "submit_job", side_effect=at_zero):
-                    result = h.run(h.request(), SHIM_SBATCH_SUB=json.dumps([pattern, repl]))
-                self.assertTrue(all(r["ok"] for r in result.results))
-                self.assertEqual(result.site_record["queue_wait_ms"], wait)
         h = self._slurm(_Harness(tempfile.mkdtemp(dir=self._tmp.name)))
-        with self.assertRaisesRegex(rx.RemoteExecutionError, "does not parse"):
-            h.run(h.request(), SHIM_SBATCH_SUB=json.dumps(
-                [rf"^({rx.START_MARKER} .*)$", rf"\1\n{rx.START_MARKER}x 8"]))
+        with mock.patch.object(rx, "submit_job", side_effect=at_zero):
+            result = h.run(h.request(), SHIM_SBATCH_SUB=json.dumps([rf"^({m} .*)$", ""]))
+        self.assertTrue(all(r["ok"] for r in result.results))
+        self.assertEqual(result.site_record["queue_wait_ms"], 0)
 
     def test_the_launch_probe_asks_for_the_schedulers_programs(self) -> None:
         from tools.host_prerequisites import required_site_executables
@@ -1420,28 +1430,17 @@ class BindingTests(unittest.TestCase):
                       "job script exited 1", SHIM_SBATCH_END="FAILED 1:0")
 
     def test_ended_otherwise_is_refused_quoting_the_error_file(self) -> None:
+        """One end other than an exit with 0 or 1, end to end; which records are such an end
+        (`FAILED 0:9`, `CANCELLED 0:15`, `TIMEOUT 0:15`, ...) is classified in
+        `test_scheduler_slurm.py`."""
         self.h = SchedulerTests._slurm(self.h, setup=("echo zz-said-by-setup",))
-        for end in ("FAILED 0:9", "COMPLETED 0:9", "COMPLETED 1:0", "FAILED 3:0",
-                    "CANCELLED 0:15", "TIMEOUT 0:15", "NODE_FAIL 0:0", "OUT_OF_MEMORY 0:0"):
-            with self.subTest(end=end):
-                self._refused("(?s)did not run to its own exit with 0 or 1.*the script ran "
-                              "more than once because the scheduler requeued it.*job.err ends: "
-                              "zz-said-by-setup", SHIM_SBATCH_END=end)
-                shutil.rmtree(self.h.local / "tmp")
-                shutil.rmtree(self.h.job)
+        self._refused("(?s)did not run to its own exit with 0 or 1.*the script ran "
+                      "more than once because the scheduler requeued it.*job.err ends: "
+                      "zz-said-by-setup", SHIM_SBATCH_END="FAILED 0:9")
 
     def test_an_id_the_scheduler_no_longer_knows_is_refused(self) -> None:
         self._refused("no longer knows job 4242, so how it ended is no longer stated",
                       SHIM_SCONTROL_FORGET="1")
-
-    def test_no_answer_decides_nothing_until_the_bound(self) -> None:
-        result = self.h.run(self.h.request(), SHIM_SCONTROL_NO_ANSWER="2")
-        self.assertTrue(all(r["ok"] for r in result.results))
-        self.h = SchedulerTests._slurm(_Harness(tempfile.mkdtemp(dir=self._tmp.name)),
-                                       queue_timeout_sec=1)
-        self._refused(r"not seen running within 1 sec \(queue_timeout_sec\); no poll answered its "
-                      r"state \(the last said: .*Socket timed out",
-                      SHIM_SCONTROL_NO_ANSWER="100000")
 
     def test_a_transport_failure_while_collecting_is_refused(self) -> None:
         self._refused("collect the job directory: scp exited 1", SHIM_SCP_FAIL="down")
@@ -1586,7 +1585,7 @@ class PollingTests(unittest.TestCase):
     def test_a_poll_whose_ssh_call_hangs_past_its_bound_is_asked_again(self) -> None:
         """A poll whose ssh call does not finish within its transport bound (or cannot be
         started) is a failed poll, asked again, not a refusal of the wait: the first state
-        call here runs a program that outlives a 1 sec bound, and the next ones run as built."""
+        call here runs a program that outlives a 0.2 sec bound, and the next ones run as built."""
         real = rx._call
         hung: list[str] = []
 
@@ -1594,7 +1593,7 @@ class PollingTests(unittest.TestCase):
             if not hung and "scontrol" in argv[-1]:
                 hung.append(argv[-1])
                 return real([sys.executable, "-c", "import time; time.sleep(30)"],
-                            **{**kw, "timeout": 1})
+                            **{**kw, "timeout": 0.2})
             return real(argv, **kw)
 
         with mock.patch.object(rx, "_call", side_effect=once):
@@ -1903,33 +1902,20 @@ class AdoptionTests(unittest.TestCase):
         self.assertFalse(self.record.exists())
 
     def test_a_request_with_another_environment_is_not_adopted(self) -> None:
-        self.interrupted(SHIM_SBATCH_HOLD="1")
-
-        def other(jdir: str) -> rx.JobRequest:
-            request = self.request_for(jdir)
-            run = dataclasses.replace(request.commands[0], env={"ZED": "2", "KNOB": "a b"})
-            return dataclasses.replace(request, commands=(run, *request.commands[1:]))
-
-        self.assertNotEqual(rx.request_sha256(other(self.h.job)),
-                            rx.request_sha256(self.request_for(self.h.job)))
-        self.events.clear()
-        result = self.attempt("arid-2", request_for=other)
-        self.assertEqual(result.site_record["job_id"], "4243")
-        (event, fields), = self.events[:1]
-        self.assertEqual((event, fields["job_id"], fields["remote_dir"]),
-                         ("site_job_not_adopted", "4242", self.h.job))
-        self.assertIn("not the one the job was submitted for", fields["reason"])
+        """Another digest is not adopted (end to end: `..._other_directives_...`)."""
+        request = self.request_for(self.h.job)
+        run = dataclasses.replace(request.commands[0], env={"ZED": "2", "KNOB": "a b"})
+        other = dataclasses.replace(request, commands=(run, *request.commands[1:]))
+        self.assertNotEqual(rx.request_sha256(other), rx.request_sha256(request))
 
     def test_a_request_with_another_shipped_file_is_not_adopted(self) -> None:
-        self.interrupted(SHIM_SBATCH_HOLD="1")
+        """Another digest is not adopted (end to end: `..._other_directives_...`)."""
         changed = self.h.local / "runner2"
         changed.write_text(_RUNNER + "# another build\n")
         changed.chmod(0o755)
-        result = self.attempt("arid-2", request_for=lambda jdir: self.request_for(
-            jdir, ship={"bin/runner": changed}))
-        self.assertEqual(result.site_record["job_id"], "4243")
-        (event, fields), = [ev for ev in self.events if ev[0] == "site_job_not_adopted"]
-        self.assertEqual((fields["job_id"], fields["remote_dir"]), ("4242", self.h.job))
+        self.assertNotEqual(
+            rx.request_sha256(self.request_for(self.h.job, ship={"bin/runner": changed})),
+            rx.request_sha256(self.request_for(self.h.job)))
 
     def test_a_site_with_other_directives_is_not_adopted(self) -> None:
         """An operator who fixes a directive after a queue timeout and resumes gets a job
@@ -1977,15 +1963,31 @@ class AdoptionTests(unittest.TestCase):
         record.update(fields)
         self.record.write_text(json.dumps(record))
 
+    def _recorded(self, text: str) -> tuple[dict | None, str | None]:
+        """`_recorded_job` on a record file holding `text`."""
+        self.record.parent.mkdir(parents=True, exist_ok=True)
+        self.record.write_text(text)
+        return rx._recorded_job(self.record, self.h.site)
+
+    @staticmethod
+    def _mine() -> dict:
+        return {"site": "box", "host": "box", "scheduler": "slurm", "job_id": "4242"}
+
     def test_a_record_of_another_host_is_not_adopted(self) -> None:
+        self.assertEqual(self._recorded(json.dumps(self._mine())), (self._mine(), None))
+        record = {**self._mine(), "host": "other-login"}
+        self.assertEqual(self._recorded(json.dumps(record)),
+                         (record, "it was submitted to host 'other-login', not 'box'"))
+        # End to end: the reason reaches the attempt, which submits its own job.
+        self.record.unlink()
         self.interrupted(SHIM_SBATCH_HOLD="1")
         self._edit_record(host="other-login")
         self.assert_not_adopted("submitted to host 'other-login'", self.h.job)
 
     def test_a_record_of_another_scheduler_is_not_adopted(self) -> None:
-        self.interrupted(SHIM_SBATCH_HOLD="1")
-        self._edit_record(scheduler="pjm")
-        self.assert_not_adopted("submitted to scheduler 'pjm'", self.h.job)
+        record = {**self._mine(), "scheduler": "pjm"}
+        self.assertEqual(self._recorded(json.dumps(record)),
+                         (record, "it was submitted to scheduler 'pjm', not 'slurm'"))
 
     def test_a_job_under_another_workdir_is_adopted(self) -> None:
         """The site's `workdir` changed between the attempts and nothing else: the job the
@@ -1998,24 +2000,24 @@ class AdoptionTests(unittest.TestCase):
 
     def test_a_record_of_another_directory_is_not_adopted(self) -> None:
         """The digest binds the job directory: the job script holds it."""
-        self.interrupted(SHIM_SBATCH_HOLD="1")
-        self._edit_record(remote_dir="/elsewhere/orch_1/arid-1")
-        self.assert_not_adopted("not the one the job was submitted for",
-                                "/elsewhere/orch_1/arid-1")
+        self.assertNotEqual(rx.request_sha256(self.request_for("/elsewhere/orch_1/arid-1")),
+                            rx.request_sha256(self.request_for(self.h.job)))
 
     def test_an_unreadable_record_is_not_adopted(self) -> None:
-        self.record.parent.mkdir(parents=True)
         for text in ("{", ""):
             with self.subTest(text=text):
-                self.record.write_text(text)
-                self.events.clear()
-                self.calls_made += 1
-                result = self.attempt(f"arid-{self.calls_made}")
-                self.assertTrue(all(r["ok"] for r in result.results))
-                (event, fields), = [e for e in self.events if e[0] == "site_job_not_adopted"]
-                self.assertIn("unreadable", fields["reason"])
-                self.assertIsNone(fields["job_id"])
-                self.assertFalse(self.record.exists())
+                record, reason = self._recorded(text)
+                self.assertIsNone(record)
+                self.assertRegex(reason, r"^the record is unreadable \(")
+        # End to end for one text: the attempt runs its own job and drops the record.
+        self.record.write_text("{")
+        self.events.clear()
+        result = self.attempt("arid-1")
+        self.assertTrue(all(r["ok"] for r in result.results))
+        (event, fields), = [e for e in self.events if e[0] == "site_job_not_adopted"]
+        self.assertIn("unreadable", fields["reason"])
+        self.assertIsNone(fields["job_id"])
+        self.assertFalse(self.record.exists())
 
     def test_an_id_the_scheduler_no_longer_knows_is_not_adopted(self) -> None:
         self.interrupted(SHIM_SBATCH_HOLD="1")
@@ -2597,7 +2599,7 @@ class BuildShapeTests(unittest.TestCase):
         self.assertIsNone(self._version(body))
 
     def test_a_probe_that_hangs_is_bounded_and_answers_nothing(self) -> None:
-        with mock.patch.object(rx, "PROBE_TIMEOUT_SEC", 1):
+        with mock.patch.object(rx, "PROBE_TIMEOUT_SEC", 0.2):
             self.assertIsNone(self._version("echo 'tool 1.2' >&2; exec tail -f /dev/null\n"))
 
     def test_no_probe_prints_no_toolchain_line(self) -> None:

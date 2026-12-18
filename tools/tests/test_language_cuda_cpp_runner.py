@@ -38,7 +38,7 @@ from tools.structured_signatures import load_structured_signatures
 from tools.tests import skip_probes
 from tools.tests import test_fortran_runner as ft_tests
 from tools.tests.object_cache import compile_cached
-from tools.tests.test_driver_render import call_ir, init_ir, loop_ir, procedure_ir, sampled
+from tools.tests.test_driver_render import call_ir, init_ir, list_ir, loop_ir, procedure_ir, sampled
 
 HARNESS = "harness_cpp_gpu"
 NVCC = shutil.which("nvcc")
@@ -591,7 +591,10 @@ class NvccSmokeTest(unittest.TestCase):
     def _build(self, d: Path, sid: str) -> None:
         # One compile per source through the object cache, each in a directory holding only
         # what that source includes: the harness stub and the smoke model are the same bytes in
-        # most rows, and were 4 s of each row's 7 s single-command build.
+        # most rows, and were 4 s of each row's 7 s single-command build. Each is compiled as
+        # host C++ (`-x c++ -include cuda_runtime.h`): no source here holds device code, and the
+        # rows built here observe what the runner does at run time. The real `nvcc` front end
+        # on the runner is `test_each_shape_of_driver_passes_the_syntax_stage`'s.
         harness = ["harness_cpp_gpu_model.cuh", "harness_cpp_gpu_model.cu"]
         stages = {"harness_cpp_gpu_model": harness,
                   f"{sid}_model": [harness[0], f"{sid}_model.cuh", f"{sid}_model.cu"],
@@ -600,8 +603,9 @@ class NvccSmokeTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as stage:
                 for name in sources:
                     shutil.copy(d / name, stage)
-                compile_cached([NVCC, "-std=c++17", "-O2", "-I.", "-c", f"{stem}.cu",
-                                "-o", f"{stem}.o"], Path(stage))
+                compile_cached([NVCC, "-std=c++17", "-O2", "-I.", "-x", "c++", "-include",
+                                "cuda_runtime.h", "-c", f"{stem}.cu", "-o", f"{stem}.o"],
+                               Path(stage))
                 shutil.copy(Path(stage) / f"{stem}.o", d)
         r = subprocess.run([NVCC, *(f"{stem}.o" for stem in stages), "-o", "runner"],
                            cwd=d, capture_output=True, text=True, check=False)
@@ -621,22 +625,28 @@ class NvccSmokeTest(unittest.TestCase):
         promotions) beside the host-rendered headers: a finding in the runner alone is one no
         leaf can repair. `test_driver_render` builds the shapes for `test_driver_render.GPU`
         (`threads_per_rank: 1`) only; a runner text rendered only under `threads_per_rank != 1`
-        is compiled here and nowhere else."""
+        is compiled here and nowhere else. This is the only default-suite witness that the real
+        `nvcc` gate argv accepts each runner shape (every other build here and in
+        `test_driver_render` compiles host-only), so it stays despite its time."""
         from tools.backends import registry
         from tools.backends.compiler.nvcc import syntax as nvcc_syntax
         promotions = tuple(registry.capability_module(
             "language", "cuda_cpp", "syntax_promotions").PROMOTED_WARNINGS)
         toy = (DRIVER_E2E / "drv_toy_model.cu").read_text()
-        for label, ir in (("loop", loop_ir(0)), ("init", init_ir(0)), ("call", call_ir(0)),
-                          ("procedure", procedure_ir())):
+        # `list` is the list form's entry dispatch; `ranks` renders the rank 2..4 views.
+        for label, ir, sid in (("loop", loop_ir(0), "drv_toy"), ("init", init_ir(0), "drv_toy"),
+                               ("call", call_ir(0), "drv_toy"),
+                               ("procedure", procedure_ir(), "drv_toy"),
+                               ("list", list_ir(0, 1), "drv_toy"),
+                               ("ranks", _smoke_ir(), RANK_SID)):
             with self.subTest(label), tempfile.TemporaryDirectory() as td:
                 d = Path(td)
-                self._tree(d, ir, "drv_toy", toy)
+                self._tree(d, ir, sid, toy if sid == "drv_toy" else None)
                 (d / ".m").mkdir()
                 r = subprocess.run(
                     nvcc_syntax.argv(standard="c++17", scratch_dir=".m", parallel_backend=None,
                                      promotions=promotions, architecture=None,
-                                     sources=["drv_toy_runner.cu"]),
+                                     sources=[f"{sid}_runner.cu"]),
                     cwd=d, capture_output=True, text=True, check=False)
                 self.assertEqual(0, r.returncode, r.stdout + r.stderr)
 
