@@ -2356,21 +2356,16 @@ class CompileContractCouplingTest(unittest.TestCase):
         self.assertIn(spelled, names)
 
     def test_the_state_rank_rule_is_stated(self):
-        """Issue #440, issue #716 F-1b: the schema block's `coordinates:` line defines the
-        rank a coordinate takes (its `rank`, by default `state_rank`: the highest rank), and
-        the V3 gate list names the static rank check (`expr_rank`); each read on its own
-        line. The schema block's lines are in `phase_01_test_contract_ir_schema.md` and the V3 gate
+        """Issue #440, issue #716 F-1b: the worked examples the schema block's `coordinates:`
+        line and the V3 gate list hand the leaf agree with the code — the default-rank axis is
+        `state_rank`'s indexing, the masks evaluate as stated, and (vi)'s worked `fail` is one.
+        The schema block's lines are in `phase_01_test_contract_ir_schema.md` and the V3 gate
         list in `phase_01_test_contract_verify.md` since issue #750 PR-3, so the contract's four parts
-        are read as one text."""
+        are read as one text. (The rows that pinned the rule's literal wording were deleted in
+        stage 3 of the test-suite trim, `docs/DEVELOPMENT.md` §Test suite budget.)"""
         lines = phase_contract_text().splitlines()
         coord = [ln for ln in lines if ln.lstrip().startswith("coordinates:")]
         self.assertEqual(len(coord), 1, coord)
-        self.assertIn("its `rank` key, an integer that must be the rank of a snapshot variable, "
-                      "and by default the highest rank among the snapshot variables", coord[0])
-        self.assertIn("so it pairs only with variables of its rank", coord[0])
-        self.assertIn("build a field of a rank from coordinates of that rank — in a predicate, "
-                      "in `initial_state` and in `derived` alike — and bring an operand of the "
-                      "higher rank down with `take` where two ranks meet", coord[0])
         import re
         # the worked axis example is `state_rank`'s indexing: the named token sits at that axis
         dims, token, axis = re.search(
@@ -2386,13 +2381,6 @@ class CompileContractCouplingTest(unittest.TestCase):
         # case's component count, read from the inputs; the mask it states is then 1 on the
         # component it names and 0 on the two others, evaluated by the grammar over the host's
         # own cell-centre positions; `roll` moves along the component axis only
-        self.assertIn("with `count` and `length` both the case's component count (an "
-                      "`inputs.<path>`, so `count` is every case's extent and `c` is i + 1/2)",
-                      coord[0])
-        self.assertIn("write the comparison over the stacked variables", coord[0])
-        self.assertIn("`count` must equal the captured extent on that axis of an array of the "
-                      "coordinate's rank", coord[0])
-        self.assertNotIn("separate variables", coord[0])   # round 1: unfollowable for a stacked output
         poly, on, off1, off2 = re.search(
             r"on three components `(\(c - [^`]+)` is 1 on component (\d), 0 on components "
             r"(\d) and (\d)\)", coord[0]).groups()
@@ -2421,15 +2409,8 @@ class CompileContractCouplingTest(unittest.TestCase):
         for q in range(3):
             got = pe.evaluate(pe.parse_expr(mask.replace("q + 0.5", f"{q} + 0.5")), ienv)
             self.assertEqual(got[0].tolist(), [1.0 if k == q else 0.0 for k in range(3)])
-        # `take`'s line: on history.<var> axis 0 is the sample axis, so a rank-4 variable's
-        # tracer axis is 4, and a negative index is refused
-        take_line = next(ln for ln in lines if "take(a, k, i)" in ln)
-        at = lines.index(take_line)
-        take_text = " ".join(ln.lstrip("# ").strip() for ln in lines[at:at + 5])
-        self.assertIn("on history.<var> axis 0 is the sample axis, so the tracer axis of a "
-                      "rank-4 variable is 4", take_text)
-        self.assertIn("a negative index or one at or past the extent is an evaluation error",
-                      take_text)
+        # `take` on history.<var>: axis 0 is the sample axis, so a rank-4 variable's tracer axis
+        # is 4, and a negative index is refused
         hq = np.zeros((2, 3, 4, 5, 6))
         henv = pe.CaseEnv(case_id="a", initial=None, final={}, inputs={}, coordinates={},
                           history={"q": hq})
@@ -2439,19 +2420,11 @@ class CompileContractCouplingTest(unittest.TestCase):
             pe.evaluate(pe.parse_expr("take(history.q, 4, -1)"), henv)
         gate = [ln for ln in lines if ln.startswith("- **`io_contract.tests` and `io_contract.predicates`")]
         self.assertEqual(len(gate), 1)
-        self.assertIn("every operand pair is at equal rank (a coordinate at its rank) "
-                      "and `expr` is a scalar, inferred statically", gate[0])
-        self.assertIn("(vi) Each `coordinates[]` entry's `count` names the extent", gate[0])
-        self.assertIn("whatever key holds it", gate[0])
         # (vi)'s worked `fail` is one: the token at that axis is not the one `count` names
         dims, axis, token = re.search(r"beside `\[([^\]]+)\]`, `axis: (\d)` with "
                                       r"`count: inputs\.grid\.(\w+)` is a `fail`",
                                       gate[0]).groups()
         self.assertNotEqual([d.strip() for d in dims.split(",")][int(axis)], token)
-        header = [ln for ln in lines if "GRAMMAR_VERSION" in ln and "gated" in ln]
-        self.assertEqual(len(header), 1)
-        nxt = lines[lines.index(header[0]) + 1]
-        self.assertIn("by parse, name resolution and operand ranks;", nxt)
 
     def test_the_worked_cross_target_translation_is_a_cross_target_predicate(self):
         """The worked translation the leaf copies parses, reads the comparand AND this run's
@@ -3751,7 +3724,6 @@ class ClosureExemptionTest(unittest.TestCase):
     #: of gate (l)'s loop-node closure an author or a leaf reads.
     _CLOSURE_SITES = (
         (_COMPILE_CONTRACT, "(l) THE ZERO-STEP CLOSURE", "; (m)"),
-        ("docs/TESTS.md", "A `tests.md` whose node runs a time loop", "\n"),
         ("tools/prompt_templates/workshop_test_contract_generate.txt",
          "every `pass` test carries the zero-step closure", "or the deterministic gate"),
     )
@@ -3769,124 +3741,6 @@ class ClosureExemptionTest(unittest.TestCase):
                 window = text[head:text.index(stop, head)]
                 self.assertLess(len(window), 2000, "the window runs past the statement")
                 self.assertIn(token, window)
-
-    #: (surface, opens, closes, the clauses that must stand inside): each statement of the
-    #: no-state-term rule names the closure's quantity among what it does NOT send to
-    #: `TestContract fail`, and requirement 9's read rule carries the exemption TESTS.md's `history`
-    #: paragraph cites.
-    _NOT_SUCH_A_QUANTITY_SITES = (
-        (_COMPILE_CONTRACT, "Four things are NOT such a quantity",
-         "An xfail test that judges such a",
-         ("Nor is `run.n_step`: its entry is gate (l)'s closure",)),
-        ("docs/TESTS.md", "9. A judged quantity is defined in §5", "\n",
-         ("except in gate (l)'s zero-step closure, which that rule exempts under the quantity "
-          "`run.n_step` only", "Nor does `run.n_step`")),
-    )
-    #: (surface, opens, closes, the clauses that must stand inside) — review round 5, R5-2: each
-    #: statement says a logical `out` is no state read, a flag predicate is exempt only under the
-    #: flag's own name, it values its cases only on an xfail test with value 0, and what that asks of an
-    #: author.
-    _FLAG_SITES = (
-        (_COMPILE_CONTRACT, "Every entry READS STATE",
-         "depends on the state in any other way",
-         ("a logical `out` state `<f>` of `step` or `init`\n    # (a flag, `result:` or not)",
-          "a FLAG PREDICATE, one per point and `<f>` per test: `expr` exactly `final.<f>`",
-          "`op: eq`, `value` 0 or 1, no `bind`, `quantity: <f>`. It values its cases only on an "
-          "`xfail` test with `value: 0`.")),
-        (_COMPILE_CONTRACT, "Four things are NOT such a quantity",
-         "An xfail test that judges such a",
-         ("Nor is a flag: its predicate is exempt above.",)),
-        (_COMPILE_CONTRACT, "(l) THE ZERO-STEP CLOSURE", "; (m)",
-         ("result's flag eq 1 (a refused", "`step` result's flag eq 1",
-          "under its fixed quantity (`run.n_step`, the result's name), which\n  #   the test's "
-          "tests.md `quantities` line lists")),
-        ("docs/TESTS.md", "9. A judged quantity is defined in §5", "\n",
-         ("nor does a logical `out` state", "except in its flag predicate, which that rule exempts "
-          "under the flag's own name only", "So a `pass` test of a `problem` or `component` node "
-          "without a time loop lists the result's name in its `quantities` line", "a flag values a test's cases only on an "
-          "`xfail` test and with `value: 0`", "a flag under any other quantity reads nothing",
-          "Nor does a flag's name: its entry is that flag predicate.")),
-        ("docs/TESTS.md", "A `tests.md` whose node runs a time loop", "\n",
-         ("every `pass` test also lists the init result's name",)),
-        ("tools/prompt_templates/workshop_test_contract_generate.txt",
-         "every `pass` test carries the zero-step closure", "Four things the gate cannot see",
-         ("the result's own name for a result flag predicate",
-          "(a logical `out` is no state read: it is judged only by a flag predicate, `expr: "
-          "final.<f>` or `initial.<f>`, `op: eq`, `value` 0 or 1, `per_case: true` over all "
-          "target cases, under `quantity: <f>`, which values its cases only on an `xfail` test "
-          "with `value: 0`; "
-          "a flag under any other quantity reads nothing)")),
-        ("skills/spec-input-check/SKILL.md", "**The names a gate requires on that line**", "\n",
-         ("on a `problem` or `component` node (a harness has no `drive`",
-          "lists the name of its operation's result flag", "lists `run.n_step`",
-          "the init result's name")),
-    )
-    #: The wordings the one rule replaced, absent from every statement above.
-    _RETIRED_FLAG_WORDINGS = ("a RESULT `<r>`", "a result's FLAG", "fixed flag form",
-                              "Nor does a result's name", "result flag eq 0")
-
-    def test_each_statement_says_a_flag_stands_only_as_its_predicate(self) -> None:
-        """R5-2: the reads-state list, the not-such-a-quantity list, gate (l), TESTS.md
-        requirement 9 and §Description format, the compile generate template and the spec input
-        check each carry the flag rule, in a bounded window (its bound self-tested); the retired
-        four-form wordings are gone from those documents."""
-        root = Path(__file__).resolve().parents[2]
-        for rel, start, stop, clauses in self._FLAG_SITES:
-            with self.subTest(surface=rel, start=start):
-                text = _surface_text(root, rel)
-                self.assertEqual(text.count(start), 1, start)
-                head = text.index(start)
-                window = text[head:text.index(stop, head)]
-                self.assertLess(len(window), 6000, "the window runs past the statement")
-                for clause in clauses:
-                    self.assertIn(clause, window)
-                for retired in self._RETIRED_FLAG_WORDINGS:
-                    self.assertNotIn(retired, text)
-
-    def test_the_coverage_rule_states_the_flag_exception_at_each_statement(self) -> None:
-        """R6-3 (b): every statement that every target case must be valued says what else values
-        one, with R6-1's value, so no document says a guard test's flag fails the rule."""
-        root = Path(__file__).resolve().parents[2]
-        for rel, clause in (
-                (_COMPILE_CONTRACT,
-                 "kernel state in THAT case, or on an\n  #   `xfail` test by a flag predicate with "
-                 "`value: 0`."),
-                (_COMPILE_CONTRACT,
-                 "some predicate of that test, or on an `xfail` test a flag predicate with `value: "
-                 "0` values it (per test"),
-                ("tools/prompt_templates/workshop_test_contract_generate.txt",
-                 "some predicate of that test, or on an `xfail` test a flag predicate with `value: "
-                 "0` values it (a read of")):
-            with self.subTest(surface=rel, clause=clause):
-                self.assertEqual(_surface_text(root, rel).count(clause), 1)
-
-    def test_the_outcome_line_is_stated_where_the_quantities_line_is(self) -> None:
-        """R5-1's rule at each statement a leaf or an operator reads."""
-        root = Path(__file__).resolve().parents[2]
-        for rel, clause in (
-                (_COMPILE_CONTRACT,
-                 "its tests.md `expected_outcome:` line (gated)"),
-                ("docs/TESTS.md", "exactly one `expected_outcome` line"),
-                ("tools/prompt_templates/workshop_test_contract_generate.txt",
-                 "copied from the `expected_outcome:` line of the test's definition"),
-                ("skills/spec-input-check/SKILL.md", "**The `expected_outcome` line**")):
-            with self.subTest(surface=rel, clause=clause):
-                self.assertEqual(_surface_text(root, rel).count(clause), 1)
-
-    def test_the_closure_is_not_a_quantity_the_statement_rule_refuses(self) -> None:
-        """R4-1: phase_01's no-state-term rule and TESTS.md requirement 9 except gate (l)'s
-        closure under `run.n_step`, so a leaf does not declare `TestContract fail` over it."""
-        root = Path(__file__).resolve().parents[2]
-        for rel, start, stop, clauses in self._NOT_SUCH_A_QUANTITY_SITES:
-            with self.subTest(surface=rel):
-                text = _surface_text(root, rel)
-                self.assertEqual(text.count(start), 1, start)
-                head = text.index(start)
-                window = text[head:text.index(stop, head)]
-                self.assertLess(len(window), 4000, "the window runs past the statement")
-                for clause in clauses:
-                    self.assertIn(clause, window)
-                    self.assertIn(f"`{pe.ZERO_STEP_QUANTITY}`", clause)
 
     def test_a_pass_test_s_closure_with_a_wrong_ref_is_not_exempt(self) -> None:
         ir = self._ir(outcome="pass", ref="derived.z")
