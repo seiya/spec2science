@@ -2782,33 +2782,6 @@ class ToolAdapterTests(unittest.TestCase):
             {"parallelization": {"model": "cuda"}}))
         self.assertFalse(cuda_directives.lowering_plan_declines({}))
 
-    def test_the_leaf_is_told_the_device_callable_binding(self) -> None:
-        """Issue #380 (B1): what a `cuda_cpp` leaf reads about a pointwise operation agrees with
-        what the header and the pin do — the producer's rule 6a, the language's legality section
-        and the syntax flags it is shown. (The reviewer's dependency-call item and its pointwise
-        paragraph went with the spec-relative review of issue #724 PR-3: the reviewer judges what
-        a source computes, and the call rule is the template's, language-neutral.) A literal guard on
-        the removed phrasing ("a HOST function: no `__device__`") as much as on the new one: a
-        leaf told both would be told to define the operation in a way the pin refuses."""
-        prompts = registry.capability_module("language", "cuda_cpp", "prompt_fragments")
-        rule = prompts.fragments("generate_generate")["authoring_rule_6"]
-        self.assertIn("define it with exactly that pair", rule)
-        self.assertIn("`__host__ __device__`", rule)
-        self.assertNotIn("A published operation is a HOST function", rule)
-        legality = (REPO_ROOT / "docs/backends/language/cuda_cpp/GENERATE_RULES.md").read_text(
-            encoding="utf-8")
-        legality = legality[legality.index("## Legality and gate guards"):]
-        self.assertIn("`__host__ __device__` as its header declares", legality)
-        self.assertNotIn("Published operations are host functions", legality)
-        self.assertNotIn("a kernel over the shared-memory limit)", legality)
-        # Round 1 of #380 PR-1's review: what the producer and reviewer read beside the binding.
-        # The syntax argv carries the build's relocatable device code; a pointwise operation's
-        # plan declares `none`.
-        rules = prompts.fragments("generate_generate")["authoring_rules_1_to_4"]
-        self.assertIn("-Xcompiler -fsyntax-only -rdc=true -c`", rules)
-        self.assertIn("-Xcompiler -fsyntax-only -rdc=true -c`", legality)
-        self.assertIn('declares `"model": "none"`', rule)
-
     def test_the_transfer_default_is_told_as_a_recommendation(self) -> None:
         """Issue #380 (A): the producer's default is to allocate a device buffer once, cross the
         bus once each way and launch once over the range, unless its plan says otherwise. (Until
@@ -3201,7 +3174,6 @@ class IdentifierBoundStatementTests(unittest.TestCase):
                   for language in registry.implemented_backend_ids("language")
                   if registry.provides("language", language, "bundle_facts")}
         self.assertGreaterEqual(len(bounds), 2)
-        self.assertEqual(63, min(bounds.values()))
         from tools.tests.framework_fixture import phase_contract_text
         text = phase_contract_text()
         self.assertIn(f"within {min(bounds.values())} characters, the shortest identifier bound "

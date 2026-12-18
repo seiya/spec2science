@@ -13,7 +13,6 @@ must preserve the struct and the exact NORMALIZED stanza lines the current gates
 from __future__ import annotations
 
 import copy
-import re
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -48,7 +47,6 @@ HARNESS_SPEC = (
     SAMPLE_ROOT
     / "spec/infrastructure/infra/harness/harness_fortran_cpu/controlled_spec.md"
 )
-CONTROLLED_SPEC_DOC = REPO_ROOT / "docs/CONTROLLED_SPEC.md"
 
 
 #: The eighteen distributed-state operations of `harness_fortran_cpu_mpi@0.7.0` §3.3, as the Fortran
@@ -1627,22 +1625,6 @@ class NeutralVocabularyTest(unittest.TestCase):
         self.assertIn("character(len=*), intent(in) :: b", out)
         self.assertNotIn("deferred", out)
         self.assertNotIn("assumed", out)
-
-    def test_controlled_spec_type_list_matches_the_backend(self) -> None:
-        # docs/CONTROLLED_SPEC.md §5.1 enumerates the neutral `type` vocabulary in prose, and the
-        # backend defines it (`_VALID_SPEC_TYPES`). Coupled element by element AT the statement
-        # position: the enumeration is read from the parenthesis that follows the anchor text
-        # "neutral `type` (" inside the "**5.1 Canonical interface block**" subsection — the
-        # anchor precedes the list and is byte-identical in every wording, so a token added to
-        # the code or dropped from the document reddens this row (witnessed by removing one
-        # token from the document). The count comes from the code, not the prose.
-        md = CONTROLLED_SPEC_DOC.read_text(encoding="utf-8")
-        section = md.split("**5.1 Canonical interface block**", 1)[1].split("\n6. ", 1)[0]
-        m = re.search(r"neutral `type` \(([^)]*)\)", section)
-        self.assertIsNotNone(m, "§5.1 no longer states the neutral `type` enumeration")
-        tokens = re.findall(r"`([a-z_]+)`", m.group(1))
-        self.assertEqual(set(tokens), set(structured_signatures.VALID_SPEC_TYPES))  # names the token
-        self.assertEqual(len(tokens), len(structured_signatures.VALID_SPEC_TYPES))  # no repeat
 
     def test_real_section51_fence_text_has_no_fortran_tokens(self) -> None:
         # (#5) A hand-edit that reintroduces a Fortran token into the real §5.1 fence is caught:

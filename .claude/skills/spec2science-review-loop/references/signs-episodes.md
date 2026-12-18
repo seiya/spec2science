@@ -76,13 +76,16 @@ the case history that tells you how it closed.
     Same closure as the spread summary above: the corrected sentence must pass the check the
     wrong one failed, and a quantifier cannot be checked without the enumeration it hides
 - **Prose that enumerates entities in the code** (lists of test names, counts of call sites,
-  numbers of readers) → **re-measuring loses. Turn it into a check.** Unlike a number measured once,
+  numbers of readers) → **re-measuring loses. Delete the enumeration and cite the code; turn it
+  into a check only when a leaf reads it** (rule 3-a as narrowed by `docs/DEVELOPMENT.md` §Test
+  suite budget in stage 3 of the test-suite trim; the episode below predates that). Unlike a number measured once,
   this kind of prose **rots silently on every rename or addition**. PR #57's breakdown of test
   classes ("which iterate the definition, which sample") was written in prose three times and wrong
   three times — "all 7 iterate" (5) → a test name that a rename had removed → "8" (9). The fourth
   fix **stopped fixing the number** and put `_DEFINITION_DRIVEN` / `_SAMPLE_DRIVEN` in data with one
   test cross-checking them against the class's real methods (confirmed to fail on rename).
-  **Criterion: should this prose break if one test is renamed? Then make it a check** (the
+  **Criterion: should this prose break if one test is renamed? Then it should not exist outside
+  the code — and only leaf-read text earns a check** (the
   general form of this, and when a check is the wrong answer, is rule 3-a — this row is the
   enumeration case of it)
 - **A fix changed the shape of the rule** (denylist → allowlist and the like) → split everything

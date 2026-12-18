@@ -27,13 +27,12 @@ What is PINNED here and what is only SAMPLED:
     property and is allowed. A BOUND ON GROWTH,
     not a detector: an f-string, a rename of the constant, or a regex spelling the path
     inside a longer string are all out of its reach, and its own docstring says so;
-  * PINNED — that `docs/RUNBOOK.md`'s operator-private-root section names every live
-    relocator and opens an inventory row for each default subtree
-    (`test_the_runbook_names_every_relocator_and_opens_a_row_for_each_default`), coupled
-    by members resolved FROM the code. Rule 3-a, because the relocators are stated in
-    more than three places and this is the one an operator reads;
   * SAMPLED — the creation-side refusals. A few overrides that cannot be honoured, not
     the set of them.
+
+`docs/RUNBOOK.md`'s operator-private-root section is kept in step with the relocators by hand;
+the row that compared them was deleted in stage 3 of the test-suite trim
+(`docs/DEVELOPMENT.md` §Test suite budget).
 """
 
 from __future__ import annotations
@@ -352,110 +351,6 @@ class OnePrivateRootTests(unittest.TestCase):
         self.assertEqual(
             sorted(OnePrivateRootTests._spec2science_constants(ast.parse(source), "probe.py")),
             [("probe.py", "<module>"), ("probe.py", "somewhere")])
-
-
-class RunbookStatesTheRelocatorsTests(unittest.TestCase):
-    """Rule 3-a: couple the operator-facing document to the constants in the code.
-
-    The relocators are stated in more than three places — `docs/RUNBOOK.md` at the
-    inventory table and the hook-recovery row; `docs/HOOKS.md` twice;
-    and the module comments in `orchestration_runtime`, `run_workflow` and
-    `operator_private_root`. Three or more statement sites is where
-    `.claude/skills/spec2science-enforcement-change` rule 3-a says discipline has already
-    lost, and the site an OPERATOR reads is the one to check first — a RUNBOOK that
-    names one of two relocators sends them to a shell without the export that decides
-    where their homes are.
-
-    Coupled by MEMBERS, because the RUNBOOK names them in full, and the members are
-    resolved FROM THE CODE (`_private_root_redirects`, itself built from the
-    constants) rather than transcribed here — so a rename moves both sides and this test
-    is not a second place the rule is spelled.
-
-    Two of rule 3-a's traps are answered explicitly. The ANCHOR is the section heading,
-    which precedes every sentence this checks and is byte-identical at `e0bae3d`, so it
-    pins that the rule is stated rather than that a correction survived. The READER is
-    BOUNDED to that section and the bound is self-tested below, or a document that
-    mentions `SPEC2SCIENCE_START_CLAIM_ROOT` anywhere — it does, in the cold-start-guard
-    bullet 90 lines earlier — would satisfy this on the strength of an unrelated
-    sentence.
-
-    NOT coupled: `docs/HOOKS.md` and the module comments. Naming the document a leaf
-    never reads and the strings a test cannot reach
-    would be coupling for its own sake; what this buys is that the operator-facing
-    statement cannot fall behind the code.
-    """
-
-    ANCHOR = "## The operator-private root ("
-
-    def _section(self) -> str:
-        text = (REPO_ROOT / "docs" / "RUNBOOK.md").read_text(encoding="utf-8")
-        # A missing anchor is a legitimate edit (someone reworded the heading), and it
-        # used to arrive as an uncaught `ValueError: substring not found` naming nothing.
-        # A check that refuses ordinary work has to say what to do about it — this one
-        # names the anchor and where it is spelled.
-        self.assertTrue(
-            self.ANCHOR in text,
-            f"docs/RUNBOOK.md has no section opening {self.ANCHOR!r}. If the heading was "
-            "reworded, update `ANCHOR` here to the new one — it is deliberately text that "
-            "PRECEDES the rule, so it pins that the rule is stated rather than that some "
-            "correction survived.")
-        start = text.index(self.ANCHOR)
-        rest = text[start + len(self.ANCHOR):]
-        end = rest.find("\n## ")
-        section = rest if end < 0 else rest[:end]
-        self.assertLess(len(section), len(text) / 2,
-                        "the section slice is most of the document — the bound is broken, "
-                        "and every assertion below would pass on an unrelated sentence")
-        return section
-
-    def test_the_runbook_names_every_relocator_and_opens_a_row_for_each_default(self) -> None:
-        section = self._section()
-        for env_name, subdir in _private_root_redirects():
-            # `assertTrue`, not `assertIn`: the failure message has to name the repair,
-            # and `assertIn` prints the whole section beside it.
-            self.assertTrue(
-                f"`{env_name}`" in section,
-                f"docs/RUNBOOK.md §{self.ANCHOR.strip('# (')} does not name "
-                f"{env_name}; an operator reading it would not know the tree can move")
-            self.assertTrue(
-                f"| `~/.spec2science/{subdir}" in section,
-                f"the inventory table has no row opening on ~/.spec2science/{subdir}")
-
-    def test_the_bound_excludes_text_on_both_sides_of_the_section(self) -> None:
-        """The self-test for the bound, in the shapes that would actually defeat it.
-
-        BOTH directions, because the first version only had one. Backward:
-        `SPEC2SCIENCE_START_CLAIM_ROOT` appears in the cold-start-guard bullet of §Failure
-        modes, far above this section — if the slice reached that far, deleting the
-        relocator from the inventory would leave the row above green. Forward: the round-2
-        census measured that mutating `rest.find("\n## ")` to `-1` left all twelve tests
-        green, because the RUNBOOK's 44 KB tail happens to mention no relocator today.
-        That is corpus-dependence, not a bound, so the forward end is asserted against the
-        NEXT heading rather than against what the tail happens to contain.
-        """
-        text = (REPO_ROOT / "docs" / "RUNBOOK.md").read_text(encoding="utf-8")
-        section = self._section()
-        next_heading = "## Repair cheat sheet on a hook block"
-        self.assertTrue(
-            next_heading in text,
-            f"the heading this bound stops at ({next_heading!r}) has moved; re-choose "
-            "one that immediately follows the operator-private-root section")
-        self.assertFalse(
-            next_heading in section,
-            "the section slice runs past its own section into the next one — the forward "
-            "end of the bound is broken, and every assertion in this class would then be "
-            "satisfiable by a sentence somewhere else in the document")
-        # `assertTrue`, not `assertIn`: the haystack here is the whole 163 KB document.
-        self.assertTrue(
-            "(relocatable with `SPEC2SCIENCE_START_CLAIM_ROOT`) and a cold start takes one" in text,
-            "the claim bullet this bound is tested against has moved or was reworded; "
-            "re-choose a control sentence that names a relocator and sits OUTSIDE the "
-            "operator-private-root section. (It has moved once already: issue #177 "
-            "rewrote §3-1's concurrency bullet when the driver-liveness probe was "
-            "deleted, and this control had pinned that sentence's exact wording.)")
-        self.assertFalse(
-            "(relocatable with `SPEC2SCIENCE_START_CLAIM_ROOT`) and a cold start takes one" in section,
-            "the section slice reached outside the section — the bound is broken")
 
 
 if __name__ == "__main__":  # pragma: no cover - manual runs

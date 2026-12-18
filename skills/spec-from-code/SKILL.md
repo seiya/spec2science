@@ -43,7 +43,7 @@ A difference that is intended in a compared case has no declaration: the case pl
 - `spec/libraries/<library_id>.yaml` for each library, and the record of how each is built (step 4).
 - A node converted from a code base that has a Project of its own (the SCALE Project for SCALE) is written in that Project, with the records above and its hand transcription of `tests.md` into an IR (step 7); the operator's `sites.yaml` there lists each library (`docs/RUNBOOK.md` §Certifying a node against its oracle). A node added to this repository's sample needs, besides, the repository work held by the suite or by a document:
   - the hand transcription of `tests.md` into an IR, `tools/tests/data/drive_ir/pr3_evidence/ir/<spec_id>.yaml`, which `test_each_physics_node_has_a_transcription` (`tools/tests/test_spec_corpus_versions.py`) requires of every physics node;
-  - the row of the `spec` table in `README.md`, which `tools/tests/test_readme_sync.py` compares with the catalog and the tree;
+  - the row of the `spec` table in `README.md`, which is maintained by hand (no test compares it with the catalog);
   - the counts of physics nodes and `tests.md` files the suite pins (search `tools/tests/` for the current count).
 
 ## Decision Criteria

@@ -49,12 +49,9 @@ Out of scope, each for a stated reason:
 - **target-stack axis** (**axis**): one dimension of the technology choice a run makes. The
   declared axes are `language`, `build_system`, `compiler`, `parallel`, `hardware`, `scheduler`, and `output_format`. Each axis
   and the artifact key its value is read from is declared in `tools/backends/registry.py`, which
-  is the source of truth; this sentence is the only place the list is written out, and
-  `tools/tests/test_backend_boundary.py` compares it against `registry.AXES` and fails on any
-  other markdown line in the repository that quotes four or more of the names in backticks. A
-  restatement in plain prose, or one spread over several lines, is not detected — the guard
-  catches the spelling this repository actually uses, not every possible one. Other
-  documents cite this section rather than repeating the list.
+  is the source of truth; this sentence is the only place the list is written out. It is kept
+  in step with `registry.AXES` by hand. Other documents cite this section rather than repeating
+  the list.
 - **backend**: the code that knows one value of one axis — the Fortran `language` backend, the
   `make` `build_system` backend. A backend is identified by `<axis>/<backend_id>`.
 - **neutral core**: every module, template, skill, and document in scope that is not a backend.

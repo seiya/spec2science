@@ -289,7 +289,8 @@ class ExchangeTests(unittest.TestCase):
             exit 0
         '''))
         start = time.monotonic()
-        with mock.patch.object(ur, "USAGE_RESET_PROBE_TIMEOUT_SECONDS", 30.0):
+        with mock.patch.object(ur, "USAGE_RESET_PROBE_TIMEOUT_SECONDS", 30.0), \
+                mock.patch.object(ur, "_POST_EXIT_READ_GRACE_SECONDS", 0.2):
             reading = ur.read_reset_instant(
                 "claude_cli", command_base=["/bin/sh", str(script)], model="",
                 env={"PATH": "/usr/bin:/bin"}, cwd=str(self.tmp))

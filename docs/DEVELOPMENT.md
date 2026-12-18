@@ -43,7 +43,7 @@ The last two lines install an `external library` (`docs/GLOSSARY.md`) each, for 
 
 The distributed runner rows launch four ranks where the host reports at least four CPUs; Open MPI counts physical cores, and where it refuses with "not enough slots available" set `OMPI_MCA_rmaps_base_oversubscribe=1`, as `.github/workflows/tests.yml` does for the runner.
 
-Nothing above states a version range: a range is stated in the requirements files alone, which the block installs from, so an install line here cannot drift from them (`tools/tests/test_dependency_declaration.py` `DevelopmentSetupBlockTests`).
+Nothing above states a version range: a range is stated in the requirements files alone, which the block installs from, so an install line here cannot drift from them. Keep it that way by hand: no test reads this block.
 
 **On a PEP 668 host the `pip` line above aborts, and that is a change this repository made.** A
 current LTS — Ubuntu 24.04+, Debian 12+, Fedora — marks the system interpreter

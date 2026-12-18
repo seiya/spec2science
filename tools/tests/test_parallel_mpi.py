@@ -394,18 +394,3 @@ class HarnessUseStatementTests(unittest.TestCase):
         for absolute in ("must not `use` the harness", "may not `use` the harness",
                          "never `use`s the harness", "no source may `use` the harness"):
             self.assertNotIn(absolute, composed)
-
-    def test_the_rules_the_gate_is_documented_by_carry_the_exception(self) -> None:
-        from pathlib import Path
-
-        root = Path(__file__).resolve().parents[2]
-        rules = (root / "docs/backends/language/fortran/GENERATE_RULES.md").read_text(
-            encoding="utf-8")
-        statement = rules[rules.index("- **Source isolation (every M3c node).**"):]
-        statement = statement[:statement.index("\n")]
-        self.assertIn("refuses a `use` of a harness module (a distributed harness's own operations "
-                      "through `only:` excepted, `docs/backends/parallel/mpi/GENERATE_RULES.md`)",
-                      statement)
-        table = (root / "docs/backends/parallel/mpi/GENERATE_RULES.md").read_text(encoding="utf-8")
-        self.assertIn("a physics `use` of the harness module without `only:`, or naming a harness "
-                      "name other than the distributed-state operations", table)

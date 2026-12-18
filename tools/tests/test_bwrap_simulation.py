@@ -2241,8 +2241,13 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
         from tools.orchestration_runtime import render_wrapper_sandbox_prefix
 
         marker = self.paths.tree / "survivor.txt"
+        # Two margins, each 1 s, make this row take 3 s: the writer fires 1 s past the 1 s
+        # timeout (the host's kill lands after `communicate()` returns, so less turns a loaded
+        # host's rescheduling into a false "survived"), and the check waits 1 s past the write
+        # (less lets a slow sandboxed start hide a survivor). Both were measured too small at
+        # 0.3 s under load in stage 3 of the test-suite trim.
         late = (f"import time; time.sleep(2); open({str(marker)!r}, 'w').write('x')")
-        hang = "import time; time.sleep(60)"
+        hang = "import time; time.sleep(15)"
         env = dict(self.ctx.base_env)
         prefix = render_wrapper_sandbox_prefix(
             repo_root=self.repo_root, project_dir=self.paths.tree, rw_binds=[self.paths.tree],

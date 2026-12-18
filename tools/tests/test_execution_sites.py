@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import tempfile
 import textwrap
 import unittest
@@ -590,33 +589,6 @@ class SiteViolationTests(unittest.TestCase):
             ("hardware.class: gpu is not executed at the site target t_gpu runs at: sites.yaml "
             "maps target t_gpu to no site, so it runs at local, which executes cpu; the sites "
             "that execute gpu: box, box2")])
-
-
-class DocumentTests(unittest.TestCase):
-
-    def _section(self) -> str:
-        doc = (REPO_ROOT / "docs" / "ORCHESTRATION.md").read_text(encoding="utf-8")
-        match = re.search(r"^### Execution sites\n(.*?)^### ", doc, re.DOTALL | re.MULTILINE)
-        self.assertIsNotNone(match, "docs/ORCHESTRATION.md has no §Execution sites")
-        return match.group(1)
-
-    def test_the_canonical_section_lists_exactly_the_declared_rules(self) -> None:
-        """One statement of the rule set, compared with the code rather than restated: the
-        bullet that opens "Load is fail-closed" inside §Execution sites must name every rule in
-        `SITES_CONFIG_RULES` and no other `sites_config_*` token."""
-        bullets = [b for b in self._section().split("\n- ")
-                   if b.lstrip("- ").startswith("Load is fail-closed")]
-        self.assertEqual(len(bullets), 1, "the rule bullet must appear exactly once")
-        named = set(re.findall(r"`(sites_config_[a-z_]+)`", bullets[0]))
-        self.assertEqual(named, set(es.SITES_CONFIG_RULES))
-
-    def test_the_rule_reader_sees_a_dropped_rule(self) -> None:
-        """Witness for the reader above: the section with one rule deleted reads short."""
-        section = self._section().replace("`sites_config_unknown_site` and ", "")
-        bullet = next(b for b in section.split("\n- ")
-                      if b.lstrip("- ").startswith("Load is fail-closed"))
-        named = set(re.findall(r"`(sites_config_[a-z_]+)`", bullet))
-        self.assertEqual(set(es.SITES_CONFIG_RULES) - named, {"sites_config_unknown_site"})
 
 
 if __name__ == "__main__":

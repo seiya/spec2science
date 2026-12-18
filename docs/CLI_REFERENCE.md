@@ -8,7 +8,7 @@ For the rare subcommands (Tier-B: `init` / `preflight` / `check-phase-certified`
 
 This document is the canonical source for the **information-acquisition policy** per tool / subcommand (frequent vs rare, `--help` vs doc) — see the section below.
 
-When the argparse definition is updated, update this file in sync (during a `tools/orchestration_runtime.py` edit review, check for a missing addition to CLI_REFERENCE. `tools/tests/test_cli_reference_sync.py` mechanically takes the diff).
+When the argparse definition is updated, update this file in sync (during a `tools/orchestration_runtime.py` edit review, check for a missing addition to CLI_REFERENCE). This file is maintained by hand; no test compares it with the argparse definition.
 
 ## Information-acquisition policy
 

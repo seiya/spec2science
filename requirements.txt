@@ -1,7 +1,8 @@
 # Runtime dependencies of the HOST that runs the conductor. Authority for what belongs here is
 # the package table in `docs/RUNBOOK.md` §0-1 ("Refused at startup —
-# missing_required_python_modules"); `tools/tests/test_dependency_declaration.py` checks this
-# file against it in both directions. No leaf needs any of these.
+# missing_required_python_modules"); the two are kept in step by hand, and
+# `tools/tests/test_dependency_declaration.py` checks this file against the launch probe's
+# modules and the measured versions. No leaf needs any of these.
 #
 # Versions: a pin is a value MEASURED on the development host and recorded here, so a second
 # machine installing from this file becomes the machine the measurements were taken on. A floor

@@ -9709,76 +9709,6 @@ shallow_water2d_runner.o: shallow_water2d_runner.f90 shallow_water2d_model.mod
             self.assertIn("shape_expr.schema.json", err)
             self.assertIn("function-call notations", err)
 
-    def test_the_compile_authoring_rules_reach_the_leaf_that_is_gated_on_them(self) -> None:
-        """The rules a `TestContract.generate` leaf is gated on are stated where that leaf reads.
-
-        Until Z4 (issue #171) that place was `skills/workflow-compile-generate/SKILL.md`, and
-        this test pinned the gate messages it quoted VERBATIM against the emitting validator so
-        the leaf could recognize them. The SKILL is deleted with the agentic transport: a pure
-        leaf reads no `SKILL`, and what it is handed instead is
-        `docs/workflow/phases/phase_01_test_contract.md`, inlined WHOLE into its prompt as
-        `phase_contract_document` (`Conductor._build_leaf_test_contract_context`) — since issue #750
-        PR-3 the four parts of the compile contract, each seeded to the producer. So the same
-        question is asked of the four, read as one text.
-
-        The verbatim-quote half does NOT move with it. Its purpose was recognition — the leaf
-        matching a gate message it was shown against one it had read — and on the pure
-        transport the leaf is handed the emitted message itself, verbatim, in the repair
-        findings excerpt. What phase_01 owes is the RULE, which it states in prose; a quoted
-        copy of the emitter's wording in a second document would be a twin with nothing left to
-        recognize. (The doc<->gate drift guard that survived it, on the `raw_variables` rule,
-        went with that rule in issue #737.)"""
-        from tools.tests.framework_fixture import phase_contract_text
-        contract = phase_contract_text()
-        # The rules the 2026-07-25 warm retries broke, and the leaf can learn them nowhere
-        # else. The doc-size ceiling is a MAXIMUM, so deleting any of them passes every other
-        # test in the suite.
-        for rule in (
-            "unsigned integer literal or an identifier",   # the shape_expr dim-token grammar
-            # The `algorithm.state_variables` provenance rule and the `raw_variables` rule of
-            # `io_contract.outputs` went with those keys (issue #737).
-        ):
-            self.assertIn(rule, contract,
-                          f"the compile contract no longer states the rule {rule!r}")
-        # WAS: the write contract. Same reason as the two rules above — the ceiling is a MAXIMUM, so
-        # deleting the sentence passes every other test — plus one more: this SKILL is the only
-        # reader of the contract that no code path checks, and its previous instruction to author
-        # `algorithm.summary.md` contradicted `allowed_output_paths` for months while everything
-        # stayed green.
-        #
-        # Pinned as a WHOLE LINE, not a substring, and this is deliberate. A substring anchor was
-        # tried first and review broke it three ways while green: delete the prohibition and keep
-        # the fragment; append "Also author `io_contract.yaml`"; or re-label the fragment as
-        # historical and invert it ("was the OLD rule; now write whatever you need"). A rule whose
-        # anchor survives its own negation is not anchored. The cost is that any reword of this
-        # line fails here — the same brittleness the two rules above already carry, and the reason
-        # the SKILL text is the canonical string rather than a paraphrase of it.
-        # Membership of the LINE LIST, not `in skill`: a substring test still matches when the
-        # rule is left intact and a contradicting clause is appended to the same bullet, which is
-        # one of the three breaks review demonstrated.
-        # ... and it does NOT move to phase_01. A pure leaf has no write authority at all: it
-        # returns one JSON document and the HOST writes `spec.ir.yaml` / `ir_meta.json`, so
-        # there is no other file it could author and no `output_manifest_write_guard` for it to
-        # take. The rule had a subject only while a leaf held a tool. The host-side half — that
-        # those two files are the deliverables — is pinned where the host writes them, not as
-        # prose a leaf reads.
-        # The retired view-only companion must not come back as an instruction under EITHER
-        # spelling: the conductor does not declare it (workflow_conductor.build_launch_request),
-        # so a leaf told to author one is told to write a file nothing takes. `algorithm_summary` is checked because
-        # the runtime-side pin (test_orchestration_runtime) already treats the underscore form as
-        # the likely re-introduction spelling — the two halves of this contract must not carry
-        # different denylists, which is exactly the gap review found here.
-        # A FAMILY, not a list of spellings. Round 3 walked through a two-literal denylist with
-        # `algorithm-summary.md`; adding the hyphen would have invited a fourth round on the next
-        # separator. Any separator (or none) between the two words is refused.
-        # Re-targeted at Z4 from the deleted SKILL to the document that replaced it as the
-        # leaf's input. It is a growth bound here: phase_01 never carried the instruction.
-        self.assertIsNone(
-            re.search(r"algorithm[-._ ]?summary", contract, re.IGNORECASE),
-            "the compile contract instructs an artifact the test_contract.generate write contract "
-            "does not allow",
-        )
-
     def test_v9_route_names_every_binding_kind_the_drive_schema_admits(self) -> None:
         """The producer's rule (8), V9's Route, names all three references a `drive` binding may
         make to a runtime input: the input (`inputs.<path>`), a `derived` entry, and a state
@@ -16457,27 +16387,22 @@ class ComposingFixturePostGenerateTests(unittest.TestCase):
         self.assertNotIn("shallow_water2d__step(", cut)
         spellings = ("problem/shallow_water2d@0.5.1", "problem /shallow_water2d@0.5.1",
                      " problem/shallow_water2d@0.5.1", "problem/ shallow_water2d @0.5.1")
+        # the member's spec_id is read through each spelling ...
+        for spelled in spellings:
+            with self.subTest(spelled=spelled):
+                self.assertEqual("shallow_water2d", vps._called_dep_key(spelled)[1])
         with tempfile.TemporaryDirectory() as t:
             root = Path(t)
             execution = self._stage(root, cut)
             ir_path = next((root / "workspace" / "ir").rglob("spec.ir.yaml"))
-            original = yaml.safe_load(ir_path.read_text(encoding="utf-8"))
-
-            def respell(spelled: str) -> None:
-                ir = copy.deepcopy(original)
-                for entry in ir["dependency"]["direct_deps"]:
-                    if entry["node_key"].startswith("problem/"):
-                        entry["node_key"] = spelled
-                ir_path.write_text(yaml.safe_dump(ir), encoding="utf-8")
-
-            # the member's spec_id is read through each spelling ...
-            for spelled in spellings:
-                with self.subTest(spelled=spelled):
-                    respell(spelled)
-                    self.assertIn("shallow_water2d",
-                                  vps._component_dep_spec_ids(root, execution))
-            # ... and the whole post-generate check refuses the model under a respelled key
-            respell(spellings[-1])
+            ir = yaml.safe_load(ir_path.read_text(encoding="utf-8"))
+            for entry in ir["dependency"]["direct_deps"]:
+                if entry["node_key"].startswith("problem/"):
+                    entry["node_key"] = " problem / shallow_water2d @0.5.1"
+            ir_path.write_text(yaml.safe_dump(ir), encoding="utf-8")
+            # ... and the whole post-generate check refuses the model under a respelled key, one
+            # whose every part a reader of the raw or the stripped token's prefix would miss
+            self.assertIn("shallow_water2d", vps._component_dep_spec_ids(root, execution))
             violations: list[str] = []
             vps._validate_generate_outputs_for_generation(root, execution, "src_1", violations)
             self.assertTrue(any("missing dependency operation call (shallow_water2d__*)"

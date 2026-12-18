@@ -30,7 +30,6 @@ from tools.backends.language.cuda_cpp import signatures as cuda_signatures
 from tools.backends.language.fortran import runner as fortran_runner
 from tools.tests.target_fixtures import SAMPLE_HARNESS_PROVIDES, SAMPLE_ROOT
 
-ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(__file__).parent / "data" / "harness_read_case"
 HARNESSES = ("harness_fortran_cpu", "harness_cpp_gpu", "harness_fortran_cpu_mpi")
 NEW_OPERATIONS = ("read_case", "get_real", "get_int", "get_bool",
@@ -220,35 +219,6 @@ class SpecSurfaceTests(unittest.TestCase):
                 self.assertNotIn("l0_no_such_case_file", outcomes)
                 row = text[text.index("- `test_id`: `l0_read_case_second_pass`"):]
                 self.assertIn(f"`{spec_id}__read_case`", row[:row.index("`expected_outcome`")])
-
-    def test_the_seeded_contract_states_what_the_specs_state(self) -> None:
-        """A producer reads RUNNER_OUTPUT_CONTRACT §6 and not `controlled_spec.md`; TestContract and the
-        reviewer read the spec. Each pair below is one rule in its two statements. A sample of the
-        rules, not their set: a rule stated in neither is out of its reach."""
-        contract = (ROOT / "docs/workflow/RUNNER_OUTPUT_CONTRACT.md").read_text(encoding="utf-8")
-        section = " ".join(contract[contract.index("## 6. The case file"):].split())
-        rules = (
-            ("the token `1` (true) or `0` (false)",) * 2,
-            ("holds no default and takes no `ok`",) * 2,
-            ("no value of an earlier case remains readable",) * 2,
-            ("so `[]` reads at every rank and `[[],[]]` at rank 2 and above",) * 2,
-            ("the leading array index", "the leading array index"),
-            ("(no fraction", "(no fraction"),
-            ("stops the program with a non-zero exit status",) * 2,
-            ("a scalar asked as an array or an array as a scalar",) * 2,
-            ("does not convert to a finite binary64 value",) * 2,
-            ("so its width is not `case_id_len`",) * 2,
-        )
-        for spec_id in HARNESSES:
-            spec = " ".join((_HARNESS_DIR / spec_id / "controlled_spec.md")
-                            .read_text(encoding="utf-8").split())
-            for in_contract, in_spec in rules:
-                with self.subTest(spec_id=spec_id, rule=in_contract):
-                    self.assertIn(in_contract, section)
-                    self.assertIn(in_spec, spec)
-        # the reversals of what §6 forbids are absent
-        for reversal in ("returns a default", "keeps the previous case"):
-            self.assertNotIn(reversal, section)
 
     def test_the_fortran_pins_carry_the_operations_under_each_harness_name(self) -> None:
         # Each block, under each Fortran sample harness's names and the tokens its target implies.

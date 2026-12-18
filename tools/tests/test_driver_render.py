@@ -323,7 +323,9 @@ def run_fortran(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
     harness_id = rename or sample_id
     netcdf = output_format == "netcdf"
     objs = []
-    flags = ["-std=f2008", "-O2", "-fopenmp", "-fcheck=bounds"]
+    # `-O0`: no row here observes optimised code; the one defect only an optimiser shows (the
+    # result reset as a dead store) is `ResultResetOptimisationTest`'s, under its own flags.
+    flags = ["-std=f2008", "-O0", "-fopenmp", "-fcheck=bounds"]
     # each source enters the directory just before its own compile (`_compile_cached`)
     for stem in (harness_id, *deps, model or sid):
         if stem == harness_id and (harness is not None or rename):
@@ -414,7 +416,9 @@ def run_cpp(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
     the harness model are host code, and the runner's one CUDA dependency is `cudaDeviceReset`,
     so the device pass adds time and no observation. The real `nvcc` front end on each runner
     shape is witnessed by `test_language_cuda_cpp_runner.NvccSmokeTest.
-    test_each_shape_of_driver_passes_the_syntax_stage` and the `e2e` `CppGpuPackageCompilesTest`."""
+    test_each_shape_of_driver_passes_the_syntax_stage` and `CppGpuPackageCompilesTest` (both
+    `e2e`), and on one shape in the default suite by `NvccSmokeTest.
+    test_the_init_driver_passes_the_syntax_stage`."""
     ids = _prepare(tmp, ir, None)
     hid = rename or "harness_cpp_gpu"
     api = json.loads(json.dumps(_harness_public_api()).replace("harness_cpp_gpu", hid))
@@ -434,7 +438,7 @@ def run_cpp(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
     for stem, files in sources.items():
         for name, text in files.items():
             (tmp / name).write_text(text)
-        _compile_cached(["nvcc", "-std=c++17", "-O1", "-x", "c++", "-include", "cuda_runtime.h",
+        _compile_cached(["nvcc", "-std=c++17", "-O0", "-I.", "-x", "c++", "-include", "cuda_runtime.h",
                          "-c", f"{stem}.cu", "-o", f"{stem}.o"], tmp)
         objs.append(f"{stem}.o")
     _compile_cached(["nvcc", *objs, "-o", "bin"], tmp)
@@ -714,7 +718,10 @@ class _DriverBehaviour:
         whose step count the state holds. Kills a capacity counted from step 1 on a
         continuation, `(n_c - step0) / E` (`u` would read 3), the restart capacity left 0 or
         taken from a history stride, and a variable `drive.history` leaves out given its
-        neighbour's count."""
+        neighbour's count. It builds its own drivers because the three capacity paths need
+        three node shapes (strided, continuation, `init`-held step count) and a harness of its
+        own that records what `capture_open` was handed (`counting_harness`), which no other
+        row's build shares."""
         harness = counting_harness(type(self).build_and_run is run_cpp)
 
         def written(snaps: Path, cid: str) -> dict[str, int]:
