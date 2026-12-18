@@ -916,9 +916,10 @@ class PureRenderTests(unittest.TestCase):
     # compile rubric's own lines are excluded by position in `phase_01_test_contract_verify.md`).
     # `AGENT_CONTRACT.md`
     # was a member until Z4 (issue #171), force-read by every leaf; it is deleted with the
-    # transport, and its one allowlisted routing line went with it.
+    # transport, and its one allowlisted routing line went with it. `phase_02_generate.md` was
+    # read whole here while a SKILL handed it to the agentic reviewer; it reaches no leaf now
+    # (`ort.WORKFLOW_PHASE_DOC_BY_STEP`), so stage 3 of the test-suite trim dropped it.
     _SEVERITY_ASSIGNMENT_SURFACES = (
-        ("docs/workflow/phases/phase_02_generate.md", None, None),
         ("docs/workflow/phases/phase_02_source_review.md", None, None),
         ("docs/workflow/phases/phase_01_test_contract.md", None, None),
         ("docs/workflow/phases/phase_01_test_contract_ir_schema.md", None, None),
