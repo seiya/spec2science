@@ -23974,8 +23974,8 @@ class RetiredPureLeafRecordTests(unittest.TestCase):
     def test_record_launch_refuses_a_new_pure_launch_before_any_launch_record(self) -> None:
         """End to end: a `leaf_mode: pure` request is not a workshop one, so `record_launch`
         takes no lineage; the leaf renderer `prepare_launch_request_payload` runs refuses it
-        (`launch request is neither deterministic nor workshop ... the pure leaf went in
-        issue #534 PR-J4-b`) before the launch is recorded."""
+        (`launch request is neither deterministic nor workshop`) before the launch is
+        recorded."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             init_orchestration(repo_root=repo_root, orchestration_id=self._ORCH)
@@ -23991,7 +23991,7 @@ class RetiredPureLeafRecordTests(unittest.TestCase):
                     request_payload=req,
                     response_payload={"agent_run_id": "child_new_pure", "backend": "claude",
                                       **_spawn_response_payload("child_new_pure")}, netns_socket_dir=netns_socket_dir())
-            self.assertIn("the pure leaf went in issue #534 PR-J4-b", str(ctx.exception))
+            self.assertIn("neither deterministic nor workshop", str(ctx.exception))
             self.assertFalse((repo_root / "workspace" / "orchestrations" / self._ORCH
                               / "launches" / "child_new_pure.request.json").exists())
 
