@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+import pytest
 import yaml
 
 from tools import capture_store
@@ -618,15 +619,18 @@ class FortranCpuCaptureGroupTests(_CaptureGroupRows, _SeriesChunkRows, unittest.
     harness = staticmethod(_fortran_cpu)
 
 
+@pytest.mark.e2e
 class FortranCpuMpiCaptureGroupTests(_CaptureGroupRows, _SeriesChunkRows, unittest.TestCase):
     harness = staticmethod(_fortran_cpu_mpi)
 
 
 @skip_probes.skip_unless_installed("cuda_compiler_driver")
+@pytest.mark.e2e
 class CppGpuCaptureGroupTests(_CaptureGroupRows, _SeriesChunkRows, unittest.TestCase):
     harness = staticmethod(_cpp_gpu)
 
 
+@pytest.mark.e2e
 class FortranCpuNetcdfCaptureGroupTests(_CaptureGroupRows, unittest.TestCase):
     harness = staticmethod(_fortran_cpu_netcdf)
 

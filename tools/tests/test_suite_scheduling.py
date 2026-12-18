@@ -63,5 +63,28 @@ class SuiteShardOptionTests(unittest.TestCase):
                 _decide(suite_shard=value)
 
 
+class E2eSelectionTests(unittest.TestCase):
+    """Tests marked `e2e` leave the default suite and come back with `--e2e`."""
+
+    @staticmethod
+    def _select(e2e: bool) -> tuple[list[str], list[str]]:
+        items = [SimpleNamespace(name=name, get_closest_marker=lambda mark, n=name: (
+            object() if mark == "e2e" and n.startswith("e2e") else None))
+                 for name in ("unit_a", "e2e_b", "unit_c")]
+        dropped: list[str] = []
+        config = SimpleNamespace(
+            option=SimpleNamespace(), getoption=lambda name: e2e,
+            hook=SimpleNamespace(pytest_deselected=lambda items: dropped.extend(
+                item.name for item in items)))
+        conftest.pytest_collection_modifyitems(config, items)
+        return [item.name for item in items], dropped
+
+    def test_e2e_is_deselected_by_default(self) -> None:
+        self.assertEqual(self._select(False), (["unit_a", "unit_c"], ["e2e_b"]))
+
+    def test_the_option_keeps_it(self) -> None:
+        self.assertEqual(self._select(True), (["unit_a", "e2e_b", "unit_c"], []))
+
+
 if __name__ == "__main__":
     unittest.main()

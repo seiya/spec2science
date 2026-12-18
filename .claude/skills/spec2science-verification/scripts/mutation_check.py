@@ -130,13 +130,11 @@ _MISSING_NODE = re.compile(r"^ERROR: (?:not found|file or directory not found): 
 def _docstring_only(repo: Path, head: str, path: str, patch: str) -> bool:
     """True when reverting this hunk changes only PROSE of a Python module: comments, docstrings.
 
-    Prose stays in the check rather than being filtered out, because a test may assert on it —
-    Spec2Science pins prompt-template and contract text. But when nothing does, such a hunk is a
-    guaranteed survivor, and an unlabelled guaranteed survivor is how a survivor list stops being
-    read: measured on PR #67, 2 of 5 survivors were docstring edits reported exactly like the
-    three real gaps beside them.
-
-    So: still checked, still reported — labelled. Compared as ASTs with every docstring node
+    Such a hunk is a guaranteed survivor unless a test reads source text, so it is not run;
+    it is still reported, labelled — an unlabelled guaranteed survivor is how a survivor list
+    stops being read: measured on PR #67, 2 of 5 survivors were docstring edits reported
+    exactly like the three real gaps beside them. Prompt templates and documents are not
+    Python, so their hunks are run. Compared as ASTs with every docstring node
     emptied, which is exact rather than heuristic: comments are absent from an AST, so a
     comment-only edit compares equal, while a `#` line added INSIDE a string literal changes a
     Constant and does not. A hunk that also moves code fails the compare and keeps its
@@ -695,6 +693,18 @@ def main() -> int:
     try:
         print(f"{len(hunks)} hunk(s); {jobs} job(s) in {args.workdir}\n")
         pending = list(range(1, len(hunks) + 1))
+        # A Python hunk whose revert leaves the AST unchanged (comments, docstrings) is not run:
+        # it can only be seen by a test that reads source text, and running the suite for every
+        # such hunk was most of a comment-heavy sweep's wall time.
+        prose = {i for i in pending if not _RENAME_HEADER_RE.search(hunks[i - 1][1])
+                 and _docstring_only(repo, head, hunks[i - 1][0], hunks[i - 1][1])}
+        for i in sorted(prose):
+            path, patch = hunks[i - 1]
+            first = next((ln for ln in patch.splitlines() if ln.startswith(_HUNK_START)), "")
+            results[i] = (path, first, "SURVIVED (prose-only — not run)")
+        pending = [i for i in pending if i not in prose]
+        if prose:
+            print(f"{len(prose)} prose-only hunk(s) not run\n")
         for stage, cmd in enumerate(commands, 1):
             if not pending:
                 break
@@ -743,8 +753,6 @@ def main() -> int:
                         sorted(results.items()) if verdict.startswith("INCONCLUSIVE")]
         skipped = [(path, first) for _i, (path, first, verdict) in
                    sorted(results.items()) if verdict.startswith("SKIP")]
-        prose = {i for i, path, _first in survivors
-                 if _docstring_only(repo, head, path, hunks[i - 1][1])}
     finally:
         if not args.keep and worktrees:
             errors = []
@@ -784,11 +792,9 @@ def main() -> int:
                   f"so nothing above is a verdict about them.")
         if prose:
             print("\nA prose-only hunk — comments, docstrings — changes no behaviour, so it "
-                  "ALWAYS survives. It is still checked (a test may pin prose, and this repo "
-                  "does) and it is labelled so it does not read as a finding: on Spec2Science PR #67, "
-                  "2 of 5 survivors were docstrings printed identically to the three real gaps "
-                  "beside them. Only Python is classified this way, by comparing ASTs; in any "
-                  "other file type a prose hunk is reported unlabelled.")
+                  "is not run and is labelled so it does not read as a finding. Only Python is "
+                  "classified this way, by comparing ASTs; in any other file type a prose hunk "
+                  "is run and reported unlabelled.")
         if real:
             print(f"\n{len(real)} unexplained survivor(s). Either the behavior has no pin, or "
                   "an existing test kills it for a different reason. Both are worth knowing "

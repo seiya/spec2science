@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+import pytest
 import yaml
 
 from tools import capture_store, leaf_netns
@@ -2274,6 +2275,7 @@ _ScriptedApi = ScriptedMessagesApi
 
 
 @skip_probes.skip_unless_installed("claude")
+@pytest.mark.e2e
 class WorkshopLeafCliTests(unittest.TestCase):
     """UNBILLED (issue #534 PR-2): the real claude CLI under a workshop leaf's launch shape —
     the production argv (`Conductor.leaf_command` with the wrapper's `--mcp-config`) under the
@@ -2839,6 +2841,7 @@ def _exec_call(js: str, n: int = 1) -> dict:
             "name": "exec", "input": js}
 
 
+@pytest.mark.e2e
 class _CodexLeafCliCase(unittest.TestCase):
     """The fixture of the two codex workshop CLI classes below: a lineage home under the homes
     root, the operator's codex auth, the scripted Responses-API stand-in, and the production

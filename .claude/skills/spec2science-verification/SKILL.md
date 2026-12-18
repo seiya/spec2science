@@ -36,7 +36,12 @@ References:
 ## The mutation check
 
 Pass it before review and before committing a fix: revert the fix one hunk at a time and confirm
-the tests FAIL. A round spent on a reviewer telling you the tests are weak is waste (PR #51: the
+the tests FAIL. **Keep a sweep to minutes**: `--witness-cmd` names the regression tests,
+`--test-cmd` only the files that cover the touched code (never `tools/tests` whole, never the
+`e2e` tier except as a witness for a hunk only it sees), `--jobs` as many as the host allows.
+Python hunks whose AST does not change (comments, docstrings) are not run. A sweep that needs
+most of an hour is a sign the covering tests are too slow — fix those (`docs/DEVELOPMENT.md`
+§Test suite budget). A round spent on a reviewer telling you the tests are weak is waste (PR #51: the
 survivors among 42 mutants were learned only from a later round).
 
 ```bash
@@ -110,8 +115,8 @@ python3 .claude/skills/spec2science-verification/scripts/mutation_check.py \
 - **Past 50 lines, a hunk hides its decisions** — re-target each judgment individually.
 - **Survivors** mean no pin, or a neighbour killing it: fix them or write down why not. Test-file
   hunks are excluded by default (`--include-tests` keeps them); nothing else is excluded on a
-  guess about `#`. Prose-only hunks are annotated (`[prose-only (comment/docstring) — expected]`)
-  by AST comparison, Python files only, and never a hunk that also carries a code move — a missing
+  guess about `#`. Prose-only hunks are not run and are annotated
+  (`[prose-only (comment/docstring) — expected]`) by AST comparison, Python files only, and never a hunk that also carries a code move — a missing
   annotation is not evidence of code. One half of a code move is expected to survive; read the pair
   together, and for a move between Python modules pass `--continue-on-collection-errors` first.
 - **A wrong `--range` base reads green** (exit 0, "no hunks in range"): `origin/main..HEAD` after
@@ -228,6 +233,11 @@ references/mutation-testing.md §"Tests spinning in neutral" and the sections af
 python3 -m pytest tools/tests -q -p no:randomly -n <workers> > <scratch>/suite.txt 2>&1; echo rc=$?; tail -1 <scratch>/suite.txt
 ```
 
+- **The default suite excludes the `e2e` tier** (`docs/DEVELOPMENT.md` §Test suite budget). Add
+  `--e2e -m e2e` once before handing over a change to the conductor, the orchestration runtime,
+  the leaf launch, or harness / driver rendering, and label its pull request `e2e`.
+- **Keep the default suite inside its budget** (about 5 minutes at `-n 4`): read
+  `--durations=20` when you add tests, and move or rewrite a new test that takes seconds.
 - **Run the WHOLE suite after every commit of the loop, a comment-only one included.** Prose has
   readers besides the file you touched: a derivation transformation tuple
   (`tools/tests/test_derivation_transformation_drift.py`) and the prompt-contract pins
@@ -249,7 +259,7 @@ python3 -m pytest tools/tests -q -p no:randomly -n <workers> > <scratch>/suite.t
 - **A row behind a host tool uses `skip_probes.skip_unless_installed`**, never a bare `skipUnless`
   (issue #589 PR-1b: 37 rows CI refused).
 - **Before the push, run the CI-shape suite**:
-  `python3 .claude/skills/spec2science-verification/scripts/ci_shape_suite.py [--jobs N] [--keep]`
+  `python3 .claude/skills/spec2science-verification/scripts/ci_shape_suite.py [--jobs N] [--e2e] [--keep]`
   from the checkout root. It hides the `DEPENDENCIES` executables, empties `HOME`, refuses a report
   whose test count differs from a pristine collection or carries a failure / error, and runs the
   report check; exit 0 means all of that held, 2 means setup failed. It runs 24 workers (`--jobs 4`

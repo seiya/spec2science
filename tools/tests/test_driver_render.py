@@ -25,6 +25,7 @@ from unittest import mock
 from typing import Any
 
 import numpy as np
+import pytest
 import yaml
 
 from tools.tests.target_fixtures import SAMPLE_ROOT, provides_for
@@ -1712,6 +1713,7 @@ def _certified_model_run(tmp: Path, ir: dict, sid: str, deps: tuple[str, ...],
     return Run(tmp, proc)
 
 
+@pytest.mark.e2e
 class CertifiedModelEndToEndTest(unittest.TestCase):
     """The driver over a certified kernel: every test's status is the certified run's, which
     is every test's `expected_outcome` on these two nodes (issue #589 PR-1b's end to end; the
@@ -1947,6 +1949,7 @@ def render_rotating_makefile(closure: list[str]) -> str:
         capture_dirs=capture_store.run_dirs("json"))
 
 
+@pytest.mark.e2e
 class ProblemOverProblemEndToEndTest(unittest.TestCase):
     """The composing fixture built and run by the host-rendered driver over the member fixture,
     the certified Coriolis source and the certified RK4 source (`data/driver_e2e/`)."""
@@ -2116,6 +2119,7 @@ def every_record(output_format: str, snap_dir: Path, case_ids: list[str]) -> dic
     return out
 
 
+@pytest.mark.e2e
 class NetcdfHarnessEndToEndTest(unittest.TestCase):
     """The `netcdf` harness's hand model (issue #644 P5b) under the host-rendered driver of the
     composite `shallow_water2d_rotating`, run with its second pass as `Validate.execute` runs
@@ -2858,6 +2862,7 @@ end module c2d_model""")
 
 
 @skip_probes.skip_unless_installed("cuda_compiler_driver")
+@pytest.mark.e2e
 class CppGpuPackageCompilesTest(unittest.TestCase):
     """The package the `cpp_gpu` end to end runs at a site (`data/driver_e2e/package_cpp_gpu.py`)
     compiles here. Compiled for the device with no device: the run itself is the site's, recorded
@@ -2885,6 +2890,7 @@ class CppGpuPackageCompilesTest(unittest.TestCase):
                     self.assertEqual(built.returncode, 0, stem + built.stderr[-1500:])
 
 
+@pytest.mark.e2e
 class CppGpuPackageSecondPassTest(unittest.TestCase):
     """The package's second pass (issue #632; Codex review round 2): `go.sh` runs the base cases
     only, `continue` writes the continuation's case file and `go2.sh`, and `judge` start-checks
@@ -3659,6 +3665,7 @@ def _defect_timeout(label: str) -> int:
     return _HANG_TIMEOUT_S if label in _HANGING_DEFECTS else 30
 
 
+@pytest.mark.e2e
 class DistributedDriverEndToEndTest(unittest.TestCase):
     """The distributed form of the host-rendered driver (issue #610, plan B §3.3), compiled with
     the fixture harness and run with the real launcher on every grid of `fortran_cpu_mpi`
@@ -4697,6 +4704,7 @@ def _add_defect_rows() -> None:
                 self._kernel_defect_fails_a_grid(*a))
 
 
+@pytest.mark.e2e
 class RenamedHarnessEndToEndTest(unittest.TestCase):
     """Issue #690: the framework holds no harness name. Each sample harness's hand model, copied
     under another id by text substitution, is driven by the runner rendered for that id under

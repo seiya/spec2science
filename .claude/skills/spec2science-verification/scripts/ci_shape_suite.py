@@ -145,6 +145,8 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--jobs", type=int, default=24,
                         help="pytest-xdist workers (default 24; CI uses 4; 0 runs serially)")
+    parser.add_argument("--e2e", action="store_true",
+                        help="also run the tests marked e2e (both the collection and the run)")
     parser.add_argument("--keep", action="store_true",
                         help="keep the temporary HOME, shim and report (removed by default)")
     args = parser.parse_args(argv)
@@ -179,8 +181,9 @@ def _run(args: argparse.Namespace, hide: set[str], root: Path,
         return 2
     print(f"hidden: {', '.join(sorted(hide))}; HOME={home}; jobs={args.jobs}")
 
+    e2e = ["--e2e"] if getattr(args, "e2e", False) else []
     pristine = runner([sys.executable, "-m", "pytest", "tools/tests", "--collect-only", "-q",
-                       "-o", "addopts=", "-p", "no:cacheprovider"],
+                       "-o", "addopts=", "-p", "no:cacheprovider", *e2e],
                       env=env, capture_output=True, text=True, check=False)
     tail = [line for line in pristine.stdout.splitlines() if line.strip()]
     first = tail[-1].split()[0] if tail else ""
@@ -190,7 +193,7 @@ def _run(args: argparse.Namespace, hide: set[str], root: Path,
     expected = int(first)
 
     cmd = [sys.executable, "-m", "pytest", "tools/tests", "-q", "-p", "no:randomly", "-rfEs",
-           f"--junitxml={report}"]
+           f"--junitxml={report}", *e2e]
     if args.jobs > 0:
         if importlib.util.find_spec("xdist") is None:
             print("pytest-xdist is not installed: pass --jobs 0", file=sys.stderr)

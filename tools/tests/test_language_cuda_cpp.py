@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
+import pytest
+
 from tools import capture_store
 from tools.backends import registry
 from tools.backends.compiler.nvcc import syntax as nvcc_syntax
@@ -3278,6 +3280,7 @@ class MakeGateTests(unittest.TestCase):
 
 
 @skip_probes.skip_unless_installed("cuda_compiler_driver")
+@pytest.mark.e2e
 class RealDriverTests(unittest.TestCase):
     """Measured claims of the syntax adapter and the build's flags, run."""
 

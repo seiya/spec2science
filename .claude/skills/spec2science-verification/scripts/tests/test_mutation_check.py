@@ -891,6 +891,17 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.assertIn("prose-only", run.out, msg=str(run))
         self.assertEqual(0, run.code, msg=str(run))
 
+    def test_a_prose_only_hunk_is_not_run(self) -> None:
+        """A test command that would kill anything reports the comment hunk SURVIVED: it never ran."""
+        self.repo.write("m.py", "# old\nx = 1\n")
+        self.repo.commit("base")
+        self.repo.write("m.py", "# new\nx = 1\n")
+        self.repo.commit("comment")
+        run = self.run_check(test_cmd=f"{sys.executable} -c 'raise SystemExit(1)'")
+        self.assertIn("not run", run.out, msg=str(run))
+        self.assertNotIn("BASELINE", run.out, msg=str(run))
+        self.assertEqual(0, run.code, msg=str(run))
+
     def test_a_hash_line_inside_a_python_string_is_not_prose(self) -> None:
         """`#` inside a string literal is content — and prompt-template text in exactly this
         shape is pinned by this repository. It must be checked, and it must not be labelled."""
