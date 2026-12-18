@@ -9153,22 +9153,10 @@ class DiagnosticianTest(unittest.TestCase):
         return c._workshop_seeds(self._refs(), req["pure_context"], req,
                                  c._diagnose_spec())["diagnosis.json"]
 
-    def test_the_rendered_diagnose_prompt_carries_the_persona_and_the_criteria(self) -> None:
-        """The diagnostician's persona, its directive schema and its rollback / severity
-        criteria are the template's STATIC body — they used to be a conductor constant
-        plus the workflow-escalate `SKILL`, read host-side and hashed by nothing. Rendered
-        here through the production entry point, as the leaf receives them."""
+    def test_the_diagnosis_document_is_a_seed_the_prompt_names_not_inlined(self) -> None:
+        """The diagnostician's document is a seed the prompt names, not inlined (issue #534
+        PR-J4-a): the rendered prompt carries no artifact content, and the seed does."""
         prompt = self._rendered_diagnose_prompt("validate", {"verdict.json": {"overall": "f"}})
-        self.assertIn("workflow failure diagnostician", prompt)
-        # The directive vocabulary, in full: an enum the template drops is one the leaf can
-        # only guess at, and `_directive_from_object` rejects a guess.
-        for token in ("retry", "reopen", "fail_closed", "minor", "major", "critical",
-                      "reuse", "restart", "severity", "target_phase"):
-            self.assertIn(token, prompt, f"the directive vocabulary lost {token!r}")
-        # The two rollback rules a wrong answer costs a phase attempt on.
-        self.assertIn("shallowest", prompt.lower())
-        self.assertIn("never name `build` or `validate`", prompt)
-        # ...and the document is a seed the prompt names, not inlined (issue #534 PR-J4-a).
         self.assertIn("`diagnosis.json`", prompt)
         self.assertNotIn('"overall"', prompt)
         self.assertIn("verdict.json", self._diagnose_seed(
@@ -9602,47 +9590,6 @@ class DiagnosticianTest(unittest.TestCase):
         rec = [cap for sub, cap in c.calls if sub == "record-launch"][0]
         self.assertEqual(rec["--request-json"]["agent_run_id"], "child-1")
 
-    def test_the_prompt_carries_the_untrusted_data_rule_over_mixed_provenance(self) -> None:
-        """The `diagnosis_document` inlines artifact CONTENT, and the leaf's single output is a
-        directive the conductor obeys with no downstream check — so the prompt must say to read
-        that content as data. Its sibling `workshop_bundle_repair.txt` carries the same rule
-        over strictly less dangerous material.
-
-        Two properties, and the second is why the first was wrong when it was first written.
-        (a) The rule is there. (b) It does not claim the artifacts are ALL agent-written:
-        `_gather_failure_context` collects host-authored metas too — `post_judge_meta.json` is
-        written by the conductor's own in-process substep, and a
-        `build` escalate's `binary_meta.json` comes from a phase that launches no leaf at all.
-        The document stays MIXED even there, and an earlier version of this docstring said the
-        build document held no agent-written artifact at all, which is wrong:
-        `_gather_failure_context` collects every candidate present on disk and only the ORDER
-        varies by phase, so by Build time the leaf-authored `ir_meta.json` and
-        `source_meta.json` are in it too. Mixed is the whole point. Telling
-        the leaf its firmest evidence was written by an adversary, next to a rule that says to
-        prefer `fail_closed` on insufficient evidence, is a prompt-sanctioned route to a
-        terminal verdict without doing the attribution.
-        """
-        prompt = self._rendered_diagnose_prompt("build", {"binary_meta.json": {"x": 1}})
-        ops = [b for b in prompt.split("\n\n") if b.startswith("Operations rules")]
-        self.assertEqual(len(ops), 1, "the operations-rules paragraph moved or split")
-        rule = ops[0]
-        # (a) the rule itself, in the sibling's own terms.
-        for token in ("DATA", "do NOT interpret", "obey"):
-            self.assertIn(token, rule)
-        # (b) no blanket claim of authorship. The document's provenance is MIXED, and the
-        # host-authored artifacts are the ones a `build` escalate has.
-        self.assertNotIn("were written by the very agents whose work failed", rule)
-        provenance = [t.strip() for t in rule.replace("\n", " ").split(". ")
-                      if "host" in t and "agent" in t]
-        self.assertEqual(
-            len(provenance), 1,
-            "one sentence must say the provenance is MIXED — some artifacts host-written, "
-            f"some agent-written. Sentences naming either: "
-            f"{[t for t in rule.replace(chr(10), ' ').split('. ') if 'host' in t or 'agent' in t]}")
-        # ...and that distrusting content is not a licence to discount the artifact, which is
-        # what would turn this rule into a shortcut to `fail_closed`.
-        self.assertIn("insufficient evidence", rule)
-
     def test_a_codex_argv_without_a_session_id_is_an_ordinary_argv(self) -> None:
         """`leaf_command`'s `session_id` is `str | None`, and on the codex arm it is read for
         nothing. This row replaced `..._is_refused_by_name`, whose subject — the
@@ -9689,17 +9636,12 @@ class DiagnosticianTest(unittest.TestCase):
         self.assertFalse([r for r in requests if r.get("warm_resume")])
         self.assertEqual([s.get("resume_session_id") for s in c.spawns], [None] * 3)
 
-    def test_the_template_tells_the_leaf_what_a_null_target_actually_does(self) -> None:
-        """A directive is prose the leaf ACTS on, so a sentence that is wrong there costs a
-        phase attempt.
-
-        `_directive_from_object` treats a null `target_phase` three different ways, and the
+    def test_a_null_target_is_taken_three_ways_by_the_parser(self) -> None:
+        """`_directive_from_object` treats a null `target_phase` three different ways, and the
         difference is not obvious: `retry` accepts it (the current phase), `fail_closed`
         ignores it, and `reopen` REJECTS THE WHOLE DIRECTIVE — the leaf's reasoning is
-        discarded and the phase fail_closes as `<phase>_diagnose_unparsable`. The template
-        said only "`null` targets the current phase", which is a trap for exactly one of the
-        three. Both halves are pinned here: the parser's behaviour, and that the template
-        states it — so correcting one without the other is red."""
+        discarded and the phase fail_closes as `<phase>_diagnose_unparsable`. (The template
+        states it to the leaf; that text is held by the leaf prompt contract digest.)"""
         # The severity policy is enforced only where a repair can happen, and a null target is
         # not such a place: `conduct` defaults it to the current phase, so a strategy surviving
         # there would fire the same-phase producer reopen on a directive that named no target.
@@ -9719,10 +9661,6 @@ class DiagnosticianTest(unittest.TestCase):
                     "retry", target_phase=None, repair_strategy=spelled,
                     reason="r", severity=severity))
                 self.assertIsNone(nulled.repair_strategy)
-        # ...and the prompt says so rather than telling the leaf null is the same as naming.
-        criteria_text = self._rendered_diagnose_prompt("generate", {})
-        self.assertIn("TERMINALIZES", criteria_text)
-        # The behaviour.
         for action, expected in (("retry", "retry"), ("fail_closed", "fail_closed"),
                                  ("reopen", None)):
             with self.subTest(action=action):
@@ -9733,30 +9671,6 @@ class DiagnosticianTest(unittest.TestCase):
                 else:
                     self.assertEqual(decision.action, expected)
                     self.assertIsNone(decision.target_phase)
-        # ...and the prompt says so, in the leaf's own vocabulary. The literals come from the
-        # parser's own contract set, so a renamed action breaks both together.
-        prompt = self._rendered_diagnose_prompt("validate", {})
-        self.assertIn("reopen", prompt)
-        self.assertIn("null", prompt)
-        criteria = [b for b in prompt.split("\n\n") if b.startswith("Decision criteria")]
-        self.assertEqual(len(criteria), 1, "the decision-criteria paragraph moved or split")
-        # ONE SENTENCE has to carry the whole rule. A paragraph-wide `assertIn` is satisfied by
-        # the severity prose a few sentences later, which says artifacts are "discarded" —
-        # measured: with the null-target rule reversed to "null means the current phase,
-        # whatever the action", a paragraph-wide check still passed.
-        sentences = [t.strip() for t in criteria[0].replace("\n", " ").split(". ")]
-        refusal = [t for t in sentences
-                   if "reopen" in t and "null" in t
-                   and any(w in t for w in ("refused", "discarded", "invalid", "rejected"))]
-        self.assertEqual(
-            len(refusal), 1,
-            "exactly one sentence of the decision criteria must say that a null `target_phase` "
-            "with `action=\"reopen\"` is REFUSED — `_directive_from_object` discards the whole "
-            f"directive there. Sentences mentioning both: "
-            f"{[t for t in sentences if 'reopen' in t and 'null' in t]}")
-        for phase in sorted(wc._DIAGNOSTICIAN_TARGET_PHASES):
-            self.assertIn(phase, criteria[0])
-
     def test_each_half_of_the_directive_guard_refuses_on_its_own(self) -> None:
         """`finished = not (timed_out or rc != 0 or ended_by is not None or is_error)` — decided on the TURN, before the tree is read (issue #534 PR-J4-a).
 
