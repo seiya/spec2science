@@ -1,61 +1,22 @@
 #!/usr/bin/env python3
-"""Sync tests between repository documents and the code or rules they describe.
+"""Every whole-string `pattern` under `spec/schema/` uses the portable anchor that
+`spec/schema/SCHEMA.md` requires.
 
-Each test guards one class of documentation drift found by the 2026-08-10 audit
-(issue #479), so the class fails at PR time instead of waiting for the next audit:
-
-1. The JSON bundle example in `docs/workflow/CODEGEN_BUNDLE_CONTRACT.md` is a bundle
-   `validate_bundle` accepts.
-2. Every whole-string `pattern` under `spec/schema/` uses the portable anchor that
-   `spec/schema/SCHEMA.md` requires.
-3. No document a reader or a leaf is shown names a retired artifact or a retired path token.
+The file held three rows from the 2026-08-10 documentation audit (issue #479); the other two —
+the bundle example in `docs/workflow/CODEGEN_BUNDLE_CONTRACT.md` and the retired-name walk over
+the documents and the CLI help — only checked that a document agrees with code and were deleted
+in stage 3 of the test-suite trim (`docs/DEVELOPMENT.md` §Test suite budget).
 """
 
 from __future__ import annotations
 
-import io
 import json
-import re
-import tempfile
 import unittest
-from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Iterator
 
-from tools import codegen_bundle as cb
-from tools.orchestration_runtime import main as orchestration_runtime_main
-from tools.tests.test_cli_reference_sync import _enumerate_argparse_subcommands
-
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-
-_JSON_FENCE_RE = re.compile(r"(?ms)^```json[ \t]*\n(.*?)^```[ \t]*$")
-
-
-def the_json_example(text: str) -> str:
-    """The body of the one ```json fence in `text`. Exactly one: a second example would go
-    unchecked, and none means the fence spelling changed and the caller would check nothing."""
-    fences = _JSON_FENCE_RE.findall(text)
-    if len(fences) != 1:
-        raise ValueError(f"expected exactly one ```json fence, found {len(fences)}")
-    return fences[0]
-
-
-class BundleExampleTest(unittest.TestCase):
-    def test_the_contract_example_is_a_valid_bundle(self) -> None:
-        doc_path = REPO_ROOT / "docs" / "workflow" / "CODEGEN_BUNDLE_CONTRACT.md"
-        bundle = json.loads(the_json_example(doc_path.read_text(encoding="utf-8")))
-        violations = cb.validate_bundle(bundle)
-        self.assertEqual(violations, [],
-                         "the bundle example in CODEGEN_BUNDLE_CONTRACT.md is rejected by "
-                         f"validate_bundle: {violations}")
-
-    def test_the_example_extractor_counts_json_fences_only(self) -> None:
-        one = 'x\n```json\n{"a": 1}\n```\n```\nuntagged\n```\n```python\np\n```\n'
-        self.assertEqual(the_json_example(one), '{"a": 1}\n')
-        for text in ("```\n{}\n```\n", one + '```json\n{"b": 2}\n```\n'):
-            with self.subTest(text=text), self.assertRaises(ValueError):
-                the_json_example(text)
 
 
 def _schema_patterns(node: object, path: str = "") -> Iterator[tuple[str, str]]:
@@ -137,112 +98,6 @@ class SchemaAnchorTest(unittest.TestCase):
                          "checking the walk reached every schema, update _EXPECTED_PATTERN_COUNT")
         # The exemption names a pattern that still exists, spelled as exempted.
         self.assertEqual(exempt_seen, _ANCHOR_EXEMPT)
-
-
-#: Retired artifact names and path tokens, each with what replaced it. A document that names one
-#: points a reader (or a leaf whose prompt quotes it) at a file or path that does not exist.
-RETIRED_NAMES: dict[str, str] = {
-    "dependency.resolved.yaml": "the conductor-authored `<ir_ref>/dependency_graph.json` "
-                                "(`all_nodes`)",
-    "case.resolved.yaml": "each case's `inputs` in `spec.ir.yaml`, recorded per run in "
-                          "`trial_meta.json`",
-    "/generate/<": "`<pipeline_ref>/source/<source_id>/`",
-    "<gen>": "`<source_id>`",
-    "<gen_id>": "`<source_id>`",
-    "<gen_dir>": "`<pipeline_ref>/source/<source_id>`",
-    "<other_gen>": "`<other_source_id>`",
-    "<exec_id>": "`runs/<run_id>`",
-    "source_build_id": "`source_binary_id` under `<pipeline_ref>/binary/<binary_id>/`",
-}
-
-#: The roots read, and the suffixes read under each. `docs/` is what a reader is shown, `spec/`
-#: what a reader and (inlined) a leaf are shown, `tools/prompt_templates/` what a leaf is shown.
-#: `sample/spec/` is the sample Project's `spec` tree since issue #705 PR-2 (the checkout's `spec/`
-#: holds the framework's schemas alone), read for the same reason as `spec/`.
-#: Python sources are not read: the CLI help is checked through `--help` below, and a validator
-#: message is pinned by its own row. `TODO.md` is outside on purpose: its job is to name the next
-#: open drift.
-_RETIRED_NAME_ROOTS: tuple[str, ...] = ("docs", "spec", "sample/spec", "tools/prompt_templates")
-_RETIRED_NAME_SUFFIXES: tuple[str, ...] = (".md", ".yaml", ".json", ".txt")
-#: A dated record of the tree at one commit (issue #643's inventory at `ec2ddda3`). It quotes code
-#: identifiers and test names verbatim, some of which still carry a retired token, and it is not
-#: edited as the tree moves on.
-_RETIRED_NAME_SKIP: tuple[str, ...] = ("docs/design/check_inventory_643/",)
-
-
-def retired_name_occurrences(root: Path) -> list[str]:
-    """`rel:lineno: name` for every line under the read roots of `root` that names a retired
-    artifact or path token. Taking a `root` is what lets a synthetic tree drive it: with no offender in this
-    repository, a guard that only runs here passes whether or not it looks at anything."""
-    offenders: list[str] = []
-    for top in _RETIRED_NAME_ROOTS:
-        base = root / top
-        if not base.is_dir():
-            continue
-        for path in sorted(base.rglob("*")):
-            if not path.is_file() or path.suffix not in _RETIRED_NAME_SUFFIXES:
-                continue
-            rel = path.relative_to(root).as_posix()
-            if rel.startswith(_RETIRED_NAME_SKIP):
-                continue
-            for lineno, line in enumerate(
-                    path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                for name in RETIRED_NAMES:
-                    if name in line:
-                        offenders.append(f"{rel}:{lineno}: {name}")
-    return offenders
-
-
-class RetiredArtifactNameTest(unittest.TestCase):
-    def test_no_document_names_a_retired_artifact(self) -> None:
-        offenders = retired_name_occurrences(REPO_ROOT)
-        self.assertEqual(
-            offenders, [],
-            "a document names a retired artifact or path token:\n" + "\n".join(offenders)
-            + "\nWhat replaced each:\n"
-            + "\n".join(f"  {name} -> {where}" for name, where in RETIRED_NAMES.items())
-            + "\nA history note names what it retired in the issue or PR, not under docs/.")
-
-    def test_no_cli_help_names_a_retired_token(self) -> None:
-        # An operator reads `orchestration_runtime <sub> --help`; the record-launch help carried
-        # `source_build_id` and `<gen>` until issue #479.
-        subcommands = sorted(_enumerate_argparse_subcommands())
-        self.assertIn("record-launch", subcommands)
-        offenders: list[str] = []
-        for sub in subcommands:
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                try:
-                    orchestration_runtime_main([sub, "--help"])
-                except SystemExit:
-                    pass
-            text = buf.getvalue()
-            self.assertIn("usage:", text, f"no help captured for {sub}")
-            offenders += [f"{sub}: {name}" for name in RETIRED_NAMES if name in text]
-        self.assertEqual(offenders, [], "a CLI help names a retired token: " + ", ".join(offenders))
-
-    def test_the_walker_reads_every_root_and_suffix_it_claims(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            planted: set[str] = set()
-            # Spelled out rather than read from the module constants: a family generated from
-            # the constant shrinks with it, and dropping a root, a suffix or a name would pass.
-            for top in ("docs", "spec", "sample/spec", "tools/prompt_templates"):
-                for suffix in (".md", ".yaml", ".json", ".txt"):
-                    for index, name in enumerate((
-                            "dependency.resolved.yaml", "case.resolved.yaml", "/generate/<",
-                            "<gen>", "<gen_id>", "<gen_dir>", "<other_gen>", "<exec_id>",
-                            "source_build_id")):
-                        rel = f"{top}/nested/n{index}{suffix}"
-                        path = root / rel
-                        path.parent.mkdir(parents=True, exist_ok=True)
-                        path.write_text(f"intro\nsee `{name}` here\n", encoding="utf-8")
-                        planted.add(f"{rel}:2: {name}")
-            # Outside the read roots and suffixes: must NOT be reported.
-            (root / "TODO.md").write_text("case.resolved.yaml\n", encoding="utf-8")
-            (root / "docs" / "nested" / "x.py").write_text("case.resolved.yaml\n",
-                                                           encoding="utf-8")
-            self.assertEqual(set(retired_name_occurrences(root)), planted)
 
 
 if __name__ == "__main__":

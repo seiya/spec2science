@@ -917,8 +917,8 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.assertEqual(0, run.code, msg=str(run))
 
     def test_a_markdown_heading_change_is_checked(self) -> None:
-        """`#` opens a heading, and `test_cli_reference_sync` / `test_readme_sync` read `##`
-        sections out of committed documents, so a heading round is a pinned round here."""
+        """`#` opens a heading, and a test can read a `##` section out of a committed
+        document, so a heading round is a pinned round here."""
         self.repo.write("guide.md", "# Guide\n\n## Old section\n\ntext\n")
         self.repo.commit("base")
         self.repo.write("guide.md", "# Guide\n\n## New section\n\ntext\n")
