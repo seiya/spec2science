@@ -68,10 +68,18 @@ class E2eSelectionTests(unittest.TestCase):
 
     @staticmethod
     def _select(e2e: bool) -> tuple[list[str], list[str]]:
-        # `e2e_b` carries `e2e`, `workflow_e2e_d` only `workflow_e2e`
-        items = [SimpleNamespace(name=name, get_closest_marker=lambda mark, n=name: (
-            object() if n.startswith(mark + "_") else None))
+        # `e2e_b` carries `e2e`; `workflow_e2e_d` only `workflow_e2e`, until collection adds it
+        class Item(SimpleNamespace):
+            def get_closest_marker(self, mark):
+                return object() if mark in self.marks else None
+
+            def add_marker(self, mark):
+                self.marks.add(mark)
+
+        items = [Item(name=name, marks={name.rsplit("_", 1)[0]} - {"unit"})
                  for name in ("unit_a", "e2e_b", "unit_c", "workflow_e2e_d")]
+        for item in items:
+            conftest.pytest_itemcollected(item)
         dropped: list[str] = []
         config = SimpleNamespace(
             option=SimpleNamespace(), getoption=lambda name: e2e,

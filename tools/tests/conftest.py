@@ -221,9 +221,11 @@ def pytest_configure_node(node) -> None:
     node.workerinput["suite_dist"] = node.config.option.dist
 
 
-def _is_e2e(item) -> bool:
-    """`e2e`, or `workflow_e2e`: a scripted workflow run is end to end by definition."""
-    return bool(item.get_closest_marker("e2e") or item.get_closest_marker("workflow_e2e"))
+def pytest_itemcollected(item) -> None:
+    """A scripted workflow run (`workflow_e2e`) is end to end by definition: it carries `e2e`,
+    so `-m e2e` selects it too."""
+    if item.get_closest_marker("workflow_e2e") and not item.get_closest_marker("e2e"):
+        item.add_marker("e2e")
 
 
 def pytest_collection_modifyitems(config, items) -> None:
@@ -238,10 +240,10 @@ def pytest_collection_modifyitems(config, items) -> None:
     worker collects the same items and keeps the same ones.
     """
     if not config.getoption("--e2e"):
-        e2e = [item for item in items if _is_e2e(item)]
+        e2e = [item for item in items if item.get_closest_marker("e2e")]
         if e2e:
             config.hook.pytest_deselected(items=e2e)
-            items[:] = [item for item in items if not _is_e2e(item)]
+            items[:] = [item for item in items if not item.get_closest_marker("e2e")]
     shard = _suite_shard(config)
     if shard is not None:
         index, count = shard
