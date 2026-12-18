@@ -77,10 +77,8 @@ The table is `workflow_conductor.SUBSTEPS`. `SourceReview.confirm`, the source-b
   [issue #405](https://github.com/seiya/spec2science/issues/405), but through the per-provider table
   `tools/usage_reset.RESET_READERS`, not a capability (see "leaf transient retry" below). All three
   are refused at `capabilities:` parse time rather than accepted and ignored, and so is `pure`. This table
-  is checked against `PROVIDER_CAPABILITIES` by
-  `tools/tests/test_llm_config.py::ProviderCapabilityTableTests`, columns and cells both:
-  it was a hand-maintained third copy until round 1 of that PR, and it is the copy the
-  deletion missed. Every `LLM` substep entry requires `workshop`, the one leaf model, on
+  is a hand-maintained copy of `PROVIDER_CAPABILITIES`: a change to a provider's set updates
+  its columns and cells in the same change. Every `LLM` substep entry requires `workshop`, the one leaf model, on
   every provider: an entry whose `capabilities:` list drops it is refused at load
   (`llm_config_capability_insufficient_for_substep`).
 
