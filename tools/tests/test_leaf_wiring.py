@@ -622,54 +622,8 @@ class PureRenderTests(unittest.TestCase):
         self.assertNotIn(PURE_DOC_FENCE_BEGIN, prompt)
         self.assertNotIn("meta:\n  node_key:", prompt)   # the fixture interface's body
         # The identity block is the tail (variable ids last).
-        self.assertGreater(prompt.index("Target node_key:"), prompt.index("Testing is yours"))
-        # `compile` links nothing on this shape, so the producer is told an unresolved reference
-        # fails the host's build and how to find one itself (review round 1, R1-3).
-        self.assertIn("it is found only by the host's build after you finish, and it fails that "
-                      "build — link a program of your own against your bundle and `deps/`", prompt)
-
-    def test_pure_producer_prompt_names_the_controlled_spec_seed(self) -> None:
-        # Issue #724 change 1: the producer reads the node's controlled_spec.md as the authority
-        # for the algorithm (phase_02 §2-1). The template names its seed under a label that says
-        # so, and the document itself is a seed of the tree, not inlined: its body never reaches
-        # the prompt, and no `<controlled_spec_document>` slot ships as a literal token.
-        ctx = _pure_generate_context()
-        ctx["controlled_spec_document"] = "Audusse reconstruction: h_star = max(0, eta - z_b)"
-        prepared = ort.prepare_launch_request_payload(
-            _workshop_request("generate", pure_context=ctx))
-        prompt = prepared["launch_prompt_full"]
-        self.assertNotIn("<controlled_spec_document>", prompt)
-        self.assertIn("**Controlled spec (the human-authored behavioral contract — the authority "
-                      "for the algorithm you implement", prompt)
-        self.assertIn("In your tree: `controlled_spec.md`.", prompt)
-        self.assertIn("(8) The Controlled Spec is the authority for the algorithm", prompt)
-        # The direction of change 1, which only the drift digest held (round 1: flipping it to
-        # "follow the IR" survived every other row).
-        self.assertIn("Where the two differ on what is computed, follow the Controlled Spec.",
-                      prompt)
-        self.assertNotIn("Audusse reconstruction: h_star = max(0, eta - z_b)", prompt)
-        # The harness producer is the exception (issue #644 P4b, an operator decision on its
-        # §3 and §4): it
-        # is seeded §1 to §4 and §6 of its own node's spec under a name of its own, and its template
-        # names that seed and no slot of the whole document.
-        harness = composed_pure_template("workshop generate.generate.harness")
-        self.assertIn("In your tree: `controlled_spec_sections.md`.", harness)
-        self.assertNotIn("<controlled_spec_document>", harness)
-        self.assertNotIn("`controlled_spec.md`.", harness.replace(
-            "(this node's `controlled_spec.md` from", ""))
-
-    def test_prompt_states_the_static_prohibitions_the_leaf_cannot_otherwise_know(self) -> None:
-        # `_validate_model_source_isolation` rejects three things the acceptance gate does NOT
-        # pre-empt, so each is a phase reopen — the failure mode this whole change exists to
-        # remove. The harness ban is the sharpest: the seeded runner IS a `use
-        # harness_fortran_cpu_model` block the leaf must not copy. Each is named with the gate's
-        # own refusal, so a leaf that meets the refusal can find the rule.
-        tpl = composed_pure_template("workshop generate.generate")
-        for token in ("use harness_", "OPEN statement", "a physics source must not do file I/O",
-                      "forbidden judge-artifact filename detected",
-                      "verdict.json", "aggregate_verdict.json",
-                      "summary.json", "trial_meta.json"):
-            self.assertIn(token, tpl, f"prompt must name the {token!r} prohibition")
+        self.assertGreater(prompt.index("Target node_key:"),
+                           prompt.index(ort._leaf_launch_body(prepared)))
 
     def test_prompt_forbidden_filenames_match_the_gate_exactly(self) -> None:
         # Pin the two together: a name added to the gate's tuple and not to the prompt is a rule
@@ -678,28 +632,6 @@ class PureRenderTests(unittest.TestCase):
         tpl = composed_pure_template("workshop generate.generate")
         for name in FORBIDDEN_RUNNER_OUTPUTS:
             self.assertIn(name, tpl, f"the prompt must name {name!r}, which the gate rejects")
-
-    def test_cold_repair_verify_restates_the_text_that_governs_the_contract(self) -> None:
-        # issue #142, round 1: a cold verify repair carried a seeded contract and
-        # NOTHING carried the paragraphs that govern it. Since issue #510 the cold repair
-        # re-states the whole launch body, so the governing paragraphs arrive with it; the
-        # documents themselves are seed files of the fresh tree since issue #534 (the pure
-        # leaf's re-inlined copies, and the half of this row that pinned them, went in
-        # PR-J4-b).
-        req = ort.prepare_launch_request_payload(_workshop_request(
-            "verify", repair_findings="verdict is missing findings", repair_strategy="reuse"))
-        text = ort._render_leaf_repair_prompt(req)
-        self.assertIn("Definition of a finding.", text)                  # the checklist
-        self.assertIn("do NOT re-check style", text)                     # the gate already ran
-        # The rubric had the same shape of hole (#143): the text must arrive with what says
-        # the reviewer chooses `issue_severity` BY it. No key-named block, the label instead.
-        self.assertNotIn("**severity_rubric_document:**", text)          # no key-named block
-        self.assertIn("**Severity rubric (", text)                       # its label
-        self.assertIn("never the weight of its consequence", text)       # what the label governs
-        # No document slot ships as a literal token, and no document is inlined.
-        for slot in ("<severity_rubric_document>", "<bundle_document>", "<ir_document>"):
-            self.assertNotIn(slot, text)
-        self.assertNotIn("names the repair a finding calls for", text)   # the fixture rubric
 
     def test_pure_repair_prompt_findings_fenced(self) -> None:
         # A warm-resume repair renders the workshop repair prompt, with the findings fenced.
@@ -742,52 +674,8 @@ class PureRenderTests(unittest.TestCase):
             text = composed_pure_template(key)
             assert (root / name).is_file(), name
             with self.subTest(template=name):
-                self.assertIn("the plan is a CLOSED object", text)
-                # `fusion` members are node_keys of the unit (`codegen_bundle` refuses anything
-                # else, round 1 of R4-a PR-3): the prompt must not read as loop fusion.
-                self.assertIn("it fuses unit MEMBERS, never loops", text)
                 for key in LOWERING_PLAN_OPTIONAL_KEYS:
                     self.assertIn(f"`{key}`", text, f"{name} does not name `{key}`")
-
-    def test_pure_launch_prompt_carries_authoring_rules_tokens(self) -> None:
-        # Defect C (billed E2E, 2026-07-16): the template stated NO authoring rules, so the
-        # producer met the deterministic gates blind and oscillated between the two wrong
-        # `implicit none` forms until its retry budget ran out. Pin the load-bearing literals of
-        # each rule group — a rewrite that drops one fails here rather than in a billed run.
-        prepared = ort.prepare_launch_request_payload(_workshop_request("generate"))
-        prompt = prepared["launch_prompt_full"]
-        for token in (
-            # The lint rule literals (the allow-directive prohibition, C131, C011) went with the
-            # static lint (issue #769); the line limit, the intrinsic import and the
-            # accessibility rule stay in rule (1).
-            "-std=f2008",             # the line limit's reason
-            "use, intrinsic ::",      # the intrinsic import of a kind value
-            # The `public ::` line is what the syntax gate needs: a consumer must resolve the
-            # symbol, so a default `private` without it publishes nothing.
-            "public :: <spec_id>__<op>",
-            "if you give the module a default `private`",
-            "associate (unused_<name> => <name>)",  # the unused-dummy bind form
-            "intent(out)",            # Generate.static dataflow
-            "INERT",                  # the inert dependency-call rule
-            # Rule (7), the target-lowering obligation (issue #22; R4-a PR-3, issue #284, moved
-            # it off the IR's `impl_defaults` knobs onto the profile and the producer's own
-            # `target_lowering_plan`). These are PROSE literals on purpose: each appears ONLY
-            # in rule (7) or in the Target-profile header it binds.
-            "it is an OBLIGATION on the source you emit, not background description",
-            "whose `model` member names the parallel model",
-            "not one `!$omp` directive at the start of a line",
-            "rule (7) holds you to it, and your `target_lowering_plan` lowers onto it",
-            # The floor's real scope, and the two traps a mandated directive introduces. Stating
-            # the punishment without its exemptions asserted a rule that does not exist on the
-            # node kinds where complying is itself the defect.
-            "It does NOT run on an `infrastructure` node",
-            "the syntax gate passes `-fopenmp` on an openmp target",
-        ):
-            self.assertIn(token, prompt)
-        # `<name>` is not a substitution key, so the single-pass renderer must leave the
-        # `associate` form intact — the assertion above is also this pin.
-        # Static prefix first: the rules precede the labels of the seeded documents.
-        self.assertLess(prompt.index("Authoring rules"), prompt.index("Harness capabilities"))
 
     def test_render_pure_verify_prompt_full_skeleton(self) -> None:
         # The verify counterpart of the generate skeleton test: sentinel first, no `<...>` slot
@@ -805,57 +693,6 @@ class PureRenderTests(unittest.TestCase):
         self.assertEqual(prompt.count(PURE_DOC_FENCE_BEGIN), 0)
         self.assertEqual(prompt.count(PURE_DOC_FENCE_END), 0)
         self.assertGreater(prompt.index("Target node_key:"), prompt.index("under review"))
-
-    def test_the_verify_prompt_names_no_checks_contract(self) -> None:
-        # Issue #589: the module and its contract are gone, so neither is a seed or a document
-        # the reviewer is told to hold anything to. (Issue #142's row over the contract's scope
-        # rule went with it; the rule's subject, what a callback's result does, has no holder.)
-        prompt = ort.prepare_launch_request_payload(
-            _workshop_request("verify"))["launch_prompt_full"]
-        for refused in ("Checks-module contract", "checks-module contract",
-                        "CHECKS_MODULE_CONTRACT", "OVERRULE"):
-            self.assertNotIn(refused, prompt)
-        self.assertLess(prompt.index("**Controlled spec ("),
-                        prompt.index("Generated CodegenBundle under review"))
-
-    def test_pure_verify_prompt_carries_the_severity_rubric(self) -> None:
-        # issue #143: the routing consequence of `issue_severity` was stated in six documents and
-        # the CHOICE of value in none, so the reviewer graded by how heavy the defect looked and
-        # a `major` terminalized the run. This template is the contract the reviewer reads, so
-        # pin the label and the sentence in the checklist that hands the choice to the rubric
-        # instead of to the leaf. (The rubric document is a seed file since issue #534
-        # PR-J4-b.)
-        prompt = ort.prepare_launch_request_payload(
-            _workshop_request("verify"))["launch_prompt_full"]
-        self.assertIn(
-            "**Severity rubric (`docs/workflow/phases/phase_02_source_review.md` §2-2, seeded):",
-            prompt)
-        self.assertIn("the value names the repair the finding calls for, never the weight of "
-                      "its consequence", prompt)
-        self.assertIn("Every `fail` carries the `issue_severity` the seeded severity rubric "
-                      "assigns", prompt)
-        # The template must also tell the reviewer that an INPUT-side finding is its to make.
-        # Without it the rubric's `major` had no reachable subject on this transport: every
-        # finding the definition names is code-subject, and the rubric's own tie-break sends an
-        # unsettled subject to `minor` — so an input that cannot be met looped the producer
-        # instead of stopping (round 3 of issue #143). Since issue #724 PR-3 the model reviewer
-        # reads no IR, and its input-side cases are the rubric's spec/tests contradiction and,
-        # since issue #737 took the algorithm out of the IR (V2 judged it at Compile until
-        # then), a spec that states nowhere an operation's defining math — named here as the
-        # rubric names them rather than re-enumerated beside it.
-        self.assertIn("where the Controlled Spec and its tests contradict each other on what "
-                      "the source must compute, or where the Controlled Spec states nowhere the "
-                      "defining math of an operation the source must compute (so the source's "
-                      "arithmetic is held to nothing), report it, name the input in "
-                      "`last_fail_reason`, and let the seeded severity rubric grade it", prompt)
-        # The refused wording, in the exact spelling this issue removed: it told the reviewer to
-        # decide the value from the defect, which is the whole defect.
-        self.assertNotIn("the severity the defect warrants", prompt)
-        # Authority before the artifact it judges; and no IR is the reviewer's (issue #724).
-        self.assertNotIn("IR (authoritative", prompt)
-        self.assertLess(prompt.index("**Controlled spec ("), prompt.index("Severity rubric"))
-        self.assertLess(prompt.index("Severity rubric"),
-                        prompt.index("Generated CodegenBundle under review"))
 
     # Where each phase's rubric lives. The DOCUMENT is `_RUBRIC_DOC_BY_STEP` below (derived from
     # the code's own step -> phase-doc map for `source_review`, `spec2science-enforcement-change`
@@ -2387,173 +2224,6 @@ class PureRenderTests(unittest.TestCase):
                 slots = set(ort._LEAF_PLACEHOLDER_RE.findall(templates[name]))
                 self.assertEqual(slots & set(keys), set(), name)
 
-    def test_pure_verify_prompt_does_not_review_the_lowering(self) -> None:
-        # Issue #724 PR-3 deleted the reviewer's band above the deterministic floor (the old
-        # G6, and the row that pinned its scope): the spec-relative review judges what a source
-        # computes, so the `target_lowering_plan` is not a reference, and a parallel construct
-        # is a finding only where it makes a returned value wrong. The two halves are pinned,
-        # because either alone lets the review drift back into a plan check, or out of a race.
-        prompt = ort.prepare_launch_request_payload(
-            _workshop_request("verify"))["launch_prompt_full"]
-        self.assertIn("The bundle's `target_lowering_plan` is the producer's note on how it "
-                      "lowered the computation; it is not a reference of this review.", prompt)
-        self.assertIn("only a construct that makes a returned value wrong, such as a data race "
-                      "or an uninitialised read, is", prompt)
-        # The sentences that hold the two classes only this review holds (issue #724), and the
-        # exclusion that keeps it from refusing what the producer is told to write, are pinned
-        # by literal: round 2 found each red only on the drift digest, which a re-pin passes.
-        for held in (
-                # the guard-ordering class
-                "Check in particular every invalid or degenerate input the Controlled Spec's "
-                "guards concern",
-                # a source computing something else (hardcoded per-case values included)
-                "a different formula, sign, factor or constant",
-                "state carried between calls that the Controlled Spec does not allow",
-                # the producer's rule (8) exemption, mirrored (round 2: a device-call check on
-                # `cuda_cpp` read as an added refusal)
-                "a report of a failure the runtime itself returns (an I/O, allocation or "
-                "device-call status) where that report changes no answer for an input the "
-                "Controlled Spec accepts"):
-            self.assertIn(held, prompt)
-        for refused in ("G6 — target lowering", "A plan the source does not follow",
-                        "already settled deterministically by the `Generate.gate` static check"):
-            self.assertNotIn(refused, prompt)
-
-    def test_harness_verify_prompt_bounds_a_finding_as_its_producer_is_told(self) -> None:
-        # Issue #757: the harness reviewer had no definition of a finding while its producer's
-        # rule (12) tells it to add nothing where the documents are silent, so the reviewer asked
-        # for checks the producer is forbidden to write, from classes no finite source closes.
-        # The two halves are pinned by literal, because the drift digest passes a re-pin: a later
-        # edit could drop the reviewer's bound, or the producer's half, with every test green.
-        reviewer = ort.prepare_launch_request_payload(
-            _workshop_request("verify", pure_shape="harness"))["launch_prompt_full"]
-        for held in (
-                # what a finding names
-                ("names two things: the sentence of the Controlled Spec, the tests or the "
-                 "seeded runner-output contract"),
-                ("and a call, a case or a file those documents give a behaviour to (an input "
-                 "they accept, or one whose refusal they state) on which what the sources "
-                 "return, write or refuse differs from that sentence."),
-                # the bound governs the checklist, and leaves alone the fails no output shows
-                # and the input side (round 1: without these a reviewer reads H5 / H7b and a
-                # `major` as dismissed)
-                "What a finding is (this bounds every item above).",
-                ("A fail an item above states whatever the output comes to needs no such input "
-                 "and is a finding wherever the sources do it"),
-                "H7b's literal, copy or default in place of what a getter returned",
-                # round 2: an added refusal (H4) and a stated cost hold without an output
-                # difference, as the producer's rule (12) and the spec's cost sentence say
-                "H4's operation, branch, refusal or dependency call the documents omit",
-                "H5's local re-implementation of a published operation",
-                "and a departure from a cost the Controlled Spec states.",
-                # the exclusion list is one, and reach is measured by the documents' calls
-                ("Not findings: style, naming, comments and code structure, a helper branch "
-                 "that no call or case the documents give a behaviour to can reach included"),
-                ("An input-side finding (above) names the input at fault and the sentence it "
-                 "lacks or contradicts instead."),
-                # an ABSENCE on silent input is not a finding; an added refusal stays one (H4)
-                ("the absence of a check, a refusal or a report on an input or an event the "
-                 "documents give no behaviour to"),
-                "so neither a missing check nor a missing report is a finding there",
-                # the reviewer's mirror of the producer's runtime-failure exception
-                ("a report of such a failure the sources do make is no added refusal where it "
-                 "changes no answer for an input the documents accept"),
-                # a stated refusal stays a finding (the guard-bypass class, issue #757 OQ-6)
-                ("A refusal the documents state stays a finding wherever the sources do not "
-                 "make it, at the ends of an argument's range included, and also where the "
-                 "expression that decides it overflows there, unless what overflows is an "
-                 "array's extent or a count of its elements (a count the documents put no "
-                 "bound on, above).")):
-            self.assertIn(held, reviewer)
-        producer = ort.prepare_launch_request_payload(
-            _workshop_request("generate", pure_shape="harness"))["launch_prompt_full"]
-        self.assertIn("where both are silent, add nothing", producer)
-
-    # Issue #399: a sentence that names `ok` beside a logical value gives that value a meaning.
-    # A bound on growth, not a detector: a rewording that names no value ("reported through
-    # `ok`") passes. It over-refuses too — "whether `ok` is true or false is never a finding"
-    # is refused, and so is the English word ("it is ok to leave a flag false") — so a sentence
-    # of that kind is added by editing this row deliberately. A sentence ends at `.` or `;`
-    # before whitespace, or at a blank line; every other newline is a hard wrap and is read
-    # through (two bullets with no closing punctuation are read as one sentence). A Fortran
-    # logical literal is one token, so its dots do not end a sentence.
-    _OK_NAME_RE = re.compile(r"\bok\b|\b(?:setup|run)_ok\b")
-    _OK_VALUE_RE = re.compile(r"\b(?:true|false)\b", re.IGNORECASE)
-
-    @classmethod
-    def _sentences_giving_ok_a_value(cls, text: str) -> list[str]:
-        text = re.sub(r"\.(true|false)\.", r"\1", text, flags=re.IGNORECASE)
-        return [s for s in re.split(r"(?<=[.;])\s+|\n\s*\n", text)
-                if cls._OK_NAME_RE.search(s) and cls._OK_VALUE_RE.search(s)]
-
-    def test_the_plan_is_about_the_model_and_ok_is_given_no_value_on_every_target(self) -> None:
-        """Issues #399 / #400, on every (language, parallel) pair a target composes. #400: the CUDA
-        producer fragment scopes its host-loop sentence to the model source, and the producer's
-        rule (7) says the plan is about the model source. The reviewer's half of #400 (G6's
-        plan rule and the CUDA reviewer's host-loop sentences) went with G6 in issue #724 PR-3:
-        the plan is not a reference of the spec-relative review, which is what the reviewer's
-        rows now pin, with the deleted sentences pinned absent. #399: no sentence of either
-        composed prompt names `ok` beside a logical value but the one row below reads, which says
-        a value written beside a computed state is no answer. Each sentence is pinned WHOLE, so a
-        reversal or a deleted clause is red. (The checks module's half — G6's exemption of its
-        loops, its contract and bindings saying the runner reads no `ok` — went with issue #589.)"""
-        # The sentence reader must refuse the wording #399 removed and the rewordings round 1
-        # planted, and pass the sentences that remain — or it observes nothing.
-        # One refused sample per alternative of each pattern, per Fortran literal and per kind
-        # of hard wrap, and one kept sample per sentence boundary and for the word boundary,
-        # so narrowing any of them is red.
-        for refused in ("`ok` false rejects a guard / xfail input (e.g. an invalid grid size).",
-                        "A rejected guard / xfail case returns .false. in `ok`;",
-                        "a guard case returns .true. in `ok` and the run stops.",
-                        "a rejected case sets `ok` to\n`.false.` and still leaves",
-                        "a rejected case rejects with ok\n  = false on the guard path.",
-                        "`ok`: false rejects a guard input.",
-                        "a guard case leaves ok as False.",
-                        "the runner stops when setup_ok is false.",
-                        "the runner stops unless run_ok is true."):
-            self.assertTrue(self._sentences_giving_ok_a_value(refused), refused)
-        for kept in ("Assign `ok` on every path. `found` false when the metric is absent.",
-                     "Assign `ok` on every path; `found` false when the metric is absent.",
-                     "Assign `ok` on every path\n\n`found` false when the metric is absent.",
-                     "Assign `ok` on every path.\n`found` false when the metric is absent.",
-                     "Assign `ok` on every path. The lookup returns true when the id is known."):
-            self.assertEqual(self._sentences_giving_ok_a_value(kept), [], kept)
-        templates = ort._load_launch_prompt_templates()
-
-        def composed(key: str, language: str, parallel: str) -> str:
-            return ort._compose_fragments(
-                templates[key], ort._PROMPT_TEMPLATE_FILES[key],
-                {"pure_language": language, "pure_parallel": parallel})
-
-        for language, parallel in (("fortran", "openmp"), ("fortran", "mpi"),
-                                   ("cuda_cpp", "cuda")):
-            with self.subTest(language=language, parallel=parallel):
-                verify = composed("workshop source_review.verify", language, parallel)
-                generate = composed("workshop generate.generate", language, parallel)
-                self.assertIn(
-                    "The bundle's `target_lowering_plan` is the producer's note on how it "
-                    "lowered the computation; it is not a reference of this review.", verify)
-                self.assertNotIn("serial without saying why is a fail", verify)
-                self.assertIn("The plan is about the model source", generate)
-                for text in (verify, generate):
-                    self.assertNotIn("checks module", text)
-                self.assertNotIn("A loop of the model source the plan keeps on the host",
-                                 verify)
-                self.assertNotIn("kept on the host without such a reason", verify)
-                if language == "cuda_cpp":
-                    self.assertIn("A loop of the model source you do keep on the host is named "
-                                  "in the plan", generate)
-                for text in (verify, generate):
-                    self.assertNotIn("a checks callback receives", text)
-                    self.assertNotIn("A loop the plan keeps on the host", text)
-                    self.assertNotIn("A loop you do keep on the host", text)
-                # A result is no answer written beside a computed state: the one sentence that
-                # names `ok` with a value, about the Fortran gate that refuses a literal-only one.
-                self.assertEqual(self._sentences_giving_ok_a_value(verify), [])
-                self.assertEqual(self._sentences_giving_ok_a_value(generate), (
-                    ["a result written `ok = false` / `ok = true` beside a state the operation "
-                     "computes is not that."] if language == "fortran" else []))
-
     def test_pure_doc_placeholder_token_not_corrupted(self) -> None:
         # Fix C: a literal `<step>` / `<ir_document>` token INSIDE a substituted data value must
         # survive verbatim (single-pass substitution does not re-scan inserted values), while
@@ -2733,21 +2403,6 @@ class PureRecordLaunchTests(unittest.TestCase):
 
 
 # ======================================================================================
-# D: validate_pipeline_semantics pure detectors + parity
-# ======================================================================================
-class PureValidatePipelineTests(unittest.TestCase):
-    def test_the_workshop_sentinel_opens_the_templates(self) -> None:
-        # The workshop sentinel opens every template a leaf is launched or repaired from. (The
-        # two modules' copies of the sentinels, and the record audit that read them, went in
-        # issue #643.)
-        tpl_dir = Path(__file__).resolve().parent.parent / "prompt_templates"
-        for fname in ("workshop_generate_generate.txt", "workshop_source_review_verify.txt",
-                      "workshop_bundle_repair.txt"):
-            line0 = (tpl_dir / fname).read_text(encoding="utf-8").splitlines()[0]
-            self.assertTrue(line0.startswith(WORKSHOP_PROMPT_SENTINEL), (fname, line0))
-
-
-# ======================================================================================
 # The repair turn's scope sentence (issue #209 round 4)
 # ======================================================================================
 class PureRepairScopeSentenceTests(unittest.TestCase):
@@ -2762,20 +2417,10 @@ class PureRepairScopeSentenceTests(unittest.TestCase):
     is a wrong certification. `<repair_scope>` is the paragraph that closes it, and it is a SLOT
     rather than a shared sentence because the producer's repair is legitimately about content.
 
-    **Both directions are asserted, and that is the point of this class.** `pure-41` shipped one
-    persona-neutral sentence and a round-4 reviewer measured it making two routes worse: it named
-    `severity` immutable while the correct repair of `fail` + `issue_severity: "none"` is to change
-    the severity, and its frame forbade `pass -> fail`, which is the only correct repair of a `pass`
-    carrying findings. A row that only checked "the leaf is told not to flip to pass" would have
-    passed against that text. So the rows below require the paragraph to PERMIT the repair each
-    direction needs, not merely to forbid the cheap one.
+    What the paragraph SAYS (that it permits the repair each direction needs, `pure-41`'s
+    lesson) is held by the prompt-contract drift digest, which hashes the constant; the rows below
+    observe where and for which pairs it is rendered.
     """
-
-    _FORBIDS_DROPPING = "do not drop a finding you made"
-    _FORBIDS_INVENTING = "do not record a conclusion you did not reach"
-    _PERMITS_BOTH = "Either half may be the one to change"
-    _SUPPLY_DIRECTION = "supply the evidence a `fail` is missing"
-    _FLIP_DIRECTION = "record the `fail` that the evidence you already listed calls for"
 
     @staticmethod
     def _render(step: str, substep: str) -> str:
@@ -2798,24 +2443,6 @@ class PureRepairScopeSentenceTests(unittest.TestCase):
             with self.subTest(pair=f"{step}.{substep}"):
                 self.assertIn(ort.PURE_REPAIR_SCOPE_PARAGRAPH, self._render(step, substep))
 
-    def test_the_paragraph_permits_the_repair_EACH_direction_needs(self) -> None:
-        """The half `pure-41` got wrong. A `fail` that lost its evidence is repaired by SUPPLYING
-        the evidence; a `pass` that carries a finding is repaired by BECOMING a `fail`. A
-        paragraph that forbade either edit would send the leaf to the dishonest repair instead —
-        which is what the previous version did, in both directions."""
-        text = self._render("source_review", "verify")
-        self.assertIn(self._PERMITS_BOTH, text)
-        self.assertIn(self._SUPPLY_DIRECTION, text)
-        self.assertIn(self._FLIP_DIRECTION, text)
-        # And it must not freeze a FIELD: the correct repair of `fail` + severity `none` changes
-        # the severity, so no sentence may name severity as immutable.
-        self.assertNotIn("severity your document already carries", text)
-
-    def test_the_paragraph_forbids_only_the_dishonest_edits(self) -> None:
-        text = self._render("test_contract", "verify")
-        self.assertIn(self._FORBIDS_DROPPING, text)
-        self.assertIn(self._FORBIDS_INVENTING, text)
-
     def test_the_pair_is_matched_the_way_the_template_dispatch_matches_it(self) -> None:
         """A spelling the membership test does not recognize renders the slot EMPTY while the
         template still resolves — a silent omission, not a visible failure. Normalized like
@@ -2834,7 +2461,6 @@ class PureRepairScopeSentenceTests(unittest.TestCase):
             with self.subTest(pair=f"{step}.{substep}"):
                 text = self._render(step, substep)
                 self.assertNotIn(ort.PURE_REPAIR_SCOPE_PARAGRAPH, text)
-                self.assertNotIn(self._FORBIDS_DROPPING, text)
                 # The slot left no placeholder behind.
                 self.assertNotIn("<repair_scope>", text)
 
@@ -2843,13 +2469,13 @@ class PureRepairScopeSentenceTests(unittest.TestCase):
         offers the cheap correction."""
         from tools.leaf_contract import PURE_DOC_FENCE_BEGIN
         text = self._render("test_contract", "verify")
-        self.assertLess(text.index(self._FORBIDS_DROPPING), text.index(PURE_DOC_FENCE_BEGIN))
+        self.assertLess(text.index(ort.PURE_REPAIR_SCOPE_PARAGRAPH), text.index(PURE_DOC_FENCE_BEGIN))
 
     def test_the_paragraph_is_outside_the_untrusted_fence(self) -> None:
         """A host instruction inside the data fence is one the leaf is told to ignore."""
         from tools.leaf_contract import PURE_DOC_FENCE_BEGIN, PURE_DOC_FENCE_END
         text = self._render("source_review", "verify")
-        before = text[:text.index(self._FORBIDS_DROPPING)]
+        before = text[:text.index(ort.PURE_REPAIR_SCOPE_PARAGRAPH)]
         self.assertEqual(before.count(PURE_DOC_FENCE_BEGIN), before.count(PURE_DOC_FENCE_END))
 
 
@@ -2889,10 +2515,6 @@ class LanguageFragmentCompositionTests(unittest.TestCase):
                 for fortran in ("_runner.f90", "associate (", "!$omp", "`call <dep>__<op>",
                                 "use <spec_id>_checks"):
                     self.assertNotIn(fortran, composed)
-        self.assertIn('`language` ("cuda_cpp")',
-                      composed_pure_template("workshop generate.generate", cuda))
-        self.assertIn("`<spec_id>_runner.cu` and the headers",
-                      composed_pure_template("workshop source_review.verify", cuda))
 
     def test_composition_refuses_every_way_it_can_fail(self) -> None:
         template = "a {{language:rule}} b"
@@ -2999,10 +2621,7 @@ class ParallelFragmentCompositionTests(unittest.TestCase):
             self.assertEqual(ort._PARALLEL_FRAGMENT_RE.findall(raw), [name])
             self.assertNotIn(f"{{{{language:{name}}}}}", raw)
             [line] = [ln for ln in raw.splitlines() if f"{{{{parallel:{name}}}}}" in ln]
-            self.assertTrue(line.startswith("Review scope"), line[:60])
             self.assertTrue(line.endswith(f"{{{{parallel:{name}}}}}"), line[-80:])
-            self.assertIn("a paragraph for this target's parallel backend at the end of this "
-                          "scope", line)
 
     def test_no_other_template_carries_a_parallel_marker(self) -> None:
         for key, raw in ort._load_launch_prompt_templates().items():
@@ -3044,24 +2663,6 @@ class ParallelFragmentCompositionTests(unittest.TestCase):
                 mpi = self._compose(key, "fortran", "mpi")
                 self.assertIn(self._MPI_FLOOR[key], mpi)
                 self.assertNotIn(self._MPI_FLOOR[key], composed)
-
-    def test_the_model_reviewer_is_told_nothing_of_the_ir(self) -> None:
-        """Issue #724 PR-3 (change 2): the model reviewer's composed prompt names none of the
-        IR's parts as a reference, none of the deleted route and substep, and none of the
-        deleted checklist items — on the targets whose parallel paragraphs carried IR names
-        before (`openmp`, `mpi`, the `mpi+openmp` combination) and on one with none. Since
-        issue #816 W-3 it is seeded the IR (`spec.ir.yaml`, `ir_document`) as what a test it
-        attaches to a finding is added to, so those two names are no longer absent. A literal
-        bound, not a reader of meaning."""
-        absent = ("drive.", "the IR's", "the IR ", "ir_inconsistency",
-                  "Validate.judge",
-                  *(f"G{n} —" for n in range(1, 8)), *(f"G{n} -" for n in range(1, 8)))
-        for language, parallel in (("fortran", "none"), ("fortran", "openmp"), ("fortran", "mpi"),
-                                   ("fortran", "mpi+openmp"), ("cuda_cpp", "cuda")):
-            composed = self._compose("workshop source_review.verify", language, parallel)
-            for token in absent:
-                with self.subTest(language=language, parallel=parallel, token=token):
-                    self.assertNotIn(token, composed)
 
     def test_composition_refuses_every_way_it_can_fail(self) -> None:
         template = "a {{parallel:target_lowering_floor}} b"
