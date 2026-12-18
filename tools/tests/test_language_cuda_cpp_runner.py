@@ -596,7 +596,8 @@ class NvccSmokeTest(unittest.TestCase):
         # host C++ (`-x c++ -include cuda_runtime.h`): no source here holds device code, and the
         # rows built here observe what the runner does at run time. The real `nvcc` front end
         # on the runner is `test_the_init_driver_passes_the_syntax_stage`'s (every shape:
-        # `test_each_shape_of_driver_passes_the_syntax_stage`, `e2e`).
+        # `test_each_shape_of_driver_passes_the_syntax_stage`, `e2e`). The compile argv is
+        # `test_driver_render.run_cpp`'s, so the harness object is one cache entry for both.
         harness = ["harness_cpp_gpu_model.cuh", "harness_cpp_gpu_model.cu"]
         stages = {"harness_cpp_gpu_model": harness,
                   f"{sid}_model": [harness[0], f"{sid}_model.cuh", f"{sid}_model.cu"],
@@ -605,7 +606,7 @@ class NvccSmokeTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as stage:
                 for name in sources:
                     shutil.copy(d / name, stage)
-                compile_cached([NVCC, "-std=c++17", "-O2", "-I.", "-x", "c++", "-include",
+                compile_cached(["nvcc", "-std=c++17", "-O0", "-I.", "-x", "c++", "-include",
                                 "cuda_runtime.h", "-c", f"{stem}.cu", "-o", f"{stem}.o"],
                                Path(stage))
                 shutil.copy(Path(stage) / f"{stem}.o", d)

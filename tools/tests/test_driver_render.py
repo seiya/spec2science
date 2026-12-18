@@ -323,7 +323,9 @@ def run_fortran(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
     harness_id = rename or sample_id
     netcdf = output_format == "netcdf"
     objs = []
-    flags = ["-std=f2008", "-O2", "-fopenmp", "-fcheck=bounds"]
+    # `-O0`: no row here observes optimised code; the one defect only an optimiser shows (the
+    # result reset as a dead store) is `ResultResetOptimisationTest`'s, under its own flags.
+    flags = ["-std=f2008", "-O0", "-fopenmp", "-fcheck=bounds"]
     # each source enters the directory just before its own compile (`_compile_cached`)
     for stem in (harness_id, *deps, model or sid):
         if stem == harness_id and (harness is not None or rename):
@@ -436,7 +438,7 @@ def run_cpp(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
     for stem, files in sources.items():
         for name, text in files.items():
             (tmp / name).write_text(text)
-        _compile_cached(["nvcc", "-std=c++17", "-O1", "-x", "c++", "-include", "cuda_runtime.h",
+        _compile_cached(["nvcc", "-std=c++17", "-O0", "-I.", "-x", "c++", "-include", "cuda_runtime.h",
                          "-c", f"{stem}.cu", "-o", f"{stem}.o"], tmp)
         objs.append(f"{stem}.o")
     _compile_cached(["nvcc", *objs, "-o", "bin"], tmp)
