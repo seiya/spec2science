@@ -1281,6 +1281,17 @@ class SchedulerTests(unittest.TestCase):
                 self.assertEqual(rx._started(rx._job_lines(text, "r")[2]), started)
         with self.assertRaisesRegex(rx.RemoteExecutionError, "does not parse"):
             rx._job_lines(f"{m} 7\n{m}x 8\n", "r")
+        # End to end, a lost start line is a wait of 0 (not one from the epoch's start).
+        real = rx.submit_job
+
+        def at_zero(*a, **k):
+            return dataclasses.replace(real(*a, **k), submitted_epoch=0)
+
+        h = self._slurm(_Harness(tempfile.mkdtemp(dir=self._tmp.name)))
+        with mock.patch.object(rx, "submit_job", side_effect=at_zero):
+            result = h.run(h.request(), SHIM_SBATCH_SUB=json.dumps([rf"^({m} .*)$", ""]))
+        self.assertTrue(all(r["ok"] for r in result.results))
+        self.assertEqual(result.site_record["queue_wait_ms"], 0)
 
     def test_the_launch_probe_asks_for_the_schedulers_programs(self) -> None:
         from tools.host_prerequisites import required_site_executables
@@ -1967,6 +1978,11 @@ class AdoptionTests(unittest.TestCase):
         record = {**self._mine(), "host": "other-login"}
         self.assertEqual(self._recorded(json.dumps(record)),
                          (record, "it was submitted to host 'other-login', not 'box'"))
+        # End to end: the reason reaches the attempt, which submits its own job.
+        self.record.unlink()
+        self.interrupted(SHIM_SBATCH_HOLD="1")
+        self._edit_record(host="other-login")
+        self.assert_not_adopted("submitted to host 'other-login'", self.h.job)
 
     def test_a_record_of_another_scheduler_is_not_adopted(self) -> None:
         record = {**self._mine(), "scheduler": "pjm"}
@@ -1993,6 +2009,15 @@ class AdoptionTests(unittest.TestCase):
                 record, reason = self._recorded(text)
                 self.assertIsNone(record)
                 self.assertRegex(reason, r"^the record is unreadable \(")
+        # End to end for one text: the attempt runs its own job and drops the record.
+        self.record.write_text("{")
+        self.events.clear()
+        result = self.attempt("arid-1")
+        self.assertTrue(all(r["ok"] for r in result.results))
+        (event, fields), = [e for e in self.events if e[0] == "site_job_not_adopted"]
+        self.assertIn("unreadable", fields["reason"])
+        self.assertIsNone(fields["job_id"])
+        self.assertFalse(self.record.exists())
 
     def test_an_id_the_scheduler_no_longer_knows_is_not_adopted(self) -> None:
         self.interrupted(SHIM_SBATCH_HOLD="1")
