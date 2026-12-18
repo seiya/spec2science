@@ -239,6 +239,16 @@ class SpecCorpusVersionTest(unittest.TestCase):
         self.assertGreaterEqual(len(cited), 15)
         self.assertEqual(version_disagreements(entries, SAMPLE_ROOT), [])
 
+    def test_every_spec_on_disk_is_in_the_catalog(self) -> None:
+        """A sample node the catalog does not register is refused by `resolve_node` before its
+        first phase, and every check here walks the catalog, so only the tree walk sees it.
+        Walked with `rglob`, not a shell `grep`/`rg`, which would honour `.gitignore`."""
+        registered = {e["controlled_spec_path"] for e in self._entries()}
+        on_disk = {str(p.relative_to(SAMPLE_ROOT))
+                   for p in (SAMPLE_ROOT / "spec").rglob("controlled_spec.md")}
+        self.assertTrue(on_disk)
+        self.assertEqual(on_disk, registered)
+
     def test_each_field_disagreement_is_reported(self) -> None:
         """Drive the rule on a synthetic copy where each field in turn disagrees."""
         import tempfile
