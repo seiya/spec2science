@@ -43,8 +43,8 @@ pip install -r requirements.txt
 **Install from the file, not from the names.** The two `tree-sitter` versions in the table are a
 measured property of this repository, not a free choice: they are `MEASURED_PACKAGE_VERSIONS` in
 the module the table names above (the `netCDF4` version likewise in the `netcdf` capture store;
-no check compares the installed version with it at startup), which is the single definition this table, `requirements.txt`
-and that module's own grammar refusal are all checked against, and a bump is accepted only after
+no check compares the installed version with it at startup), which is the single definition `requirements.txt`
+and that module's own grammar refusal are checked against (this table is kept in step by hand), and a bump is accepted only after
 re-running `tools/backends/language/fortran/structure_differential.py` (both halves). Typing the
 names instead resolves whatever is newest, and the `Generate.gate` structure read that follows has
 then not been measured on what it is running. `requirements.txt` says, per line, whether the value

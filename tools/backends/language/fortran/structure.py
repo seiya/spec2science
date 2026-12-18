@@ -50,8 +50,9 @@ FAIL-CLOSED, IN TWO DIRECTIONS:
   guard, not as the definition of the class.
 
 DEPENDENCIES. Two packages, pinned by measurement — the versions are `MEASURED_PACKAGE_VERSIONS`
-below, which is the single definition this module, its refusal message, `requirements.txt` and
-`docs/RUNBOOK.md` §0-1 are all checked against (`tools/tests/test_dependency_declaration.py`). A
+below, which is the single definition this module's refusal message and `requirements.txt` are
+checked against (`tools/tests/test_dependency_declaration.py`; `docs/RUNBOOK.md` §0-1 states the
+same values and is kept in step by hand). A
 version bump re-runs `tools/backends/language/fortran/structure_differential.py` (both halves)
 before it is accepted — the tree half proves the corpus still parses the same, the flang half
 proves it parses it RIGHT.
@@ -72,7 +73,8 @@ from tools.backends import registry as backend_registry
 #: It is a CONSTANT rather than six prose spellings because the same fact used to be written out in
 #: this module's docstring, in its refusal message, and in `docs/RUNBOOK.md` — three statements a
 #: sweep has to keep in step by discipline. `tools/tests/test_dependency_declaration.py` now checks
-#: `requirements.txt` and the runbook against this dict, and the refusal message renders from it.
+#: `requirements.txt` against this dict, and the refusal message renders from it; the runbook's
+#: statement is kept in step by hand.
 #: A bump is accepted only after re-running `structure_differential.py` (both halves).
 MEASURED_PACKAGE_VERSIONS: dict[str, str] = {
     "tree-sitter": "0.26.0",
