@@ -387,7 +387,8 @@ Sign → criterion; cases in `references/signs-episodes.md`.
   "because" with its observation (issue #183).
 - **A coined term in a document** → grep the canonical vocabulary; tools say what they observed
   (PR #100).
-- **Prose enumerating code entities** → make it a check (rule 3-a).
+- **Prose enumerating code entities** → delete it and cite the code; a check only for leaf-read
+  text (rule 3-a).
 
 **Checks that changed coverage**
 

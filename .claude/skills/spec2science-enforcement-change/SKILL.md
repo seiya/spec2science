@@ -166,16 +166,20 @@ test fails on a machine without the compiler", first ask what production does on
   prohibition**, not only the gate: an absolute prohibition beside a text that requires the excepted
   act makes declining the task a leaf's cheapest resolution (issue #316 PR-4).
 
-**3-a. When the sweep keeps losing, COUPLE the documents to the rule with a check.** The trigger is
-the count: **three or more statement sites** is when discipline has already lost (issue #71). A site
-read by a leaf or an operator does not lower the count; it decides which site you check first.
+**3-a. When the sweep keeps losing on text a LEAF reads, COUPLE that text to the code with a check.**
+The trigger is the count: **three or more statement sites** is when discipline has already lost
+(issue #71). Couple only a CODE VALUE (an enumeration, a constant, a grammar) to the leaf-read text
+that states it: that catches "the code moved, the leaf's text did not", which the prompt-contract
+and derivation drift pins cannot. A document only a maintainer or operator reads is not coupled by
+a test, and wording is never pinned (`docs/DEVELOPMENT.md` §Test suite budget; stage 3 of the
+test-suite trim deleted the README, CLI-reference, RUNBOOK and other operator-document couplings):
+fix those by the sweep, or delete the restatement and cite the canonical one.
 
-Copy the nearest live pattern as a starting point, since the instances differ in shape:
-`tools/tests/test_leaf_wiring.py` `_RUBRIC_POINTER_SURFACES` (anchor before the pointer, a
-hand-curated surface tuple whose bound is stated) and
-`test_compile_severity_rubric_states_every_verdict_severity_at_its_own_bullet`, with its twin in
-`tools/tests/test_leaf_verify.py` (each element of an enumeration at its own bullet). The traps,
-numbered so they can be cited; append new ones, never renumber:
+Copy the nearest live pattern as a starting point:
+`test_compile_severity_rubric_states_every_verdict_severity_at_its_own_bullet` in
+`tools/tests/test_leaf_wiring.py`, with its twin in `tools/tests/test_leaf_verify.py` (each element
+of an enumeration at its own bullet). The traps, numbered so they can be cited; append new ones,
+never renumber:
 
 1. **Anchor on text that PRECEDES the rule and is byte-identical in the wording you refuse.**
    Witness it by restoring the old wording: the failure must name what is missing, not the anchor.
