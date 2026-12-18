@@ -16387,27 +16387,22 @@ class ComposingFixturePostGenerateTests(unittest.TestCase):
         self.assertNotIn("shallow_water2d__step(", cut)
         spellings = ("problem/shallow_water2d@0.5.1", "problem /shallow_water2d@0.5.1",
                      " problem/shallow_water2d@0.5.1", "problem/ shallow_water2d @0.5.1")
+        # the member's spec_id is read through each spelling ...
+        for spelled in spellings:
+            with self.subTest(spelled=spelled):
+                self.assertEqual("shallow_water2d", vps._called_dep_key(spelled)[1])
         with tempfile.TemporaryDirectory() as t:
             root = Path(t)
             execution = self._stage(root, cut)
             ir_path = next((root / "workspace" / "ir").rglob("spec.ir.yaml"))
-            original = yaml.safe_load(ir_path.read_text(encoding="utf-8"))
-
-            def respell(spelled: str) -> None:
-                ir = copy.deepcopy(original)
-                for entry in ir["dependency"]["direct_deps"]:
-                    if entry["node_key"].startswith("problem/"):
-                        entry["node_key"] = spelled
-                ir_path.write_text(yaml.safe_dump(ir), encoding="utf-8")
-
-            # the member's spec_id is read through each spelling ...
-            for spelled in spellings:
-                with self.subTest(spelled=spelled):
-                    respell(spelled)
-                    self.assertIn("shallow_water2d",
-                                  vps._component_dep_spec_ids(root, execution))
-            # ... and the whole post-generate check refuses the model under a respelled key
-            respell(spellings[-1])
+            ir = yaml.safe_load(ir_path.read_text(encoding="utf-8"))
+            for entry in ir["dependency"]["direct_deps"]:
+                if entry["node_key"].startswith("problem/"):
+                    entry["node_key"] = " problem / shallow_water2d @0.5.1"
+            ir_path.write_text(yaml.safe_dump(ir), encoding="utf-8")
+            # ... and the whole post-generate check refuses the model under a respelled key, one
+            # whose every part a reader of the raw or the stripped token's prefix would miss
+            self.assertIn("shallow_water2d", vps._component_dep_spec_ids(root, execution))
             violations: list[str] = []
             vps._validate_generate_outputs_for_generation(root, execution, "src_1", violations)
             self.assertTrue(any("missing dependency operation call (shallow_water2d__*)"
