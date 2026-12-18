@@ -2367,7 +2367,12 @@ PINNED_BUILD: dict[str, str] = {
     "build-7@6f341016": "5dc60a97b0e4864f78d10767179169717a25b901b1de87c6852b4d2cd354402c",
     # Re-pinned in place again (round 2, Cluster 2): `control_file.py`'s `library_values`,
     # which Build does not pass.
-    "build-7": "62c7d7416dc3b022f7a5f8022b65a6185ee249a764b241b1b98221635b147083",
+    "build-7@cd2a7462": "62c7d7416dc3b022f7a5f8022b65a6185ee249a764b241b1b98221635b147083",
+    # Re-pinned in place (the TODO "quality-check repair quotes run stderr"): `_host_run`'s
+    # refusal of a run-directory entry leaves the entry's path out of `error`. Build's calls
+    # are not judged (`judged=False`), so the walk does not run for them; nothing Build
+    # produces moves. The digest at cd2a7462 is kept above.
+    "build-7": "db7c05246033dfafd1791e5fff53a7672ce42e45ca2f6591315f7b8fa99a26f1",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -3063,7 +3068,16 @@ PINNED_EXECUTE: dict[str, str] = {
     # the result has, on a grid of extent 1. It refused that pairing, so a record can
     # only turn from an evaluation error into a value. The digest at 598123b7:
     "execute-29@598123b7": "e4e93d4f4d2fcf6f3fdae12c721aeaf432dae2159b2e252522f175e1e6b71fb9",
-    "execute-29": "ceaa2b30e27caf170760d95324af03b263545730ab903d88e9c3dd3eb98145de",
+    "execute-29@cd2a7462": "ceaa2b30e27caf170760d95324af03b263545730ab903d88e9c3dd3eb98145de",
+    # execute-29 re-pinned in place (the TODO "quality-check repair quotes run stderr", on
+    # stage D-1's ground): on a node whose runner the host renders, a failed sweep shape,
+    # checked row, second pass or serial reference re-run is described by its exit status and
+    # the first case with no final record, never its standard error, and a refused
+    # run-directory entry's path leaves `error`. `run_failure` exists only on a row whose
+    # status is fail, which fails the run, so no certified record carries it and no key
+    # selects one; what a passing run executes, captures and judges is unchanged. The digest at
+    # cd2a7462 is kept above.
+    "execute-29": "cfc0ac52bab349a3af3bf9bb84773a90e28e3f7f786a83a3b7099d089e117b2f",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

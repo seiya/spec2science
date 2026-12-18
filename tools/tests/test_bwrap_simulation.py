@@ -1723,12 +1723,22 @@ class HostRunConfinementTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), "secret\n")
         self.assertFalse((self.ir.parent / "case.json").exists())
 
-    def test_a_symbolic_link_left_in_the_run_directory_fails_the_run(self) -> None:
-        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
-        result = self._run("link", {"target": "../../sweep/s1/raw/x.json"})
+    def _assert_refused(self, result: dict, entry: Path, reason: str) -> None:
+        """The run failed on `entry` for `reason`. The host's reason leaves the path out (a run
+        chose it, and the reason reaches a Generate repair, `_run_dir_entry_refusal`'s
+        `name_entry`); the walk itself named that entry, as the wrapper's self-test reason
+        does."""
+        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED, _run_dir_entry_refusal
         self.assertFalse(result["ok"])
         self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
-        self.assertIn(str(self.run_dir / "raw" / "x.json"), result["error"])
+        self.assertIn(reason, result["error"])
+        self.assertNotIn(str(self.run_dir), result["error"])
+        self.assertIn(str(entry), _run_dir_entry_refusal([self.run_dir]) or "")
+
+    def test_a_symbolic_link_left_in_the_run_directory_fails_the_run(self) -> None:
+        result = self._run("link", {"target": "../../sweep/s1/raw/x.json"})
+        self._assert_refused(result, self.run_dir / "raw" / "x.json",
+                             "is neither a regular file nor a directory")
         # ... and a regular file does not.
         (self.run_dir / "raw" / "x.json").unlink()
         result = self._run("file", {})
@@ -1736,22 +1746,17 @@ class HostRunConfinementTests(unittest.TestCase):
 
     def test_a_fifo_left_in_the_run_directory_fails_the_run(self) -> None:
         # Not only a link: a FIFO in place of a capture would block the host reader.
-        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
         result = self._run("fifo", {})
-        self.assertFalse(result["ok"])
-        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
-        self.assertIn(str(self.run_dir / "raw" / "x.json"), result["error"])
+        self._assert_refused(result, self.run_dir / "raw" / "x.json",
+                             "is neither a regular file nor a directory")
 
     def test_a_directory_the_run_left_unsearchable_fails_the_run(self) -> None:
         # Listable but not searchable (0444): its entries cannot be examined, which routes as
         # the run's failure rather than raising out of the scan.
-        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
         hidden = self.run_dir / "raw" / "h"
         self.addCleanup(lambda: hidden.exists() and hidden.chmod(0o755))
         result = self._run("unsearchable", {})
-        self.assertFalse(result["ok"])
-        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
-        self.assertIn(str(hidden / "x.json"), result["error"])
+        self._assert_refused(result, hidden / "x.json", "cannot be examined")
 
     def test_an_unjudged_call_is_not_scanned(self) -> None:
         # `judged=False` is a build's: nothing it leaves is refused (its control file is
@@ -1781,23 +1786,18 @@ class HostRunConfinementTests(unittest.TestCase):
             self.fail(f"segment {key} outlived the run")
 
     def test_a_symbolic_link_to_a_directory_fails_the_run(self) -> None:
-        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
         result = self._run("dir link", {"target": "../../sweep/s1/raw"})
-        self.assertFalse(result["ok"])
-        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
-        self.assertIn(str(self.run_dir / "raw" / "d"), result["error"])
+        self._assert_refused(result, self.run_dir / "raw" / "d",
+                             "is neither a regular file nor a directory")
 
     def test_a_link_inside_a_directory_the_run_made_unlistable_fails_the_run(self) -> None:
         # A host reader opens by name, which the search bit alone allows, so the link would
         # resolve for it; the walk cannot list the directory and fails the run on that.
-        from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED
         hidden = self.run_dir / "raw" / "h"
         self.addCleanup(lambda: hidden.exists() and hidden.chmod(0o755))
         result = self._run("hidden link", {"target": "../../../sweep/s1/raw/x.json"})
         self.assertEqual((hidden / "x.json").read_text(encoding="utf-8"), "secret\n")
-        self.assertFalse(result["ok"])
-        self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
-        self.assertIn(str(hidden), result["error"])
+        self._assert_refused(result, hidden, "cannot be listed")
 
 
 class WorkshopWrapperSandboxTests(unittest.TestCase):

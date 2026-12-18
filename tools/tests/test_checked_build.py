@@ -410,7 +410,7 @@ class RepairExcerptTests(unittest.TestCase):
                    "run_failure": failure}
             with tempfile.TemporaryDirectory() as td:
                 (Path(td) / "quality_check.json").write_text(json.dumps({"shapes": [row]}))
-                return "\n".join(wc.Conductor._quality_check_failure_lines(Path(td)))
+                return "\n".join(wc.Conductor._quality_check_failure_lines(Path(td), {}))
 
         aborted = lines({"return_code": 2, "error": None, "stderr_head": "Fortran runtime error"})
         timed_out = lines({"return_code": None, "error": "timeout: exceeded 3600 sec",

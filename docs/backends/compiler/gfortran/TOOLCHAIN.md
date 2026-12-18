@@ -33,7 +33,10 @@ the `mpi` backend's wrapper, which runs this compiler, so the same flag applies 
 
 An index outside an array's declared bounds then aborts the run with the runtime's diagnostic,
 for example `Fortran runtime error: Index '0' of dimension 1 of array 'u_out' below lower bound
-of 1`. Measured at `dfce11ce` (issue #589 Plan A §12 B-C): the 17 certified `fortran_cpu` physics
+of 1`. A Generate repair on a harness-shape node is quoted that text; on a node whose runner the
+host renders it is told the case the row stopped in and the cause class, not the text, and
+reproduces the diagnostic by building its own driver for that case
+(`docs/workflow/phases/phase_04_validate.md` §4-2, the `checked` row). Measured at `dfce11ce` (issue #589 Plan A §12 B-C): the 17 certified `fortran_cpu` physics
 nodes and the certified harness self-test pass under it (captures byte-identical on the case
 compared), the channel's suite in 572.4 s against 441 s (+30%), `shallow_water2d` 20.9 s against
 15 s, every other node at most 1.5 s; the four out-of-bounds mutants of issue #588 abort. Re-run

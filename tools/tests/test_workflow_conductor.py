@@ -2548,8 +2548,8 @@ class RuntimeErrorNoticeTests(unittest.TestCase):
         self.assertEqual(notice.splitlines(), [
             ("[execute fail: runtime_error] the run ended before any predicate could be "
              "evaluated."),
-            ('  it ended in case a: inputs {"n": 3}; initial_state {"h": "1 + x"}; '
-             'derived {"ia": "inputs.n"}'),
+            ('  the first case with no final record was a: inputs {"n": 3}; '
+             'initial_state {"h": "1 + x"}; derived {"ia": "inputs.n"}'),
             "  exit status -11 (signal SIGSEGV)"])
         # The library's reason replaces the exit status, and a run whose every case wrote its
         # final record names none.
@@ -2589,7 +2589,8 @@ class RuntimeErrorNoticeTests(unittest.TestCase):
         notice = wc._runtime_error_notice(ir, "a", return_code=None, error=reason)
         self.assertLessEqual(len(notice), wc._EXECUTE_EXCERPT_MAX_CHARS)
         case_line = notice.splitlines()[1]
-        self.assertTrue(case_line.startswith("  it ended in case a: inputs "), case_line)
+        self.assertTrue(case_line.startswith(
+            "  the first case with no final record was a: inputs "), case_line)
         self.assertTrue(case_line.endswith("characters]"), case_line)
         self.assertIn("\n  run_dir_entry_refused: /deep/", notice)
         self.assertTrue(notice.endswith(f" [cut, {len(reason)} characters]"), notice[-80:])
@@ -19089,26 +19090,37 @@ class DeterministicBuildTest(unittest.TestCase):
     def test_a_checked_row_that_aborts_fails_the_quality_check_and_says_why(self) -> None:
         """Issue #589 PR-0 (round 1): the bounds-checked binary's abort is the row's
         `run_ok: false`, the quality check's failure, a content failure routed to Generate
-        (not transport), and the repair excerpt names the bounds-checked build and quotes the
-        runtime's diagnostic — not "the same binary"."""
+        (not transport), and the repair excerpt names the bounds-checked build and the cause
+        class (an access outside an array's declared bounds) — not "the same binary". It quotes
+        the runtime's diagnostic on a harness-shape node alone: elsewhere the generator is not
+        shown the cases the run is handed, and its own shell's build reproduces the abort."""
         from tools.tests.target_fixtures import profile_with
         diagnostic = ("At line 7 of file x_model.f90\nFortran runtime error: Index '0' of "
                       "dimension 1 of array 'u_out' below lower bound of 1")
-        result, calls, node_dir, *_ = self._drive_traced_execute(
-            profile_with(execution={"threads_per_rank": 1}), checked_stderr=diagnostic)
-        self.assertEqual(result.returncode, 0, result.stderr)  # content, not transport
-        self.assertEqual([tag for tag, _ in calls], ["run", "qc", "checked"])
-        quality = json.loads((node_dir / "quality_check.json").read_text("utf-8"))
-        row = quality["shapes"][-1]
-        self.assertEqual((row["label"], row["run_ok"], row["status"], quality["status"]),
-                         ("checked", False, "fail", "fail"))
-        self.assertIn("below lower bound", row["run_failure"]["stderr_head"])
-        trial = json.loads((node_dir / "trial_meta.json").read_text("utf-8"))
-        self.assertEqual(trial["status"], "fail")
-        excerpt = trial["failure_excerpt"]
-        self.assertIn("bounds-checked build", excerpt)
-        self.assertIn("below lower bound of 1", excerpt)
-        self.assertNotIn("the same binary", excerpt)
+        for harness in (False, True):
+            with self.subTest(harness=harness), mock.patch.object(
+                    wc.Conductor, "_conductor_authors_runner", return_value=not harness):
+                result, calls, node_dir, *_ = self._drive_traced_execute(
+                    profile_with(execution={"threads_per_rank": 1}), checked_stderr=diagnostic)
+            self.assertEqual(result.returncode, 0, result.stderr)  # content, not transport
+            self.assertEqual([tag for tag, _ in calls], ["run", "qc", "checked"])
+            quality = json.loads((node_dir / "quality_check.json").read_text("utf-8"))
+            row = quality["shapes"][-1]
+            self.assertEqual((row["label"], row["run_ok"], row["status"], quality["status"]),
+                             ("checked", False, "fail", "fail"))
+            trial = json.loads((node_dir / "trial_meta.json").read_text("utf-8"))
+            self.assertEqual(trial["status"], "fail")
+            excerpt = trial["failure_excerpt"]
+            self.assertIn("bounds-checked build", excerpt)
+            self.assertIn("an access outside an array's declared bounds aborts", excerpt)
+            self.assertNotIn("the same binary", excerpt)
+            if harness:
+                self.assertIn("below lower bound", row["run_failure"]["stderr_head"])
+                self.assertIn("below lower bound of 1", excerpt)
+            else:
+                self.assertNotIn("stderr_head", row["run_failure"])
+                self.assertIn("case_id", row["run_failure"])
+                self.assertNotIn("below lower bound", excerpt)
 
     def test_execute_inproc_runs_the_trace_summary_after_the_run_and_promotes_it(self) -> None:
         target = self._traced_target()
@@ -19211,15 +19223,18 @@ class DeterministicBuildTest(unittest.TestCase):
         # The stopped re-run is named once, by the library's reason, not as an exit too.
         self.assertNotIn("re-run (the serial reference) failed", trial["failure_excerpt"])
         # A re-run that exited non-zero with no reason of the library's carries no such line;
-        # it is named by its return code instead (issue #674), and the line is the excerpt's
-        # last, so its tail cut keeps it. This fake re-run writes no stderr, so none is quoted.
+        # it is named by its return code instead (issue #674), with the first case with no
+        # final record (none: this fake re-run wrote every case's) on the line after it; the two
+        # are the excerpt's last, so its tail cut keeps them.
         result, _, node_dir, *_ = self._drive_traced_execute(target, qc_rc=2)
         trial = json.loads((node_dir / "trial_meta.json").read_text("utf-8"))
         self.assertEqual(trial["status"], "fail")
         self.assertNotIn("did not complete", trial["failure_excerpt"])
-        self.assertEqual(trial["failure_excerpt"].splitlines()[-1],
-                         "[execute fail: quality_check] the make_test re-run (the serial "
-                         "reference) failed (rc=2)")
+        self.assertEqual(trial["failure_excerpt"].splitlines()[-2:],
+                         ["[execute fail: quality_check] the make_test re-run (the serial "
+                          "reference) failed (rc=2)",
+                          "    every case the run was given wrote its final record before it "
+                          "ended"])
 
     def test_execute_inproc_a_failed_run_runs_no_summary_and_keeps_no_stale_one(self) -> None:
         """A runner failure stays the content failure it was (no trace summary runs after it),
@@ -20765,7 +20780,8 @@ class DeterministicBuildTest(unittest.TestCase):
             trial = json.loads((repo / refs.run_node_dir() / "trial_meta.json").read_text(
                 encoding="utf-8"))
             self.assertEqual(trial["failure_excerpt"].splitlines()[1:], [
-                "  the case it ended in is not known: the host did not read the run's directory",
+                "  the first case with no final record is not known: the host did not read the "
+                "run's directory",
                 f"  {refusal}"])
             self.assertEqual(reads, [])
 
@@ -23693,7 +23709,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
         # What each row compared: the statuses of the host verdict over that shape's captures.
         self.assertEqual(doc["shapes"][1]["verdict"],
                          {"self_verdict": "pass", "per_test": {"t_h": "pass", "t_s": "pass"}})
-        self.assertEqual(wc.Conductor._quality_check_failure_lines(self.node), [])
+        self.assertEqual(wc.Conductor._quality_check_failure_lines(self.node, {}), [])
 
     def test_a_reference_that_did_not_succeed_fails_while_every_shape_agrees(self) -> None:
         """Issue #674: the re-run's own exit decides the status as well as the rows. With
@@ -23735,7 +23751,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                     failure = row["state_agreement"]["failures"][0]
                     self.assertEqual((failure["case"], failure["quantity"]),
                                      ("a", "cross_target_state_agreement"))
-                    lines = wc.Conductor._quality_check_failure_lines(self.node)
+                    lines = wc.Conductor._quality_check_failure_lines(self.node, {})
                     self.assertTrue(lines and all("shape threads_2" in ln for ln in lines),
                                     lines)
                     self.assertIn("case a cross_target_state_agreement", lines[0])
@@ -23800,11 +23816,11 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
         # The certified shape still matches, and the top-level checks are its own.
         self.assertEqual(doc["shapes"][0]["status"], "pass")
         self.assertTrue(all(doc["checks"].values()))
-        lines = wc.Conductor._quality_check_failure_lines(self.node)
+        lines = wc.Conductor._quality_check_failure_lines(self.node, {})
         # Round 3 D6: the excerpt names the test that disagrees, with both statuses.
         self.assertTrue(any("shape threads_2" in ln and "verdict_match is false" in ln
                             and "t_s: fail, the serial reference pass" in ln and "t_h" not in ln
-                            for ln in wc.Conductor._quality_check_failure_lines(self.node)))
+                            for ln in wc.Conductor._quality_check_failure_lines(self.node, {})))
         self.assertTrue(any("shape threads_2" in ln and "verdict_match is false" in ln
                             for ln in lines), lines)
 
@@ -23870,7 +23886,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
         self.assertTrue(first["stderr_head"].startswith("ERROR STOP cause of shape grid_1x1"))
         self.assertTrue(first["stderr_tail"].endswith("one or more processes exited"))
         self.assertGreater(len(stderr), 2 * wc._SHAPE_STDERR_CHARS)
-        lines = wc.Conductor._quality_check_failure_lines(self.node)
+        lines = wc.Conductor._quality_check_failure_lines(self.node, {})
         block = "\n".join(lines)
         for shape in self.shapes[1:]:
             self.assertIn(f"ERROR STOP cause of shape {shape.label}", block)
@@ -23880,6 +23896,43 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
         # Room for the gate's report: the excerpt keeps 4000 characters / 50 lines.
         self.assertLess(len(block), 3200)
         self.assertLess(len(lines), 25)
+
+    def test_a_host_rendered_runner_s_failed_shapes_name_their_case_and_quote_nothing(
+            self) -> None:
+        """The record of a node whose runner the host renders carries no stderr
+        (`_execute_inproc`'s `run_failure`): each failed row is named with its exit status and
+        the first case with no final record — with what the contract evaluates it from on the
+        first row that names a case, by its id alone on the others, so that six failing rows
+        with a case of 400 characters of inputs stay within the bounded excerpt — or that the
+        case is not known, for a directory the host refused."""
+        from tools.target_profile import ExecutionShape
+        self.shapes = [ExecutionShape("certified", 1, 4, (2, 2))] + [
+            ExecutionShape(f"grid_{i}x1", 1, i, (i, 1)) for i in (1, 2, 3, 5, 6, 7)]
+        ir = {"case": {"test_case_set": [
+            {"case_id": "b", "inputs": {"blob": "z" * 2000}, "initial_state": {"h": 1}}]}}
+        failures = [{"return_code": 1, "error": None, "case_known": False},
+                    {"return_code": 1, "error": None, "case_id": None},
+                    *({"return_code": 1, "error": None, "case_id": "b"} for _ in range(4))]
+        runs = [{"shape": self.shapes[0], "dir": self._run_dir("run_rendered", self.h),
+                 "ok": True, "command_id": "R"}]
+        for shape, failure in zip(self.shapes[1:], failures):
+            runs.append({"shape": shape, "dir": self.root / "absent", "ok": False,
+                         "command_id": f"S{shape.label}", "failure": failure})
+        status, doc = self._author(runs)
+        self.assertEqual(status, "fail")
+        self.assertEqual([r.get("run_failure") for r in doc["shapes"][1:]], failures)
+        lines = wc.Conductor._quality_check_failure_lines(self.node, ir)
+        cases = [ln for ln in lines if ln.startswith("    ")]
+        self.assertEqual(cases[:2], [
+            "    the first case with no final record is not known: the host did not read the "
+            "run's directory",
+            "    every case the run was given wrote its final record before it ended"])
+        self.assertTrue(cases[2].startswith(
+            '    the first case with no final record was b: inputs {"blob": "zzz'), cases[2])
+        self.assertIn('; initial_state {"h": 1}', cases[2])
+        self.assertEqual(cases[3:], ["    the first case with no final record was b"] * 3)
+        self.assertFalse(any("stderr" in ln for ln in lines))
+        self.assertLess(len("\n".join(lines)), 3200)
 
     def test_a_state_comparison_that_cannot_be_evaluated_fails(self) -> None:
         """A shape that ran but left no capture, or a capture the predicates cannot read, is
@@ -23895,7 +23948,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                 self.assertEqual(doc["shapes"][1]["state_agreement"]["status"], "unevaluable")
                 self.assertEqual((status, doc["shapes"][1]["status"]), ("fail", "fail"))
                 self.assertTrue(any("could not be evaluated" in ln for ln in
-                                    wc.Conductor._quality_check_failure_lines(self.node)))
+                                    wc.Conductor._quality_check_failure_lines(self.node, {})))
 
     def test_the_certified_shape_is_compared_with_the_reference_too(self) -> None:
         """The certified run is a shape like any other: with no sweep at all (one shape), a
@@ -23918,7 +23971,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
         agreement = doc["shapes"][1]["state_agreement"]
         self.assertEqual((status, agreement["status"]), ("fail", "disagree"))
         self.assertEqual(agreement["failures"][0]["reason"], "comparand_shape_mismatch")
-        lines = wc.Conductor._quality_check_failure_lines(self.node)
+        lines = wc.Conductor._quality_check_failure_lines(self.node, {})
         self.assertTrue(any("comparand_shape_mismatch" in ln for ln in lines), lines)
 
     def test_each_comparison_alone_fails_the_shape(self) -> None:
@@ -23964,7 +24017,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                                   self.h), self.root / "absent",
                     ok=(True, False), ids=ids, failure=failure))
                 self.assertEqual(doc["shapes"][1]["run_failure"], failure)
-                lines = wc.Conductor._quality_check_failure_lines(self.node)
+                lines = wc.Conductor._quality_check_failure_lines(self.node, {})
                 for needle in needles:
                     self.assertTrue(any(needle in ln for ln in lines), (needle, lines))
                 if not_run:  # a shape that did not run is not said to have failed
@@ -23979,7 +24032,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                 self.assertEqual(status, "fail")
                 self.assertEqual(doc["shapes"][1]["state_agreement"], {"status": "not_run"})
                 self.assertFalse(doc["shapes"][1]["run_ok"])
-                lines = wc.Conductor._quality_check_failure_lines(self.node)
+                lines = wc.Conductor._quality_check_failure_lines(self.node, {})
                 self.assertTrue(any(needle in ln for ln in lines), lines)
 
     def test_an_ir_without_cross_target_predicates_compares_statuses_only(self) -> None:
@@ -24011,7 +24064,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                 self.assertEqual(status, "fail")
                 self.assertFalse(doc["shapes"][1]["launch_match"])
                 self.assertTrue(any("launch_match" in ln for ln in
-                                    wc.Conductor._quality_check_failure_lines(self.node)))
+                                    wc.Conductor._quality_check_failure_lines(self.node, {})))
         # A target without a launcher is not asked, whatever its perf record says.
         status, doc = self._author(self._runs(
             self._run_dir("run_n", self.h), self._run_dir("g_n", self.h, perf=bad["ranks"])))
@@ -24040,7 +24093,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                     self._run_dir(f"b_{name}", self.h, perf=perf)), block_imposed=True)
                 self.assertEqual(status, "fail")
                 self.assertFalse(doc["shapes"][1]["block_match"])
-                lines = wc.Conductor._quality_check_failure_lines(self.node)
+                lines = wc.Conductor._quality_check_failure_lines(self.node, {})
                 self.assertTrue(any("block_match" in ln and "block_size=64)" in ln
                                     for ln in lines), lines)
         # A backend that imposes no block size, or a shape that imposes none, is not asked.
@@ -24071,7 +24124,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
         self.assertEqual([(r["threads_per_rank"], r["observed_threads_per_rank"],
                            r["thread_match"]) for r in doc["shapes"]],
                          [(4, 4, True), (2, 2, True)])
-        self.assertEqual(wc.Conductor._quality_check_failure_lines(self.node), [])
+        self.assertEqual(wc.Conductor._quality_check_failure_lines(self.node, {}), [])
         for name, perf in (("the profile's", {"threads_per_rank": 4}), ("one", {"threads_per_rank": 1}),
                            ("absent", {}), ("real", {"threads_per_rank": 2.0}),
                            ("bool", {"threads_per_rank": True})):
@@ -24083,7 +24136,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                 self.assertTrue(doc["shapes"][0]["thread_match"])
                 self.assertFalse(doc["shapes"][1]["thread_match"])
                 self.assertEqual(doc["shapes"][1]["status"], "fail")
-                lines = wc.Conductor._quality_check_failure_lines(self.node)
+                lines = wc.Conductor._quality_check_failure_lines(self.node, {})
                 self.assertTrue(any("thread_match is false" in ln and "threads_per_rank=2)" in ln
                                     and f"harness reported threads_per_rank="
                                         f"{perf.get('threads_per_rank')!r}" in ln
@@ -24182,7 +24235,7 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                     [(s.label, constant if name == "constant" else s.threads_per_rank,
                       name == "queried" or s.threads_per_rank == constant)
                      for s in self.shapes])
-                lines = wc.Conductor._quality_check_failure_lines(self.node)
+                lines = wc.Conductor._quality_check_failure_lines(self.node, {})
                 if expected == "fail":
                     self.assertTrue(any(
                         "threads_per_rank=2)" in ln and "thread_match is false" in ln
