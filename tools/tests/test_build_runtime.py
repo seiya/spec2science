@@ -79,14 +79,6 @@ class RunSyntaxCheckTests(_StandaloneServerEnvMixin, unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.mod = _load_module()
 
-    def setUp(self) -> None:  # noqa: N802
-        super().setUp()
-        # Rows here mock `subprocess.run`, so a version probe they trigger caches a fake
-        # `--version` answer per argv for the rest of the process; a later row in the same
-        # worker that derives a build key from the real compiler then reads a mismatched
-        # `toolchain.compiler_version` (measured: the run_configuration signals row refused).
-        self.addCleanup(self.mod._syntax_compiler_version.cache_clear)
-
     def _src_dir(self, files: dict[str, str]) -> Path:
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d, ignore_errors=True)
