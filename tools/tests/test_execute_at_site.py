@@ -473,6 +473,9 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                     self.assertIn("    every case the run was given wrote its final record "
                                   "before it ended", excerpt)
                     continue
+                # No case line on a harness-shape node: today's quote, and nothing added.
+                self.assertNotIn("case_id", record)
+                self.assertNotIn("first case with no final record", excerpt)
                 # The cause is at the top of a long stderr and a summary at the bottom: the
                 # record keeps both ends, each bounded (`_SHAPE_STDERR_LINES` / `_CHARS`).
                 head, tail = record["stderr_head"], record["stderr_tail"]
@@ -517,6 +520,7 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                 self.assertIn("SECRET-c_alpha", (n.node_dir / "stderr.log").read_text())
                 if harness:
                     self.assertIn("SECRET-c_alpha", excerpt)
+                    self.assertNotIn("first case with no final record", excerpt)
                     continue
                 self.assertNotIn("SECRET-", excerpt)
                 self.assertNotIn("SECRET-", quality)
@@ -1387,6 +1391,7 @@ class ContinuationAtExecuteTests(unittest.TestCase):
         self.assertIn("rc=4", line)
         if harness:
             self.assertIn("bounds error at step 3", excerpt)
+            self.assertNotIn("first case with no final record", excerpt)
             return
         self.assertNotIn("bounds error", excerpt)
         self.assertIn("    the first case with no final record was m0_cont: ", excerpt)
@@ -1799,6 +1804,7 @@ class ContinuationAtExecuteTests(unittest.TestCase):
                 self.assertEqual((failure["continuation"], failure["return_code"]),
                                  ("m0_cont", 4))
                 self.assertEqual("stderr_head" in failure, harness)
+                self.assertEqual("case_id" in failure, not harness)
                 self.assertTrue(rows["threads_3"]["run_ok"])
                 self.assertEqual(quality["status"], "fail")
                 self._assert_second_pass_named(n, out, "shape threads_2", harness)
