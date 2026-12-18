@@ -718,7 +718,10 @@ class _DriverBehaviour:
         whose step count the state holds. Kills a capacity counted from step 1 on a
         continuation, `(n_c - step0) / E` (`u` would read 3), the restart capacity left 0 or
         taken from a history stride, and a variable `drive.history` leaves out given its
-        neighbour's count."""
+        neighbour's count. It builds its own drivers because the three capacity paths need
+        three node shapes (strided, continuation, `init`-held step count) and a harness of its
+        own that records what `capture_open` was handed (`counting_harness`), which no other
+        row's build shares."""
         harness = counting_harness(type(self).build_and_run is run_cpp)
 
         def written(snaps: Path, cid: str) -> dict[str, int]:
