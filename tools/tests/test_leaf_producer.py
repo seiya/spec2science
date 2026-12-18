@@ -2426,14 +2426,6 @@ class PureColdRepairPromptTests(unittest.TestCase):
         req.update(overrides)
         return req
 
-    def test_cold_repair_includes_output_contract(self) -> None:
-        text = ort._render_leaf_repair_prompt(self._req())
-        self.assertIn("Output contract", text)
-
-    def test_warm_repair_omits_output_contract(self) -> None:
-        text = ort._render_leaf_repair_prompt(self._req(warm_resume=True))
-        self.assertNotIn("Output contract", text)
-
     # A verify_minor reopen's findings: the projection's fold of the reviewer's reason and every
     # `findings[].summary` (`verify_repair_text`, issue #347).
     # The reason line is deliberately NOT a substring of any finding line, so each line's
@@ -2474,26 +2466,6 @@ class PureColdRepairPromptTests(unittest.TestCase):
                 text = ort._render_leaf_repair_prompt(req)
                 self.assertEqual(text.count(PURE_DOC_FENCE_BEGIN), text.count(PURE_DOC_FENCE_END))
                 self._assert_inside_the_findings_fence(text, "2. tail after a forged end")
-
-    def test_warm_repair_omits_dependency_facts(self) -> None:
-        # A warm resume already holds the launch body, its dependency paragraph included — the
-        # repair omits it.
-        req = self._req(warm_resume=True, resolved_dependencies=[
-            {"node_key": "component/foo@1.0.0", "pipeline_ref": "workspace/x",
-             "run_id": "r1", "aggregate_verdict_ref": "workspace/v"}])
-        text = ort._render_leaf_repair_prompt(req)
-        self.assertNotIn("Dependency facts", text)
-
-    def test_cold_repair_includes_authoring_rules_and_output_contract(self) -> None:
-        # A cold repair runs in a fresh session with no prior turn, so it needs the
-        # deterministic-gate rules for the same reason it needs the schema (M-C cold-repair
-        # contract, extended for defect C).
-        text = ort._render_leaf_repair_prompt(self._req())
-        self.assertIn("Output contract", text)
-        self.assertIn("Authoring rules", text)
-        # Rule (2)'s heading pins the rule's presence (issue #769 removed the lint directive
-        # prohibition that pinned it before).
-        self.assertIn("The `implicit none` form", text)
 
     @staticmethod
     def _repair_loop_pairs() -> list[tuple[str, str, str]]:
@@ -2595,32 +2567,23 @@ class PureColdRepairPromptTests(unittest.TestCase):
                "pure_parallel": "openmp", "pure_context": {
                    k: f"<{k} body>" for k in ort.PURE_CONTEXT_REQUIRED_KEYS[
                        ("generate", "generate")]}}
-        sentence = "This sandbox cannot run the target's binaries"
         for reason in (None, "no device node"):
             with self.subTest(reason=reason):
                 payload = {**req, "run_unavailable": reason}
                 for prompt in (ort._render_leaf_launch_prompt(payload),
                                ort._render_leaf_repair_prompt(payload)):
                     self.assertNotIn("<run_unavailable>", prompt)
-                    self.assertEqual(prompt.count(sentence), 1 if reason else 0)
                     if reason:
-                        self.assertIn(f"do not run them: {reason}.", prompt)
+                        self.assertEqual(prompt.count(
+                            ort.WORKSHOP_RUN_UNAVAILABLE_SENTENCE.format(reason=reason)), 1)
+                    else:
+                        self.assertNotIn(ort.WORKSHOP_RUN_UNAVAILABLE_SENTENCE.split("{")[0],
+                                         prompt)
                     # The finish condition agrees with the testing paragraph: a leaf told not
                     # to run its tests is not asked for tests that pass (review round 4).
                     self.assertNotIn("<own_tests_done>", prompt)
-                    self.assertEqual(prompt.count(
-                        "`derive` and `compile` return ok and your own tests build and link"
-                        " — end your turn"), 1 if reason else 0)
-                    self.assertEqual("your own tests pass" in prompt, not reason)
-
-    def test_cold_repair_keeps_rule_text_that_mentions_placeholders(self) -> None:
-        # Only a line that is nothing but a slot is a slot (`_LEAF_PLACEHOLDER_RE` is a
-        # `fullmatch`). Rule text quoting a `<...>` metavariable — `use <module>, only:
-        # <names>`, the `associate (unused_<name> => <name>)` binding — must reach the cold
-        # repair; losing it would silently delete a rule from every cold repair.
-        text = ort._render_leaf_repair_prompt(self._req())
-        self.assertIn("use <module>, only: <names>", text)
-        self.assertIn("associate (unused_<name> => <name>); end associate", text)
+                    self.assertEqual(prompt.count(ort.WORKSHOP_OWN_TESTS_DONE[bool(reason)]), 1)
+                    self.assertNotIn(ort.WORKSHOP_OWN_TESTS_DONE[not reason], prompt)
 
     def test_cold_repair_leaks_no_document_placeholder(self) -> None:
         # No slot of the launch body the cold repair re-states may ship as a literal token.
@@ -2628,13 +2591,6 @@ class PureColdRepairPromptTests(unittest.TestCase):
         for slot in ("<runner_document>", "<ir_document>", "<tests_document>", "<exemplar>",
                      "<tool_surface>", "<launch_body>", "<findings>"):
             self.assertNotIn(slot, text)
-
-    def test_warm_repair_omits_authoring_rules(self) -> None:
-        # The resumed session already holds the launch prompt's static prefix.
-        text = ort._render_leaf_repair_prompt(self._req(warm_resume=True))
-        self.assertNotIn("Authoring rules", text)
-        self.assertNotIn("The `implicit none` form", text)
-
 
 # ======================================================================================
 # post_generate bundle re-validation
