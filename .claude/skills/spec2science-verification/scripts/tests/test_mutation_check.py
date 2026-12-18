@@ -961,6 +961,34 @@ class MutationCheckScenarioTests(unittest.TestCase):
         self.assertIn("killed", run.out, msg=str(run))
         self.assertEqual(0, run.code, msg=str(run))
 
+    def test_a_shebang_change_is_not_prose(self) -> None:
+        """The AST does not see a shebang, and the interpreter a direct launch uses does."""
+        self.repo.write("tool.py", "#!/usr/bin/python3\nx = 1\n")
+        self.repo.commit("base")
+        self.repo.write("tool.py", "#!/usr/bin/python2\nx = 1\n")
+        self.repo.commit("shebang")
+        run = self.run_check()
+        self.assertNotIn("prose-only", run.out, msg=str(run))
+        self.assertEqual(1, run.code, msg=str(run))
+
+    def test_a_scratch_root_inside_a_checkout_does_not_make_code_prose(self) -> None:
+        """Under a TMPDIR inside a git checkout, `git apply -R` in the classifier's scratch tree
+        skipped the patch and exited 0, so a code hunk compared equal to itself."""
+        self.repo.write("k.py", "x = 1\n")
+        self.repo.commit("base")
+        self.repo.write("k.py", "x = 2\n")
+        self.repo.commit("change")
+        inside = self.repo.root / "scratch"
+        inside.mkdir()
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--range", "HEAD~1..HEAD", "--test-cmd",
+             _ALWAYS_PASSES, "--jobs", "1", "--workdir", str(self.workdir)],
+            cwd=self.repo.root, text=True, capture_output=True,
+            env={**os.environ, **_NO_GIT_CONFIG, "TMPDIR": str(inside)})
+        out = proc.stdout + proc.stderr
+        self.assertNotIn("prose-only", out, msg=out[-2000:])
+        self.assertEqual(1, proc.returncode, msg=out[-2000:])
+
     def test_a_file_python_cannot_parse_is_not_labelled_prose(self) -> None:
         """`_stripped` returns None for an unparseable module, and both sides must be checked:
         a version returning "" made the two compare equal, so a real change in a file Python
