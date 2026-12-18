@@ -49,7 +49,7 @@ The reason for these rules: CI on GitHub consumes the operator's budget on every
 
 ## Project Local Skills rules
 - **A workflow leaf reads no `SKILL`.** Every LLM substep of the core workflow is a `workshop leaf` since [issue #534](https://github.com/seiya/spec2science/issues/534) PR-J4-b — a producing one (`TestContract.generate`, `Generate.generate`) or a reading one (the verify substeps, `SourceReview.confirm`, `TestContract.dispute`, the `escalate` diagnostician) — whose contract is the prompt rendered from `tools/prompt_templates/workshop_*.txt` and the seed files the host places in its work tree; no `SKILL` is among them. (The `pure-function leaf` that Z4, [issue #171](https://github.com/seiya/spec2science/issues/171), introduced, which held no tools and received its contract inlined in the prompt, was deleted by that PR.)
-- What remains under `skills/` is the procedures an OPERATOR runs — the optional `Tune` / `Promote` flows, the two workflow audits, the spec input check, the timing audit. Read the `SKILL.md` for the flow you are running and follow its input/output contract and decision criteria.
+- What remains under `skills/` is the procedures an OPERATOR runs — the optional `Tune` / `Promote` flows, the two workflow audits, the spec input check, the timing audit, and the two `Spec`-phase aids (spec from code, spec interface draft). Read the `SKILL.md` for the flow you are running and follow its input/output contract and decision criteria.
 - For the mapping — which template carries each core phase's contract, and which `SKILL` each operator flow uses — refer to `docs/AGENT_SKILLS.md`.
 
 ## Workflow document reference rules

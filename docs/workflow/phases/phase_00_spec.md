@@ -3,7 +3,7 @@
 ## Overview
 The phase that manually writes the `Controlled Spec`, `tests`, and `deps` and establishes the starting point of the core workflow. It is not an LLM-using phase and is outside the scope of orchestration.
 
-The files may be drafted from existing code by the conversion flow (`skills/spec-from-code`); the person who commits them is their author, and the flow is outside orchestration as this phase is.
+The files may be drafted from existing code by the conversion flow (`skills/spec-from-code`); the person who commits them is their author, and the flow is outside orchestration as this phase is. The published surface (§5's published `operation_id` list and §5.1) may likewise be drafted from the rest of the `spec` by `skills/spec-interface-draft`; §5.1 stays required.
 
 ## I/O contract
 - execution input: the requirements, physics requirements, and dependency-selection policy given outside the workflow

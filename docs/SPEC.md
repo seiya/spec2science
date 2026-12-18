@@ -169,7 +169,7 @@ releases/
 - An operation shared across `spec` is managed independently as a `component`.
 
 ### Operations Rules
-- When a `spec` is newly created, and whenever any of its three input files (`controlled_spec.md` / `deps.yaml` / `tests.md`) is updated, run the `spec-input-check` skill (`skills/spec-input-check/SKILL.md`) against it before the workflow is started. The check is read-only and advisory: it reports findings and never modifies the `spec`.
+- When a `spec` is newly created, and whenever any of its three input files (`controlled_spec.md` / `deps.yaml` / `tests.md`) is updated, run the `spec-input-check` skill (`skills/spec-input-check/SKILL.md`) against it before the workflow is started. The check is read-only and advisory: it reports findings and never modifies the `spec`. A published surface (§5's `operation_id` list and §5.1) drafted by the `spec-interface-draft` skill (`skills/spec-interface-draft/SKILL.md`) is committed by the operator and checked the same way.
 - The check is a pre-`TestContract` step that sits **outside** the phase sequence. It is not a `phase`, `tools/workflow_conductor.py` does not launch it, and it forms no part of any `step agent` / `substep agent` contract. The `spec` author runs it.
 - Updating a `spec` also requires running the check against every `spec` that declares it as a dependency. A rename or a contract change is applied in lockstep across the dependent's `deps.yaml` and the prose of its `controlled_spec.md`, and a half-applied change is a contradiction that only the dependent's own check surfaces.
 - When adding a new `spec`, registration into `spec/registry/spec_catalog.yaml` is required.
