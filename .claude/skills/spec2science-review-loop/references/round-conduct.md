@@ -5,6 +5,23 @@ carries the evidence. Open it when a rule in `SKILL.md` §"Review target and com
 or §"Running a round" does not obviously apply, or when you want to
 know what it cost.
 
+## Episode labels (`L118`, `L128`, `L174`, `TODO:269`, `TODO:414`, `L200`)
+
+Moved from `SKILL.md` (2026-12-18).
+
+guessing. `L128` / `L174` name entries of `TODO.md` by the line they sat on when the work
+happened, and `TODO:269` / `TODO:414` name two more the same way (as does `L118` in the sibling
+skill). **Those entries are no longer in `TODO.md`**: issue #181 moved every finished entry to a
+comment on the issue or pull request it belongs to, so the label is a name for an episode and
+nothing resolves it in the file. Resolve a label at the merge base of the pull request that used it — `git show <pr merge>^:TODO.md | sed -n '<n>p'`,
+and find that merge with `git log --oneline --merges --ancestry-path <the commit that did the work>..origin/main | tail -2`
+when the label carries no pull request number, which is the case for `L118`, `L128` and `L174`. That is how these were checked: `L118` is [the duplicate `_split_top_level_commas`](https://github.com/seiya/spec2science/issues/181#issuecomment-5559628555),
+`L128` [the `&`-continuation blindness](https://github.com/seiya/spec2science/issues/181#issuecomment-5559628999),
+`L174` [the tree-sitter front-end swap](https://github.com/seiya/spec2science/issues/181#issuecomment-5559629951),
+`TODO:269` [the `STALE_DEPENDENCY_IR_MARKER` exit-code work](https://github.com/seiya/spec2science/pull/88#issuecomment-5560285483) (the marker, its type, the exit code and the conductor's arms were removed in issue #643 PR-5)
+and `TODO:414` [the development-documentation branch](https://github.com/seiya/spec2science/pull/90#issuecomment-5559633234).
+`L200`, which `PR #57`'s title names, is [the `agent_role` work](https://github.com/seiya/spec2science/pull/57#issuecomment-5559631060).
+
 ## Commit granularity, and staging the PRs
 
 **The target is `git diff origin/main...HEAD`** (everything the branch has stacked on main).
@@ -478,3 +495,152 @@ sources still passed.
   persisted before the branch, i.e. broken `--resume` of an older run, while filling them from the
   record's own fields cost one line. **Before writing a refusal into a floor, name the legitimate
   input it rejects.** If you cannot, you have not looked; if you can, that input is the test.
+
+## A commit red on the row it moved (issue #610 PR-B3)
+
+Moved from `SKILL.md` (2026-12-18).
+
+**A commit that changes what a suite row reads against must carry the other half.** Issue #610
+PR-B3 gave a `spec`'s §5.1 four arguments in its first commit and the bench IR the signature pin
+compares against them three commits later, so those commits are red on
+`test_spec_corpus_versions.py` (two measured, the third inferred) and a bisect over `main` can
+land on them; the suite ran only at the branch
+head, so nothing said so until the disclosure round. Before committing a `spec`
+signature, a contract version or a pinned document, name the rows that compare against it, and
+put their fixture change in the same commit — or run the suite on each commit before the push
+(a worktree per revision).
+
+## Rows that need a checkout (issue #498)
+
+Moved from `SKILL.md` (2026-12-18). Why a reviewer mutates in a worktree, not in a `git archive` export.
+
+Always in the prompt: **the target is `git diff origin/main...HEAD`**, and **"do not modify the
+  checkout; run mutation tests in a separate worktree"** — not a `git archive` export: rows that
+  call `git` FAIL outside a checkout, so every mutant scored with their files there reads as
+  killed. Measured at issue #498 (every `tools/tests/test_*.py` run in an export): six files —
+  `test_backend_boundary.py`, the three linter backends' test files (deleted in issue #769),
+  `test_hooks_dev_cli.py` (the hook command runs `git rev-parse`), and, since #498 turned its skip
+  into a failure, `test_prune_workflow_homes.py`
+
+## `grep` is shadowed, and an absence claim (issue #168)
+
+Moved from `SKILL.md` (2026-12-18).
+
+**Hand over this environment's trap**: in an agent session `grep` may be shadowed — a shell
+  function execing `ugrep --ignore-files`, so it **respects `.gitignore`** (check with `type
+  grep`). Have corpus measurements enumerate with `find` / `os.walk` (1 of 365 files was visible
+  once, and I nearly designed on "`interface` occurs 0 times"). **Handing it over is not enough,
+  and this one has now been measured from both ends**: on issue #168 a reviewer that had this
+  warning in its own prompt still returned "cited by no `SKILL`" for a document two `SKILL`s cite.
+  The reader-side rule is under "Verify a reviewer's negative claims" below — the writer-side
+  instruction does not close it
+
+**An ABSENCE is a negative claim, and it is the one that arrives looking like a fact.** "X occurs
+nowhere", "no `SKILL` cites it", "no caller exists" reads as a measurement rather than as a
+conclusion, so it goes unchecked — and on this machine the default enumerator is wrong for it
+(`grep` shadowed by `ugrep --ignore-files`, which honours `.gitignore`). **Criterion: an absence
+claim is worth nothing until the reviewer names the ENUMERATOR.** `find` / `os.walk` counts; a
+bare `grep` does not, and neither does reading. Issue #168: one round-2 reviewer reported
+`docs/WORKSPACE_LAYOUT.md` as cited by no `SKILL` — `skills/workflow-generate-generate/SKILL.md`
+cites it, and a round-1 reviewer had already said so, so the two reports contradicted each other
+and only re-running it settled which was right. **Two reviewers disagreeing is the cheap case;
+the expensive one is a single absence claim nobody contradicts.** Ask for the command, or take
+the count yourself — it is one loop.
+
+## Mutate the subject, not the test (issue #149)
+
+Moved from `SKILL.md` (2026-12-18).
+
+**Say "mutate the SUBJECT, not the test", in the launch prompt.** Round 0's rules already state
+  that reverting an added test hunk deletes an assertion and survives by construction, but that is
+  written for the script and reviewers do not read it: on issue #149 a security axis reported a
+  whole sweep as vacuous on the strength of replacing the test's own `for line in CONSTANT:` with
+  `for line in []:` — which of course stayed green. A second axis mutated the CONSTANT in the
+  production module the same round and it was red. **A vacuity claim is only worth the mutation
+  behind it**, so ask for the mutation to be named with the claim, and re-run any that mutated the
+  test rather than the thing the test is about
+
+## The sleep refusal took an edit with it (issue #316)
+
+Moved from `SKILL.md` (2026-12-18).
+
+**Spell out the process and shared-resource rules**: no unscoped `pkill`; **create only waits
+  whose exit condition can be satisfied, and no background polling**; `/tmp` is a shared tmpfs,
+  delete the trees you create. Four accidents happened for real, each spilling into other
+  sessions. **Handing over the rules is not enough** — all four were in the prompt and broken
+  anyway, and I have broken them myself for 5.7 hours at a stretch. **The DEV hook now
+  refuses a sleep-based wait outright** (`tools/hooks/dev_session_hygiene.py`, added 2026-08-28),
+  which is the only
+  countermeasure in this section that does not depend on the reviewer reading it; the wording
+  below is what to hand over anyway, because a refusal that arrives after the agent has already
+  chosen to poll still costs the round. **It matches the token anywhere in the command line — a
+  heredoc, a Python string, a test fixture's shell body — and refuses the WHOLE command, so
+  nothing in it runs, an edit included.** Issue #316 lost an edit that way: a fixture needed a
+  wrapper that hangs, spelled with a sleep inside a `python3 - <<'PY'` edit. For a fixture
+  program that must block, use one that is not a sleep (`exec /usr/bin/tail -f /dev/null`), and
+  put a long edit in a file with Write rather than in the command. The concrete wording that
+  worked is in §"Process and shared-resource discipline" above.
+
+## Mid-round mutation (PR #107, PR #257, issue #180)
+
+Moved from `SKILL.md` (2026-12-18). The stash episode and the absence-assertion witness are told in full in `.claude/skills/spec2science-verification/references/mutation-testing.md`.
+
+**Mid-round mutation is where the round-0 rules actually bite, and they read as if they do not.**
+Everything under "Before you hand it over" is written for the round-0 sweep, but you will mutate
+by hand in every round after it — to reproduce a finding, to check a fix, to see whether a
+reviewer's mutant is real. The two that cost the most are the two easiest to read as round-0-only:
+**never revert with `git checkout -- <file>`** (it deletes uncommitted work, and is a silent
+no-op on an untracked file), and **run the baseline before trusting a green result**. PR #107 hit
+the first in round 2, on the fix commit's own tests — four uncommitted test edits destroyed, redone
+from context, an hour lost — with the rule sitting in this file in those words. `cp` the file to a
+scratch path first and restore from that, or mutate in a worktree; the discipline is the same at
+every point in the loop, not just at round 0. **`git stash` is the same move wearing a different
+name, and it has a second failure the checkout one does not: on a CLEAN tree it stashes nothing
+and exits 0, so the `stash pop` you wrote to undo it pops whatever stash the repository already
+held — another branch's work, dropped into your tree as conflict markers.** PR #257 did exactly
+that while comparing a ruff count against `origin/main` (every edit was committed, so one
+`git restore` recovered it and the foreign stash survived). Compare a file against another
+revision with `git show <rev>:<path> | <tool> --stdin-filename <path> -` or in a worktree;
+never by stashing the tree you are working in (`.claude/skills/spec2science-verification/references/mutation-testing.md`).
+
+**A THIRD one, and it is the mid-loop mutation's own shape rather than a round-0 rule read late:
+the hand mutation you take to CONFIRM A FIX is the one nobody checks.** A round-0 mutant is
+scored by a script that reports survivors; a mid-loop mutant is scored by you, on a fix you
+already believe in, and a red result is what you were hoping for. Issue #180 banked one — the
+absence-assertion witness above — and it took the next round to find that the red came from the
+mutation reaching the assertion rather than the mechanism. **Before writing "witnessed" into a
+commit message, name what the mutation would ALSO have reddened.** If that list includes an
+assertion you would call vacuous, the witness is not one.
+
+## A positive claim by reading (PR #107)
+
+Moved from `SKILL.md` (2026-12-18).
+
+**And verify a reviewer's POSITIVE claims by asking what it EXECUTED.** A "verified true" is
+worth exactly the run behind it, and a reviewer that traces a code path instead of driving it
+will report MATCHES on a claim that is false. PR #107, twice in one round: the mechanical axis
+read `run_gate` top to bottom and confirmed "every refusal invalidates the copy" and "callee
+raises are covered a fortiori" — both false, because two guards sat above the invalidation and
+an ownership guard returned silently, and both were found by the reviewers who RAN the refusals.
+**The tell is a verdict justified by structure** ("X runs before Y, so Y is covered") **rather
+than by an observation** ("I called it with a blank token and the file survived"). Ask for the
+command; a claim that cannot name one is a reading. This is not a reason to distrust the
+axis — the same reviewer refused two false premises I had planted in its own checklist in the
+same run — it is a reason to re-run the positive verdicts your change actually rests on.
+
+## "Only X caught it" (PR #66)
+
+Moved from `SKILL.md` (2026-12-18).
+
+**Verify a reviewer's negative claims the same way.** In PR #66 a sweep reported "only the token
+ratchet kills this hunk"; a test in another file caught it correctly and was simply outside the
+sweep's gate. **When told "only X caught it", check whether the files holding the other guards
+were inside that reviewer's test command.** If not, it is a report about the measurement scope.
+
+## A merge recommendation before every reviewer had reported
+
+Moved from `SKILL.md` (2026-12-18).
+
+**Look at `ListAgents` before judging a round finished** — as part of the stopping decision, not
+only as orphan hygiene. I once issued a "merge recommended" without checking which reviewers were
+still running, and the report that arrived afterwards carried a real defect.

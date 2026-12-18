@@ -189,7 +189,7 @@ over".**
   `list.sort` over mixed types). Enumerate the raising operations, not the input types.
 - **A guard added for this reason needs a witness that reaches the raising operation**, and the
   family it is tested with has to straddle the type test — three review rounds went on that one
-  point (`spec2science-review-loop/references/mutation-testing.md` §"Issue #153").
+  point (`spec2science-verification/references/mutation-testing.md` §"Issue #153").
 
 **Scope, stated because the premises govern it.** None of this was a `leaf shortcut`: the artifacts
 in question are host-authored and leaf-non-writable, so no leaf gains anything by malforming one. It

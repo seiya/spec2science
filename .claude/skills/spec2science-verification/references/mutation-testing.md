@@ -1,7 +1,8 @@
 # Mutation checking: the episodes behind the rules
 
-SKILL.md's round-0 rules are compressed. This file holds what each one came from, for the cases
-where the rule does not obviously apply.
+`SKILL.md` §The mutation check states these rules compressed (they were `spec2science-review-loop`'s
+round 0 until 2026-12-18). This file holds what each one came from, for the cases where the rule
+does not obviously apply.
 
 ## Collection errors read as green (PR #68)
 
@@ -65,7 +66,7 @@ and the branch would have shipped having removed a real growth bound on a leaf-r
 justified by a measurement of the wrong thing. That is `spec2science-enforcement-change` rule 1-b's
 failure mode arriving through a reviewer rather than through the author.
 
-**The rule** (SKILL.md, "Running a round"): tell reviewers to mutate the subject, ask for the
+**The rule** (`spec2science-review-loop` `SKILL.md`, "Running a round"): tell reviewers to mutate the subject, ask for the
 mutation to be named beside any vacuity claim, and re-run the ones that mutated a test.
 
 ## The harness's own scratch paths reddened the baseline (TODO:414, 2026-08-21)
@@ -282,7 +283,7 @@ back. It nearly became "this pin works" in the prose — the pin was in fact fal
 against `origin/main`'s wording, which only replacing the whole file revealed.
 
 - Count the occurrences before substituting and **exit non-zero on zero matches**.
-  `.claude/skills/spec2science-review-loop/scripts/mutation_check.py` does this for the case that
+  `.claude/skills/spec2science-verification/scripts/mutation_check.py` does this for the case that
   matches it — a hunk it cannot revert is
   reported as SKIPPED and exits 1 (witnessed for the rename cause; no scenario has yet produced a
   bare `git apply -R` refusal, so that half is asserted from the code, not measured) (until 2026-08-19 it was counted as neither a survivor
@@ -496,7 +497,7 @@ The sub-rules below had no section here and were carried in `SKILL.md` in full. 
     spelling too: the prefix STRING was separately unpinned, and shortening it to one letter
     short of the repo's name (`"SPEC2SCIENC"`) stayed green while widening the namespace to one the repo does not own. Read your own
     justification as a list of claims and write one mutant per claim — and note this is the sign's
-    other half: rewriting a justification three times (`SKILL.md` §"Signs to catch mid-loop") is
+    other half: rewriting a justification three times (`spec2science-review-loop` `SKILL.md` §"Signs to catch mid-loop") is
     when its supporting property is
     newest and least witnessed
 
@@ -810,3 +811,87 @@ on `remote_execution.execute_job` that substitutes a second job's platform: the 
 called. Fix (ffaee979): `_node(remote=True)` keeps `_Node`'s default, and the row asserts
 `not n.conductor.site.is_local` and that a job directory named `arid-1.restart` appears in the
 shim log; deleting the second job (`labels = []`) is then red.
+
+## Episodes moved from SKILL.md (2026-12-18)
+
+These sat in `spec2science-review-loop`'s round 0 beside the rules they back. `SKILL.md` §The
+mutation check keeps the rules.
+
+### A witness is faster than the file-level check (`32c2f9db`)
+
+Measured on the fix at `32c2f9db` with `--paths tools/workflow_conductor.py`, the file-level check
+took 52.0 s. Running
+`RepairDemandTest::test_a_review_record_names_the_contract_a_revision_re_pointed` as the
+`--witness-cmd` killed the same hunk in 4.5 s including the baseline. A surviving hunk still incurs
+the file-level baseline and a file-level mutant run.
+
+### `-x` and parallel jobs (measured)
+
+Hunks run in separate worktrees, `min(cores - 2, 4)` at a time by default: 4 hunks x 805 tests
+measured 5m52s serially and 43 s in parallel. `-x` together with `-n` inside a test command was
+measured 2026-09-25 to leave the backend-boundary baseline file changed in the checkout: `-x`
+stopped the workers mid-test and the `finally` that restores the file was skipped.
+
+### A foreground bound killed a sweep and left its worktrees (issue #469 PR-5)
+
+The run was `timeout 900 python3 …/mutation_check.py … | tail -30`. The kill came mid-sweep, the
+pipeline's status was `tail`'s 0, the output was empty, and 15 worktrees stayed registered under
+`~/.cache/mutation-check/` (removed by hand with `git worktree remove --force`). A whole-suite
+`--test-cmd` over 15 hunks took 939 s at `--jobs 20`, so a foreground bound shorter than the run is
+the expected case, not an accident.
+
+### Pytest's flag given to the script (issue #444)
+
+`--continue-on-collection-errors` belongs inside `--test-cmd`. Given to the script it is an
+argparse error, exit 2, and a background run reports only "failed"; the issue lost a 20-minute
+sweep slot to it.
+
+### A flaky row the branch added, red only under the script's own load (issue #405)
+
+A docstring-only hunk came back `killed`; the hand revert was green twice and red once. The red was
+a new row asserting a SIGKILLed descendant was gone, checked before the asynchronous kill had
+landed. Six concurrent copies of the suite (`seq 6 | xargs -P6 -I{} python3 -m pytest …`) failed it
+1 in 6, and serial runs never did. The fix was a bounded settle in the test, never a longer fixed
+wait, and then a check that the mutant the row exists for is still red.
+
+### A fixture that wrote outside its `TemporaryDirectory` (issue #168)
+
+A traversal-rejection row used `"../outside/ir"`, which resolves to a SIBLING of the tempdir — a
+fixed path in the shared temp root. The row's own "the file is where discovery would look" check
+then passed on a residue from a previous run rather than on this run's write, and on a shared
+machine another user's copy turns the row into a `PermissionError` instead of a rejection. It also
+collides with the parallel worktrees `mutation_check.py` runs under `TMPDIR`.
+
+### A property asserted on a complete fixture (issue #168)
+
+A row claiming to hold "no declared context key may be empty" asserted non-emptiness on a fixture
+where every file was present, so it could not tell a read that DEGRADES from one that RAISES, and its
+real coverage was the three filenames the previous commit happened to delete. Measured: the
+fail-open it was written to pin was reinstated on the other five keys with the suite green. What
+closed it: one row per contributing input, each REMOVING that input and requiring the failure to
+name it, plus a set-identity row against the contract table with derived inputs as NAMED exemptions.
+
+### A threshold the fixture did not straddle (issue #168)
+
+A class whose subject is how a failure reason is composed carried an 80-character flake constant
+while the code clipped the evidence at 110, so every row passed while observing nothing about the
+composition — and a later change to that clip shipped a regression through all of them.
+
+### A witness built at flags where the defect does not show (issue #589 PR-1b)
+
+A `volatile` fix had rows, and a reviewer's mutant dropping it survived them: at `-O2` the
+never-assigned result read `0` by luck, at `-O2 -fcheck=bounds` and `-O3` it read `1`. The full
+episode is `spec2science-enforcement-change` `references/judgment-episodes.md` §"Rule 1-d: a reset
+the compiler is entitled to delete".
+
+### A re-pin helper read a stale `.pyc` (issue #316 PR-4)
+
+A drift re-pin replaces a 64-hex digest with another of the same length. The re-pin helper then saw
+the suite compare against the digest it had just replaced, twice, until the `.pyc` was deleted. Any
+script that rewrites a Python file and runs a test reading it within the same second has this shape.
+
+### A reviewer's hand mutation landed in the primary checkout (issue #178)
+
+The episode is in `spec2science-review-loop` `references/round-conduct.md`: a round-2 reviewer split
+"back up, mutate, restore" across Bash calls, wrote a mutated `tools/orchestration_runtime.py` into
+the primary checkout and reverted it with `git checkout -- <file>`.

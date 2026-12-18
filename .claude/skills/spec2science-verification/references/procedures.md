@@ -49,7 +49,7 @@ python3 -m pytest tools/tests/ -q -p no:randomly
 - **Do NOT point `TMPDIR` at `/dev/shm`.** This section used to recommend it, and the
   recommendation cost two false failures on `main` and on a branch alike (measured 2026-08-21):
   `test_hooks_common.py::DevShmWriteBlockTests::test_blocks_dev_shm_via_find_traversal` and
-  `::test_blocks_dev_shm_via_tar_chdir`. Those two reason about a write guard over `/dev/shm`, so
+  `::test_blocks_dev_shm_via_tar_chdir` (that file went with the leaf hook layer, issue #171). Those two reason about a write guard over `/dev/shm`, so
   putting the fixture's own scratch directory inside the path under test returns a different
   policy id. It bought nothing either: `/tmp` is tmpfs here too, and four alternating full-suite
   runs did not separate them (96.7 / 103.0 s against 102.3 / 93.8 s). **The rule, not the
@@ -64,8 +64,9 @@ python3 -m pytest tools/tests/ -q -p no:randomly
   and on a branch). Issue #84 closed that on 2026-09-02 — the fixture builds both halves now —
   but a location-dependent row is a class, not one pair. **Compare the DELTA, not absolute
   values**. A `git archive` export is not a comparable tree at all: rows that call `git` fail
-  outside a checkout (six files at issue #498 — `spec2science-review-loop` `SKILL.md` names them) —
-  use a worktree
+  outside a checkout (six files at issue #498: `test_backend_boundary.py`, the three linter
+  backends' test files since deleted in issue #769, `test_hooks_dev_cli.py`, and
+  `test_prune_workflow_homes.py`) — use a worktree
 - **This count rots. Re-measure before handing anything over.** Three measurements of the same
   suite: 5 failures on 2026-08-13; 2 failed + 1 skipped on 2026-08-18
   (`test_blocks_bash_only_tilde_prefixes` / `test_directory_options_anchor_like_cd`, both since
@@ -92,7 +93,7 @@ python3 -m pytest tools/tests/ -q -p no:randomly
   empty-`HOME` run were green and CI refused 37 of them. Use `skip_probes.skip_unless_installed`,
   and before the push run once with every tool CI lacks hidden, under `--junitxml`, then the
   report check over that file (`refused=0`). **That run is one command**:
-  `python3 .claude/skills/spec2science-review-loop/scripts/ci_shape_suite.py` from the checkout root.
+  `python3 .claude/skills/spec2science-verification/scripts/ci_shape_suite.py` from the checkout root.
   It runs the suite with the executables `skip_probes.DEPENDENCIES` names hidden and an empty
   `HOME`, refuses a run whose report holds fewer or more tests than a pristine collection or any
   `<failure>` / `<error>` (CI's guard, so a subset `pytest.ini`'s `addopts` or a plugin
@@ -393,7 +394,7 @@ the shape that makes this kind of bug last: **the claim that matters can be true
 number in it is false.**
 
 Same reason as above, and one of this loop's own rules besides: the earlier form used `git stash`
-plus `git checkout -- .`, and `spec2science-review-loop` forbids `git checkout -- <path>` by name for
+plus `git checkout -- .`, and `SKILL.md` §The mutation check forbids `git checkout -- <path>` by name for
 discarding uncommitted work along with whatever it was meant to revert.
 
 ## Tidying tangled commit history (no interactive rebase available)
@@ -690,6 +691,6 @@ What the branch shipped, and what it is worth:
 
 ## Mutation check
 
-Use `.claude/skills/spec2science-review-loop/scripts/mutation_check.py`. The procedure is owned by
-`spec2science-review-loop`'s "Before you hand it over (round 0)".
+Use `.claude/skills/spec2science-verification/scripts/mutation_check.py`; the procedure is
+`SKILL.md` §The mutation check, and its episodes are `references/mutation-testing.md`.
 

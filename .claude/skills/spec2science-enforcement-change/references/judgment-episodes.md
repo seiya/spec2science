@@ -115,7 +115,7 @@ later picked it up as a P2).
 grounds.** Three rounds running, I fixed a docstring while **the violation message actually
 emitted** 40 lines below stayed stale. Worse, the "measured value" I cited as grounds had been
 inverted by an implementation change (the consequence of `language: " fortran"`). Use the grep
-procedure in `references/verification.md`.
+procedure in `spec2science-verification` §"Prose and documents".
 
 - **Arithmetic on an inherited count (issue #178, PR #221, 2026-09-15).** `_load_spec_catalog`'s
   comment said "All three production call sites (A, B, C) only invoke this function AFTER
@@ -143,7 +143,9 @@ a refusal it can actually receive cannot happen.
 this episode `tools/tests/test_hooks_cli.py` held `_SCRATCH_SURFACES`, `_REDIRECT_RULE_SURFACES`
 and `_SURFACES`; that file went with the leaf hook layer in Z4 (issue #171 PR-1, `fcf0db85`), so
 what follows is the record of the shapes and SKILL.md names the live instances
-(`tools/tests/test_pure_leaf_wiring.py`, `tools/tests/test_verdict_evaluator.py`). They were
+(at the time `tools/tests/test_pure_leaf_wiring.py` and `tools/tests/test_verdict_evaluator.py`; both
+named instances have since been deleted, and the live ones are listed below under "Rule 3-a: the
+live coupling patterns"). They were
 three DIFFERENT shapes, so read the one nearest your rule before copying it: `_SURFACES` is `(file, anchor)`; `_SCRATCH_SURFACES` is `(file, anchor, scope)` and
 that third column IS the bound; `_REDIRECT_RULE_SURFACES` has no anchor at all and couples by a
 phrase regex over a paragraph. **They also duplicate each other** — two near-identical
@@ -748,7 +750,7 @@ committed. `volatile` keeps the store.
 Two things outlast the fix. The premise "the driver's reset holds" read as a fact about the driver
 and was a fact about the compiler and its flags, so it took a run. And the first rows pinning the fix
 did not pin it, because at the flags they built with the defect did not show: `-O2` alone read `0` by
-register luck, while `-O2 -fcheck=bounds` and `-O3` read `1`. `spec2science-review-loop` carries that half.
+register luck, while `-O2 -fcheck=bounds` and `-O3` read `1`. `spec2science-verification` carries that half (`references/mutation-testing.md`).
 
 ## Rule 1-d: a contract at every rank, a self-test at rank 1 (issue #589 PR-3 / PR #596, 2026-11-05)
 
@@ -795,3 +797,160 @@ stayed green while the check read nothing. The fix passes every call through to 
 naming the validator (`run_but_the_post_build_validator` in
 `tools/tests/test_external_library.py`), and the rows assert the `library_check.objects` list.
 
+
+## Moved from SKILL.md in the 2026-12-18 reorganisation
+
+The paragraphs below were the episode half of rules that `SKILL.md` now states in one or two
+lines. Each heading names the rule it backs.
+
+### Rule 1-b: a census that could not see its subject (issue #176)
+
+A census over the artifacts a mechanism writes returned 0, and the mechanism does not mark what it
+writes, so the census would have returned 0 either way: it could not detect its own subject. The
+deletion of `write-step-result --backfill` shipped on it; `--backfill` had in fact run 7 times and
+had carried an orchestration to `pass` (reverted during implementation; `docs/design/
+simplification_program.md`). Hence the rule: name the trace one run leaves (`self.emit("<literal>")`,
+a created file, a set field) before claiming no record reached it, and if there is none, claim only
+"no in-tree caller". The three follow-through traps (read the whole command line before
+classifying a hook hit; resolve WHO called it; state each artifact's coverage window) are in
+`spec2science-verification/references/procedures.md` §"Establishing that a mechanism was never
+reached".
+
+### Rule 1-b: moving a fact is deleting a defense you never classified (issue #175)
+
+Issue #175 moved the adopted `profile` out of the sidecar's `all_nodes` into a key of its own.
+`_closure_signature`, the R6-lite freshness comparison, reads `all_nodes`; so bumping a profile's
+version left every adopter byte-identical at the new HEAD and changed it on `origin/main`, where the
+profile had been an ordinary node. Nothing looked removed: the diff ADDED a key. Only comparing the
+two revisions finds this, which is why `spec2science-review-loop`'s disclosure axis caught it and the
+sweep, the census and a blank-slate reviewer (all comparing HEAD with itself) did not.
+
+### Rule 1-b: a rename that gave the old name to a new member (issue #816 W-1)
+
+Issue #816 W-1 renamed the LLM phase `compile` to `test_contract` and added a host-only `compile`
+in front of it. The rename rewrote every `for phase in (...)` row to the new name, so the
+certification, key, revocation and readiness sweeps asked the new `compile` nothing, and the suite
+stayed green until the disclosure round.
+
+### Rule 3: a contaminated probe, a concurrent suite, and a correction written from HEAD
+
+- Issue #153 recorded a `gfortran` rc=0 that holds only with a stale `.smod` present, beside an
+  rc=1 taken after the `rm`: a cleanup line between two probes made one recorded row into two
+  environments (reproduction: `spec2science-verification` references/procedures.md §"Verification
+  steps that silently do not run").
+- Issue #180 ran `test_backend_boundary --check-baseline` while the suite was in flight and read
+  the one-entry baseline that `test_write_baseline_actually_writes_the_measurement` installed at
+  the REAL path for the length of one `try`; every scanned file was reported as growth from zero,
+  and `git status` stayed clean because the test restored the bytes in its `finally`. That row now
+  writes a temporary copy; the class stays.
+- Issue #153 also wrote a reviewer's HEAD-measured count into a corrections bullet as the count
+  "when that commit landed", replacing a correct figure with a wrong one, one item after condemning
+  that substitution. A reviewer's finding arrives with evidence, so it feels verified before you
+  write it.
+
+### Rule 3: an exception to a prohibition left the prohibition absolute elsewhere (issue #316 PR-4)
+
+Issue #316 PR-4 relaxed "a physics source never `use`s the harness" in the checks-source gate and
+the MPI fragment, and left it absolute in the Fortran fragment's rule (a), the neutral checks
+contract §4 and the Fortran binding §4: two documents on the reviewer's transport, one on the
+producer's. On a leaf-read surface, an absolute prohibition beside a text that requires the excepted
+act makes declining the task the leaf's cheapest resolution, and the reviewer's inlined contract
+then reads as endorsing the decline. Round 1 found it by rendering both prompts.
+
+### Rule 3-a: the live coupling patterns, and the instances that went
+
+The instances `SKILL.md` named before 2026-12 are gone: `test_phase_02_states_the_scope_rule_with_its_bound`
+(issue #589 PR-1b, with the contract it read) and
+`tools/tests/test_verdict_evaluator.py::CheckRefLeafStatementSitesTest` (issue #582 PR-H, with the
+judging half of the checks module). The second showed shapes worth keeping: an anchored window with
+a self-tested bound, a statement reader that takes a hard-wrapped continuation and stops at the next
+item, the token DERIVED from the constant, the refused spellings asserted absent inside the window
+rather than tree-wide (one is a legitimate vocabulary elsewhere), and a PRODUCER surface beside the
+reader surfaces so the check is red in both directions (issue #269). The live instances at the
+reorganisation: `tools/tests/test_leaf_wiring.py` `_RUBRIC_POINTER_SURFACES` and
+`test_compile_severity_rubric_states_every_verdict_severity_at_its_own_bullet`, and
+`tools/tests/test_leaf_verify.py::test_severity_rubric_states_every_verdict_severity_at_its_own_bullet`.
+
+The trap count in `SKILL.md`'s prose was wrong twice, both times by addition: "four" over five
+bullets until issue #143 added the sixth, then "ten" over eleven when issue #180 added the
+statements-per-site trap. The traps are now a numbered list so nothing has to be re-counted.
+
+### Rule 3-a: the enumeration coupled by token presence (PR #116)
+
+The check asserted each of three flags appeared in the canonical document; a reviewer deleted a
+whole channel bullet with the row green, because the flag names also occur in that document's
+reproduce command and in an unrelated bullet. Reading the section that holds the enumeration and
+requiring each element to OPEN its own bullet there closed it. The count is the other half: a
+document that says "three channels" and lists two is wrong only if something compares the two.
+
+### Rule 3-a: an exemption decided by pattern (issue #143)
+
+Issue #143 tried "the line cites the phase doc", then "cites it WITH the section pointer", and one
+review round broke both directions at once: a hand-assignment written with the pointer passed, while
+correct routing prose about another phase's rule was refused with a message calling it an
+assignment, whose only satisfying edit made the document wrong. An explicit allowlist of exempt lines
+compared as a set closed it. Two follow-through traps hit on the same branch: a 60-character prefix
+key let an assignment ride on an allowlisted line's tail, so each entry carries a digest of the full
+line; and an emptiness set does not self-test its surface list (deleting a surface with no exempt
+line was invisible, 3 of 5 there), so the surfaces are derived from `leaf_contract_doc_refs` and
+coverage is asserted.
+
+### Rule 3-a: sites a test cannot reach (issues #149, #183)
+
+Issue #149's sweep made a runtime-assembled prompt reachable: it drives `build_launch_request` ->
+`prepare_launch_request_payload` -> `render_launch_prompt_text` over every `(step, substep)` an LLM
+leaf runs, in every renderer shape, and scans the render minus the lines a template file already
+carries. What stays out of reach is a branch the payload does not drive, so the sweep wraps each
+builder and requires it to EMIT under some configuration, and needs a separate witness for a renderer
+that stops CALLING a builder (it drops out of both sides of a reach equality derived from the calls
+that happen).
+
+Issue #183 retired `test_skill_citations.py`. It resolved `references/`/`scripts/` pointers against
+the skill, emitted no target for a pointer starting with another skill's name, and also refused a
+file under a skill that no `SKILL.md` reaches. Nothing replaces either half, hence the manual
+`git ls-files --error-unmatch` check and the walk when a `references/` file is added.
+
+### Section 2: production did not pass the argument the rule was on (PR #51, PR #57)
+
+PR #51 put the rule on `run_syntax_check`'s `sources` argument; the workflow never passes `sources`,
+and the auto-discovery side went straight through. PR #57 put a normalisation in the right function,
+but the caller had already rendered the prompt from the un-normalised value 15 lines earlier: the
+symptom stayed and an audit-trail mismatch was new, worse than before the fix.
+
+### Section 2: a synthetic input for a value production resolves elsewhere (PR #104)
+
+Two instances, both a test that passed while observing nothing. A witness drove the Bash guard with
+a synthetic `repo_root` in the payload, but `~+` is `$PWD` and the hook module (then
+`tools/hooks/common.py`, since removed with the leaf hook layer) expanded it from `os.getcwd()`, so
+the anchor pointed wherever pytest started. A spy's frame walk anchored on `os.getcwd()` was handed
+probe modules written into a `tempfile` directory, so it missed on every self-test and fell back
+silently. Both were fixed by moving the process or making the root an argument.
+
+### Section 2: a degradation copied to a caller whose validator refuses it (issue #168)
+
+Copying "a missing file degrades to `""`" from a sibling path: on the new path every value was a
+DECLARED key, and the declared-key validator refuses an empty one, inside `record_launch`, from a
+call the loop did not guard. The loop's own named fail-closed branch was bypassed and the exception
+aborted the conductor. The row that "pinned" the degradation drove the builder and then called the
+validator by hand, so it saw a clean `ValueError` where production saw a `RuntimeError` escaping the
+substep.
+
+### Section 4: smaller episodes
+
+- A test asserting "`language: null` results in dual ownership" (a transcribed measurement) became a
+  pin that rejected the correct fix once the implementation moved to structural reading.
+- Deleting a caller's wiring stayed green at 4 of 5 sites, because the tests pinned the helper.
+- The conductor's tests mock each tool function, so they never traverse the validation layer.
+- PR #55 said "pinned" three rounds running and was broken three ways, the third being "a file and
+  not a directory", a predicate branch nobody had probed.
+- Issue #284 PR-2's rounds 1 and 2 found six rows that could not tell a hardcoded default from the
+  real value, because each asserted the new argument at its default.
+- Issue #424 PR-2 made `derive_build_graph` refuse a toolchain naming no build system, rewrote the 39
+  call sites in `test_codegen_bundle.py` the suite ran, and left the one CUDA build-through row that
+  skips without the compiler driver: red with the driver on PATH, found in round 2 by Codex and the
+  security reviewer independently.
+
+### Section 5: the first mutation check (PR #51)
+
+Among 42 mutants, the survivors, and the tests passing for the wrong reason, were learned only when a
+later round pointed them out.

@@ -14,6 +14,7 @@ Out of scope, each with its owner named rather than restated here:
 - Where knowledge of a concrete target-stack technology may live — `docs/BACKEND_BOUNDARY.md`.
 - How a change to this repository is reviewed — the `spec2science-review-loop` skill under `.claude/skills/`.
 - What a change to the enforcement machinery must satisfy — the `spec2science-enforcement-change` skill under `.claude/skills/`.
+- How a change is measured before it is claimed (the mutation check, the CI-shape suite, gate diffs, recording a figure) — the `spec2science-verification` skill under `.claude/skills/`.
 - Running a trial, and recovering from a failure — `docs/RUNBOOK.md`.
 
 ## Fresh-machine setup
@@ -130,4 +131,4 @@ The cost of that decision, stated rather than left to be discovered: those spell
 - **Verification is performed by a separate persona.** Reusing a generating session to verify its own output is not an optimization with a cost; it is the loss of the property verification exists for. Independence means a fresh inference context that inherits neither the producer's conclusions nor its reasoning. This applies to the workflow's `generate` / `verify` substeps and to a review of a change to this repository alike.
 - **A version identifies content, not a re-run.** Do not bump a version to force re-certification while the content is unchanged; whether a certified output still stands is the derivation key's question (`docs/ORCHESTRATION.md` §13a), and `--rederive` forces a phase without touching any version. A change of REPRESENTATION is a content change and does bump.
 - **Pin what was used, not what will be used.** Model selection uses an unpinned alias so it does not go stale; the record must carry the exact version that actually ran, resolved at run time. A guessed version written into a record is worse than no record.
-- **Measure before asserting.** Do not write a number, a count, or a causal claim into a document, a commit message, or `TODO.md` that was not produced by running something. The verification commands are in the `spec2science-review-loop` and `spec2science-enforcement-change` skills.
+- **Measure before asserting.** Do not write a number, a count, or a causal claim into a document, a commit message, or `TODO.md` that was not produced by running something. The verification commands are in the `spec2science-verification` skill.
