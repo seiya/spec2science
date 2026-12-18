@@ -22623,23 +22623,21 @@ class DurableWorkflowHomesTests(unittest.TestCase):
         python3 -m unittest …`, the command this branch's own commit messages prescribe,
         and had to prune entries out of the operator's real `~/.spec2science/homes` afterwards.
 
-        So this witness leaves the process: it runs classes that rely on the module
+        So this witness leaves the process: it runs a method that relies on the module
         redirect under plain `unittest`, with all three variables cleared and `$HOME`
         pointed at a temporary directory, and asserts that `.spec2science` was not created
         under it AT ALL — not just its `homes/` subtree.
 
-        TWO witness methods, one per half of the question, in ONE subprocess. The backend-home
-        half prepares a codex home (`CodexOrchestrationRuntimeTests`, the ONE private home left
-        since the claude one went in Z4, issue #171) through `_prepare_codex_workflow_home`,
-        reading the homes root straight out of the environment, which is exactly the read
-        this witness is about (`DurableWorkflowHomesTests` has its own `setUp` root and would
-        pass either way). The other half is `init_orchestration`: measured under a fake
-        `$HOME` at `e0bae3d`, the home class created no `.spec2science` at all while
-        `SetStatusIdempotencyTests`, which calls `init_orchestration` without patching
-        `$HOME`, left three `.spec2science/operator_tokens/ssi_*.txt` (issue #133). Naming a
-        method (not the module) also keeps unittest from applying the module's `load_tests`
-        per-test wrapper, so the module redirect is the only guard in force, as it was when
-        whole classes were named.
+        ONE witness method: it prepares a codex home (`CodexOrchestrationRuntimeTests`, the
+        ONE private home left since the claude one went in Z4, issue #171) through
+        `_prepare_codex_workflow_home`, reading the homes root straight out of the
+        environment, which is exactly the read this witness is about
+        (`DurableWorkflowHomesTests` has its own `setUp` root and would pass either way).
+        A second method, `SetStatusIdempotencyTests`'s `init_orchestration` call, was run
+        here once (issue #133) and was dropped: with the module redirect removed it writes
+        nothing under the fake `$HOME`, so it witnessed nothing. Naming a method (not the
+        module) also keeps unittest from applying the module's `load_tests` per-test
+        wrapper, so the module redirect is the only guard in force.
         """
         import subprocess
         repo_root = Path(__file__).resolve().parents[2]
@@ -22648,7 +22646,6 @@ class DurableWorkflowHomesTests(unittest.TestCase):
         targets = [
             f"{module}.CodexOrchestrationRuntimeTests."
             "test_prepare_codex_home_is_private_deterministic_and_reused_from_metadata",
-            f"{module}.SetStatusIdempotencyTests.test_same_terminal_replay_after_full_commit_is_noop",
         ]
         with tempfile.TemporaryDirectory() as td:
             fake_home = Path(td) / "home"
@@ -22669,11 +22666,11 @@ class DurableWorkflowHomesTests(unittest.TestCase):
                 timeout=300)
             self.assertEqual(
                 proc.returncode, 0,
-                f"the witnesses did not pass outside pytest:\n{proc.stderr[-2000:]}")
-            self.assertIn("Ran 2 tests", proc.stderr)
+                f"the witness did not pass outside pytest:\n{proc.stderr[-2000:]}")
+            self.assertIn("Ran 1 test", proc.stderr)
             self.assertFalse(
                 (fake_home / ".spec2science").exists(),
-                "the witnesses wrote into $HOME/.spec2science when run outside pytest: "
+                "the witness wrote into $HOME/.spec2science when run outside pytest: "
                 f"{sorted(p.name for p in (fake_home / '.spec2science').glob('*'))}"
                 if (fake_home / ".spec2science").exists() else "")
 
