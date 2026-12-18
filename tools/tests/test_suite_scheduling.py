@@ -68,9 +68,10 @@ class E2eSelectionTests(unittest.TestCase):
 
     @staticmethod
     def _select(e2e: bool) -> tuple[list[str], list[str]]:
+        # `e2e_b` carries `e2e`, `workflow_e2e_d` only `workflow_e2e`
         items = [SimpleNamespace(name=name, get_closest_marker=lambda mark, n=name: (
-            object() if mark == "e2e" and n.startswith("e2e") else None))
-                 for name in ("unit_a", "e2e_b", "unit_c")]
+            object() if n.startswith(mark + "_") else None))
+                 for name in ("unit_a", "e2e_b", "unit_c", "workflow_e2e_d")]
         dropped: list[str] = []
         config = SimpleNamespace(
             option=SimpleNamespace(), getoption=lambda name: e2e,
@@ -80,10 +81,11 @@ class E2eSelectionTests(unittest.TestCase):
         return [item.name for item in items], dropped
 
     def test_e2e_is_deselected_by_default(self) -> None:
-        self.assertEqual(self._select(False), (["unit_a", "unit_c"], ["e2e_b"]))
+        self.assertEqual(self._select(False), (["unit_a", "unit_c"], ["e2e_b", "workflow_e2e_d"]))
 
     def test_the_option_keeps_it(self) -> None:
-        self.assertEqual(self._select(True), (["unit_a", "e2e_b", "unit_c"], []))
+        self.assertEqual(self._select(True),
+                         (["unit_a", "e2e_b", "unit_c", "workflow_e2e_d"], []))
 
 
 if __name__ == "__main__":

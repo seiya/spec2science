@@ -17,9 +17,6 @@ import yaml
 
 from tools.tests import fake_leaf
 
-# Whole-workflow runs: kept out of the default suite (`--e2e`, docs/DEVELOPMENT.md §Test suite budget).
-pytestmark = pytest.mark.e2e
-
 HARNESS = "infrastructure/infra/harness/harness_fortran_cpu"
 HARNESS_SAFE = "infrastructure__harness_fortran_cpu__0.11.0"
 DSL = "component/numerics/linear_algebra/dense_solve_lu"

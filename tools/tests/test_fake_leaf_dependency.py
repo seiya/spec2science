@@ -35,9 +35,6 @@ from tools.tests.test_fake_leaf import (
     _trace_judging_value,
 )
 
-# Whole-workflow runs: kept out of the default suite (`--e2e`, docs/DEVELOPMENT.md §Test suite budget).
-pytestmark = pytest.mark.e2e
-
 CONSUMER_ID = "dynamics_shallow_water_source_2d_coriolis_doubled"
 CONSUMER = f"component/dynamics/shallow_water/{CONSUMER_ID}"
 CONSUMER_KEY = f"component/{CONSUMER_ID}@0.1.0"

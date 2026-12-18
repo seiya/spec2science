@@ -23,9 +23,6 @@ from tools.leaf_contract import MAX_BUNDLE_REPAIR_TURNS
 from tools.target_profile import load_target_profile
 from tools.tests import fake_leaf, object_cache
 
-# Whole-workflow runs: kept out of the default suite (`--e2e`, docs/DEVELOPMENT.md §Test suite budget).
-pytestmark = pytest.mark.e2e
-
 HARNESS = "infrastructure/infra/harness/harness_fortran_cpu"
 HARNESS_KEY = "infrastructure/harness_fortran_cpu@0.11.0"
 NODE = "dynamics_shallow_water_source_2d_coriolis"

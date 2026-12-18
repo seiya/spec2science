@@ -232,7 +232,7 @@ def main(argv: list[str]) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         junit = Path(tmp) / "junit.xml"
         done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:randomly",
-                               f"--junitxml={junit}", *argv, *ids], check=False)
+                               f"--junitxml={junit}", "--e2e", *argv, *ids], check=False)
         results = _results(junit) if junit.is_file() else {}
     print(f"\n{'row':<5} {'status':<34} observation")
     failed = done.returncode not in (0, 1)  # 1: some test failed, which a row shows

@@ -25,9 +25,6 @@ from tools.tests.test_fake_leaf import (
 )
 from tools.workflow_conductor import WORKSHOP_ROLLOUT_UNREADABLE
 
-# Whole-workflow runs: kept out of the default suite (`--e2e`, docs/DEVELOPMENT.md §Test suite budget).
-pytestmark = pytest.mark.e2e
-
 _PASS = json.dumps({"verification_status": "pass", "issue_severity": "none",
                     "last_fail_reason": None, "findings": []})
 
@@ -36,7 +33,6 @@ _PASS = json.dumps({"verification_status": "pass", "issue_severity": "none",
 #: every disputed test correct; a reviewer passes.
 _STUB = f'''#!/usr/bin/python3
 import json, os, pathlib, sys
-
 args, name = sys.argv[1:], pathlib.Path(sys.argv[0]).name
 if args[:1] == ["--version"]:
     print("0.0.0 (stub)"); sys.exit(0)
