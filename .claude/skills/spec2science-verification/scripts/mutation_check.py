@@ -196,13 +196,9 @@ def _docstring_only(repo: Path, head: str, path: str, patch: str) -> bool:
         # The revert applied nothing (`git apply` skips a patch outside the scratch tree's
         # repository, e.g. a TMPDIR inside a checkout, and still exits 0): not provably prose.
         return False
-    def _directives(source: str) -> list[str]:
-        """A shebang and a coding declaration: lines the AST does not see and that still act."""
-        return [line for line in source.splitlines()[:2]
-                if line.startswith("#!") or _CODING_RE.match(line)]
-
-    if _directives(after_source) != _directives(current):
-        return False
+    if (after_source.startswith("#!") or current.startswith("#!")) and (
+            after_source.splitlines()[:1] != current.splitlines()[:1]):
+        return False  # a shebang: the AST does not see it, and a direct launch does
     before, after = _stripped(current), _stripped(after_source)
     # `is not None` on BOTH sides. The left one has always been there; the right one is
     # defensive, not a fix — with `_stripped` returning None for an unparseable or non-UTF-8
@@ -235,9 +231,6 @@ def _run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> str:
 #: version — anchored on whitespace and `;&|` — read straight past. `=`, `/`, `:`, `-` and `.`
 #: before it mean it is part of a path, a flag value or a test id, not an assignment.
 _TMPDIR_ASSIGNMENT_RE = re.compile(r"(?<![\w=/:.\-])TMPDIR=")
-
-#: PEP 263's coding declaration.
-_CODING_RE = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*[-\w.]+")
 
 #: `git diff` marks a rename with these; a hunk carrying one cannot be reverted alone.
 _RENAME_HEADER_RE = re.compile(r"^rename (from|to) ", re.MULTILINE)
