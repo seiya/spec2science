@@ -9,7 +9,7 @@ green without them.
 Known blind spot: a hunk can be killed and the test still be worthless, if the test passes
 for a different reason than its name claims. Hunk-level reverting cannot see that — pair
 this with a mechanism-level deletion and with checking that each fixture has only one path
-to the outcome it asserts. See the skill's "Before you hand it over (round 0)".
+to the outcome it asserts. See `spec2science-verification` §"The mutation check".
 
 The worktrees are checked out at the range's END COMMIT, so this answers about the COMMIT and
 not about your working tree: an uncommitted test is not there, and the hunk it pins reports
@@ -20,12 +20,12 @@ The checkout is never touched: every mutation happens in a `git worktree` under
 `$TMPDIR` (default: the platform's).
 
 **Both of those are paths the harness chooses, and a suite can be red because of them
-rather than because of your change.** In Spec2Science a scratch root under `/dev/shm` reddens
-the two tests that reason about a write guard over `/dev/shm`. The default worktree
-location used to do the same through its filesystem DEPTH, reddening the hook tests that
-resolve `..` and `~`; issue #84 closed that on 2026-09-02 (the rows build their own
-`$HOME` and checkout now), so of the two levers only the `/dev/shm` one has a live
-instance in this repository today; the depth one has no known instance and is NOT retired.
+rather than because of your change.** In Spec2Science a scratch root under `/dev/shm` once
+reddened the two tests that reasoned about a write guard over `/dev/shm` (they went with the
+leaf hook layer, issue #171). The default worktree location used to do the same through its
+filesystem DEPTH, reddening the hook tests that resolve `..` and `~`; issue #84 closed that
+on 2026-09-02 (the rows build their own `$HOME` and checkout now). Neither lever has a known
+live instance in this repository today, and neither is retired.
 The BASELINE RED message names both, and should: these are CLASSES, and the next test
 that resolves `..` or `~` against the checkout re-arms the second without announcing
 itself. What was measured is this repository at one commit, not the property. The rule behind
@@ -560,8 +560,8 @@ def main() -> int:
     #
     # `gettempdir()`, which honours TMPDIR and falls back to the platform default. It used
     # to default to `/dev/shm`, and that default made this script UNUSABLE with a full-suite
-    # `--test-cmd` in spec2science: two `DevShmWriteBlockTests` rows reason about a write guard
-    # over `/dev/shm`, so putting the job's scratch root inside the path under test made the
+    # `--test-cmd` in spec2science: two `DevShmWriteBlockTests` rows (since removed, issue #171)
+    # reasoned about a write guard over `/dev/shm`, so putting the job's scratch root inside the path under test made the
     # BASELINE red on every run — and the message then told the operator to fix a suite that
     # is green in their own checkout. The general rule the episode teaches: **the harness's
     # own scratch root must not be a path the suite makes assertions about**, and there is no

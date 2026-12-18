@@ -710,8 +710,9 @@ costs. It was corrected twice and was still wrong the third time, so the summary
 replaced by the mechanism: the three independent budgets, each named with its constant and its
 `file:line`, closing with "Read the four constants for the run you are looking at."
 
-That document is in the CLOSED judgment-rule list of `skills/workflow-compile-verify/SKILL.md:25`
-and `skills/workflow-generate-verify/SKILL.md:18`. Both lists end: "The implementation under
+That document was then in the CLOSED judgment-rule list of `skills/workflow-compile-verify/SKILL.md:25`
+and `skills/workflow-generate-verify/SKILL.md:18` (both since deleted: a leaf reads no `SKILL`
+since issue #534 PR-J4-b). Both lists end: "The implementation under
 `tools/` ... must not be read to extract requirements or judgment rules." The cited module holds
 `classify_verify_severity`, which states that in `dev` a `major` or `critical` fail-closes the run
 while a `minor` buys a warm same-phase repair turn — so a verify leaf that follows the instruction

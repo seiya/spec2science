@@ -57,7 +57,7 @@ the case history that tells you how it closed.
   and a `grep` lands on the dead half first.
 - **You have rewritten the same string three times** → the problem is not the rule but the prose
   citing it. Switch to the grep sweep
-  (`.claude/skills/spec2science-enforcement-change/references/verification.md`). **Rewriting one statement
+  (`spec2science-verification` §"Prose and documents"). **Rewriting one statement
   repeatedly is a SWEEP problem, which this row owns; several sites that each state the rule is a
   COUPLING problem, which `spec2science-enforcement-change` rule 3-a owns and states the threshold
   for.** Do not restate its number here — that is the drift this pair is about.
@@ -162,7 +162,7 @@ the case history that tells you how it closed.
   probe has the property it needs** (`assertNotIn(implemented_id, probe)`)
 - **You measured a family and reported the conclusion** → PR #98 did this three times, once per
   round, each time in the commit message that announced the fix. The three families and the
-  one-question check are in `references/mutation-testing.md`. What makes it a distinct sign from
+  one-question check are in `.claude/skills/spec2science-verification/references/mutation-testing.md`. What makes it a distinct sign from
   the substring one above: there a single probe is degenerate and reading it shows that; here every
   probe is individually fine, and only the SET is wrong — nothing in any one of them looks off, so
   it survives review by anyone who reads the test rather than asking what the family spans
@@ -460,7 +460,7 @@ The five that were measured false, in the order they were written and caught:
 
 **And a sixth, which is the reason this section is worth its length: it went into the first version
 of this very entry.** Both #202's body and the first draft here said the loop could not use its own
-round-0 sweep, "three whole-file deletions (no revertible hunk, so `scripts/mutation_check.py`
+round-0 sweep, "three whole-file deletions (no revertible hunk, so `.claude/skills/spec2science-verification/scripts/mutation_check.py`
 exits 1 and answers nothing)". Driven on the range it is about, all three halves are false: a
 whole-file deletion produces an ordinary revertible hunk (the run reports ten and drops them by the
 TEST-FILE filter, which is a different mechanism); with `--paths tools mcp_servers` the run prints
@@ -736,3 +736,62 @@ named the check outside the suite: running the generated model under
 series group only when the series has names, and only a consumer whose series has no column
 shows it.
 
+## A widening fix made an earlier witness vacuous (PR #282)
+
+Moved from `SKILL.md` (2026-12-18).
+
+**Your fix WIDENS what a predicate accepts, to stop a refusal** → every earlier witness whose
+  fixture relied on the old refusal can go vacuous, and it stays green. This is the NARROWS row
+  from the test side: there a check stops catching a defect, here a TEST stops observing its
+  mechanism. PR #282's round 2 made per-turn detection accept "one model row equals `usage`".
+  Round 1's cold-fallback witness used a helper-model envelope, and that envelope now took the
+  new path. The mutant it had been written to kill survived from then on, and its docstring
+  became false; the disclosure round found it. **Criterion: after a widening fix, re-run the
+  witness mutations named in the earlier rounds' commit messages** — they are listed there, and
+  the run takes minutes
+
+## A test class below the `__main__` guard (issue #269)
+
+Moved from `SKILL.md` (2026-12-18).
+
+**You appended a test class to the END of a file** → check where the `if __name__ ==
+  "__main__": unittest.main()` guard sits. A class defined below it is collected by pytest
+  (CI) and by `python3 -m unittest <module>`, and is silently absent under the module's own
+  entry `python3 -m <module>` — the instrument a maintainer reaches for when one file is in
+  question. Issue #269's coupling class shipped that way for six commits and a disclosure
+  reviewer found it by running all three entries and comparing the counts. **Criterion, one
+  command pair**: `python3 -m tools.tests.<module> 2>&1 | grep '^Ran'` against
+  `python3 -m pytest tools/tests/<module>.py --co -q | tail -1`; the two numbers agree or the
+  guard is in the wrong place. This is the file-position case of "name any script, harness or
+  fixture generator the branch committed as review surface" under Stopping conditions
+
+## A coined term written into a document (PR #100)
+
+Moved from `SKILL.md` (2026-12-18). `response_not_an_event_stream` belonged to the HTTP transport, since removed (issue #816 PR H); the rule — grep a new term against the canonical vocabulary — still applies.
+
+**A term you coined for a tool has appeared in a document as if the system used it** → check it
+  against the vocabulary the repository already defines. On PR #100 a reporting script labelled any
+  body it could not parse "body is not an event stream", and that phrase was then written into
+  `docs/ORCHESTRATION.md` as the run's own classification — where
+  `response_not_an_event_stream` is a DIFFERENT thing that fails closed on the first attempt, so
+  the document had one leaf both spending a retry budget and belonging to a class that cannot. **A
+  new term needs one `grep` against the canonical documents before it ships**, and a tool whose
+  output will be transcribed should say what it OBSERVED ("no frames parsed") rather than what it
+  concluded
+
+## Pointers onto a guarded surface (issue #168)
+
+Moved from `SKILL.md` (2026-12-18). The verify `SKILL`s named here were retired when every LLM substep became a `workshop leaf` (issue #534); the rule now lives in `spec2science-enforcement-change` surface 13.
+
+**You DELETED a summary that kept coming out wrong and stated the mechanism instead** → right
+  move, and it has a price: stating a mechanism invites POINTERS, and a pointer onto a guarded
+  surface walks past the guard, because every guard here reads for a token and a `file:line`
+  contains none. `spec2science-enforcement-change` surface 13 owns the rule and the repair; the sign is
+  here because the trigger is a review-loop move — the same rewrite this file's "rewritten the
+  same string three times" row tells you to make. **Criterion: for each pointer the rewrite adds,
+  name what its TARGET holds that this surface forbids.** Issue #168 added four `tools/*.py:<line>`
+  citations plus "read them" to a document both verify `SKILL`s name in a list that forbids reading
+  `tools/`, and the severity allowlist stayed green because no severity VALUE was added. **Nothing
+  in this loop compares the branch to anything but itself, so nothing sees it**: what found it, in
+  round 3, was a corpus count of the citation FORM on the guarded surfaces at both revisions —
+  0 before, 4 after

@@ -1,7 +1,8 @@
 # Recording a measurement so it cannot rot
 
-Moved out of `SKILL.md` verbatim (2026-08-25). `SKILL.md` round 0 item 2 keeps the four rules;
-this file keeps the episodes that produced them.
+Moved out of `spec2science-review-loop`'s `SKILL.md` verbatim (2026-08-25). The rules are now
+`SKILL.md` §Recording a measurement in this skill; this file keeps the episodes that produced them.
+"`SKILL.md` §Before you hand it over item 2" below names that section's former place.
 
 2. **Do not type measured values by hand; generate them from the artifact you measured.** Keeping
    "a list of every place you wrote a number, re-measured at the end" is not enough — in PR #66 I
@@ -137,7 +138,7 @@ PR #116 shape without the exception.
 It was caught one command later, by re-reading the file, which is the rule's own remedy. The commit
 had already been made.
 
-**Why the rule did not fire.** It lives in `SKILL.md` §"Before you hand it over" item 2, under the
+**Why the rule did not fire.** It lived in `SKILL.md` §"Before you hand it over" item 2, under the
 heading *"Do not type measured values by hand; generate them from the artifact you measured"*, and
 every episode under it is about NUMBERS. This edit was two paragraphs of prose about what a scanned
 set contains. I had read the section that session — for the measurement rules — and did not connect
@@ -291,3 +292,41 @@ which ran `git diff origin/main...HEAD -U0` on the two pin files and found one r
 the `build-5` entry, whose digest reappears as `build-5@1812c09e`. A round-3 reviewer had
 separately diffed each tuple's members at both revisions and confirmed that every bumped
 version had a moved member and that the two untouched constants had none.
+
+## Episodes moved from SKILL.md (2026-12-18)
+
+These sat in `spec2science-review-loop`'s round 0; `SKILL.md` §Recording a measurement and §The
+suite and the CI-shape run keep the rules.
+
+### Eight unsubstituted placeholders under "no longer typed" (PR #98)
+
+PR #98 escalated to scripted substitution after four hand-typed numbers came out wrong. The very
+next commit shipped with eight unsubstituted `{PLACEHOLDER}` tokens in its message, directly under
+the sentence saying the numbers were no longer typed: an f-string ate the doubled braces.
+
+### A correction made to a generated file's output (PR #629)
+
+PR #629 rendered a spec's `tests.md` from a scratch template. Round 0 patched two wrong numbers in
+the render step's output; the next render re-read the template and both errors came back, and a
+round-1 reviewer found them as new findings.
+
+### A SHA nothing produced (PR #282)
+
+The PR body named a round-3 range starting at a SHA that exists nowhere.
+
+### A comment-only commit and a drift pin (PR #257)
+
+A three-line comment commit touched a file a derivation transformation tuple hashes. Its message
+said the sweep was closed while the suite was red on that pin until the next round found it.
+
+### A language name in a docstring and the token ratchet (issue #316 PR-1)
+
+A prose-only fix commit wrote a language's name into a gate's docstring. The drift file and the
+per-file suites were run; four commits went by with the full suite red on `TokenRatchetTests` until
+the next full run.
+
+### `pytest … | tail -1 && git commit` (issue #799 follow-up, PR #801)
+
+In round 2 a re-pin edit pushed `RUNNER_OUTPUT_CONTRACT.md` past its size ceiling, the summary line
+read `1 failed`, and the `&&` committed anyway, because the pipeline's status was `tail`'s. The
+commit was amended before the push.

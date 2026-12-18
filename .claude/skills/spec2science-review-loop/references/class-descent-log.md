@@ -616,3 +616,60 @@ new row's absence. Fixed in `dcdd5604` by selecting rows by label and keeping th
 last, with cases of its own. The sign is the fourth form in SKILL.md's "what CHECK went with
 what was deleted" paragraph.
 
+## Issue #175 — a guarantee lost by relocation
+
+Moved from `SKILL.md` (2026-12-18).
+
+**Read "deleted" widely: a guarantee is lost by RELOCATION as often as by deletion, and that
+form has no diff to point at.** On issue #175 a fact moved out of the structure an existing
+comparison reads — the adopted `profile` left the dependency sidecar's `all_nodes` for a key of
+its own, while the R6-lite freshness signature reads `all_nodes` — so the check still ran, still
+passed, and stopped seeing a whole class of change. Nothing was removed; a key was ADDED. Asking
+the axis for "a check that was narrowed away" would have missed it, so ask for **a check that
+still runs and now covers less**, and give the reviewer the old revision to run the old defect
+against: red-then-GREEN is the finding whether the cause was a narrowing, a deletion, or a move.
+
+## Codex clean has never meant the round was clean
+
+Moved from `SKILL.md` (2026-12-18).
+
+**Do not make "Codex is clean" a stopping condition** — as a condition it becomes a motive to
+relaunch a Codex you have no budget for. Clean has come back twice, and BOTH times the same round's
+subagent work was not: on PR #67 two subagents produced unwitnessed mechanisms, over-refusals and an
+abandoned mirror, and on issue #153 the blank-slate subagent sharing that round returned four
+findings, one of them a guard whose test family could not fail. On TODO:269 Codex was clean in round
+2 and round 3 found a mechanism with no behavioural witness at all.
+
+## Text only a maintainer reads — why it earns no round
+
+Moved from `SKILL.md` (2026-12-18).
+
+**Text only a maintainer reads gets no ROUND of its own**, which is a statement about the budget
+  and not about whether it is fixed. `TODO.md`, `references/`, a skill file, a commit-message body:
+  correct a defect there in the commit that notices it — "false evidence" keeps it in the fix list
+  — but it never advances or resets a stopping condition and never justifies spending a budgeted
+  round. These are the files where a round can always find one more thing, and measured over one
+  month `TODO.md` alone took more than an order of magnitude more commits than `spec/` did
+
+## PR #98 — the residue list read as a completeness claim
+
+Moved from `SKILL.md` (2026-12-18).
+
+**Your own RESIDUE list rots the same way, and nothing above covers it.** A published "what this
+  does not catch" list is read as a completeness claim — `docs/RUNBOOK.md` pointed an operator at
+  one — so re-verify every entry each round, in BOTH directions: an entry that is no longer residue,
+  and a route the list calls covered that is not. On PR #98 the list omitted its largest member for
+  two rounds and asserted the interpreter route was covered for three, and round 5 established that
+  route was the widest gap on the branch
+
+## PR #98 — a neighbouring guard's remedy steered onto the open route
+
+Moved from `SKILL.md` (2026-12-18). `forbid_python_inline_write` was a leaf-layer hook, since removed with the leaf hook layer (Z4, issue #171); the rule — read the neighbouring remedies when you add a refusal — still applies.
+
+**When the change ADDS A REFUSAL, read the remedy texts of the neighbouring guards.** A sibling's
+remedy can steer the refused party straight onto the route you did not close, and then the hole is
+not in your rule but in what the surrounding system tells someone to do instead. On PR #98 the new
+refusal's own residue was "a writer inside a script FILE handed to an interpreter" — and
+`forbid_python_inline_write`'s block text says "use a real script file (`python3 script.py`)", over
+an allow-list entry that permits exactly that and a leaf-read document that teaches it. Three
+sources agreeing on a route none of them guards is not something any single-file review sees.

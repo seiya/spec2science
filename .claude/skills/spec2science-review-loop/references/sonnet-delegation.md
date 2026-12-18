@@ -58,7 +58,7 @@ run** rather than accounting for them — the instruction that keeps paying.
 Its one substantive contribution was a REFUSAL, and it is data point five of the same kind:
 handed a checklist item asserting a sweep was vacuous, it mutated the SUBJECT instead of the test
 and reported RED, contradicting the up-model security axis that had reported the opposite
-(`references/mutation-testing.md`).
+(`.claude/skills/spec2science-verification/references/mutation-testing.md`).
 
 **12. Attack checklist (round 3, blank-slate).** The security-bypass axis, converted from an
 open-ended brief into seventeen NAMED mutations across three mechanisms plus five over-refusal
