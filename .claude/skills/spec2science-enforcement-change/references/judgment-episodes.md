@@ -870,6 +870,10 @@ reader surfaces so the check is red in both directions (issue #269). The live in
 reorganisation: `tools/tests/test_leaf_wiring.py` `_RUBRIC_POINTER_SURFACES` and
 `test_compile_severity_rubric_states_every_verdict_severity_at_its_own_bullet`, and
 `tools/tests/test_leaf_verify.py::test_severity_rubric_states_every_verdict_severity_at_its_own_bullet`.
+`_RUBRIC_POINTER_SURFACES` and its row (`test_every_routing_statement_points_at_the_severity_rubric`)
+were deleted in stage 3 of the test-suite trim: the surfaces it read (`WORKFLOW_CORE.md`,
+`GLOSSARY.md`, `ORCHESTRATION.md`) are documents no leaf reads (`docs/DEVELOPMENT.md` §Test suite
+budget). The two enumeration rows remain.
 
 The trap count in `SKILL.md`'s prose was wrong twice, both times by addition: "four" over five
 bullets until issue #143 added the sixth, then "ten" over eleven when issue #180 added the
