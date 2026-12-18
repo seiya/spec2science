@@ -66,8 +66,9 @@ python3 .claude/skills/spec2science-verification/scripts/mutation_check.py \
   `~/.cache/mutation-check`); the runner stops the command's process group on completion,
   timeout, Ctrl+C and SIGTERM. A detached child can keep its old working directory.
 - **`--jobs`**: hunks run in parallel worktrees, `min(cores - 2, 4)` by default, never more than
-  the hunk count; pass as many jobs as the host allows. **Re-run serially (`--jobs 1`) any kill
-  that only a parallel run reported before you bank it**, surprising or not.
+  the hunk count; pass as many jobs as the host allows. **Re-run serially (`--jobs 1`, and no `-n` in
+  either test command) any kill that only a parallel run reported before you bank it**, surprising
+  or not.
 - **Pass `-x` only with a `--test-cmd` whose baseline is green.** **Never put a `TMPDIR=` prefix in
   either test command** — each job has its own temp root, a prefix collapses them, and failures that
   belong to no hunk are scored `killed` (the script refuses it at more than one job, exit 2).
@@ -79,10 +80,10 @@ python3 .claude/skills/spec2science-verification/scripts/mutation_check.py \
   **so read the hunk count**. 1 = an unannotated survivor, an inconclusive or skipped hunk, or a
   change with no revertible hunk. 2 = the run cannot be trusted (red baseline, baseline
   `--timeout`, unresolvable range, `--repo` that is not one, `TMPDIR=` with several jobs).
-- **The author's sweep: never wrap the script in `timeout` or pipe it into `tail`. Run it in the
-  background with output redirected to a file and read the exit code the script returned.** A
-  whole-suite sweep runs for many minutes. A reviewer runs the script only with a narrow
-  `--test-cmd`, foreground and bounded (`spec2science-review-loop` §"Processes and shared
+- **Never wrap the script in `timeout` or pipe it into `tail`, author or reviewer: redirect its
+  output to a file and read the exit code the script returned.** The author's whole-suite sweep
+  runs for many minutes, so run it in the background. A reviewer runs the script only over a
+  narrow `--range` / `--test-cmd`, bounded by the script's own `--timeout` (`spec2science-review-loop` §"Processes and shared
   resources"). **After any interrupted run, `git worktree list` before the next one**
   (→ references/mutation-testing.md §"A foreground bound killed a sweep").
 

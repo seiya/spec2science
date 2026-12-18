@@ -359,7 +359,7 @@ once a warm retry under its message converges (L174).
   the branches by what the observation can tell apart (issue #316).
 - **Name every reader of the message and the end each keeps** (`_leaf_failure_summary` keeps the last
   400 characters of stderr); put the tag and remedy there, and pin it with a row over a quoted output
-  longer than the cut (issue #680 PR-2).
+  longer than the cut that asserts the reader's view (the summary), not the raw message (issue #680 PR-2).
 - **A remedy naming `--rederive <phase>` must name every phase it has to re-run**, since a re-derived
   phase that reproduces its bytes moves no downstream key; run the remedy on a byte-identical
   reproduction first (issue #333 PR-2). Any prose saying "X re-derives Y" is true only when X's

@@ -35,7 +35,7 @@ resolves them).
 - **Read `git show --stat` before writing the message and name every file**: a file the message
   omits is a file the round does not attack (issue #142).
 - **One file edited for two findings: stage a partial patch with `git apply --cached`
-  (`spec2science-verification` `references/procedures.md` §"Tidying tangled commit history"), or
+  (`spec2science-verification/references/procedures.md` §"Tidying tangled commit history"), or
   commit in the order it was edited** — interactive staging is unavailable (issue #169; nothing
   detects the swap).
 - **A commit that changes what a suite row compares against (a `spec` signature, a contract
@@ -44,7 +44,8 @@ resolves them).
 - **Do not rewrite pushed or built-on history to tidy it**; say in a later commit which work is
   where, and cite only SHAs that resolve in a clone.
 - **After a hand-resolved cherry-pick, read `git diff --cached` against the message and continue
-  WITH the editor**; before the push, read every picked message for claims about code another
+  (`git -c core.editor=true cherry-pick --continue`), then fix the message with
+  `git commit --amend --only -F <msgfile>` before the next pick** (no interactive editor here); before the push, read every picked message for claims about code another
   group touched (→ `references/round-conduct.md` §"Hand-resolved cherry-picks keep the agent's message").
 - **A clean pick keeps measurements of the agent's branch.** Brief implementing agents to write a
   suite figure as "on `<branch>` at `<sha>`", cite own commits by subject, cite the record not a
@@ -156,8 +157,10 @@ Hand these over as named mechanisms; the prose rule alone was broken four times
 - **No `run_in_background`, `sleep`, `until`, `while … done` polling, `pgrep` loops or `&`; foreground
   commands with a bounded `timeout`; never the whole suite in one command; no unscoped `pkill`;
   delete what you create in `/tmp`. "If a sweep would not fit, shrink it and say what you cut."**
-  A reviewer mutates by hand, or runs `mutation_check.py` only with a narrow `--test-cmd`, in the
-  foreground and bounded; never a whole-suite script sweep — that is the author's round 0.
+  A reviewer mutates by hand, or runs `mutation_check.py` only over a narrow `--range` /
+  `--test-cmd`, bounded by the script's own `--timeout` (never an outer `timeout` or `| tail`),
+  output to a file, the script's own exit code read, `git worktree list` afterwards; never a
+  whole-suite script sweep — that is the author's round 0.
 - **The DEV hook refuses any command containing a sleep-based wait**
   (`tools/hooks/dev_session_hygiene.py`), an edit included: a blocking fixture uses
   `exec /usr/bin/tail -f /dev/null`, a long edit goes through Write.
