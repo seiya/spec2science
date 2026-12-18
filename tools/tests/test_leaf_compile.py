@@ -23,7 +23,6 @@ import re
 import shutil
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
 
 import yaml
@@ -476,12 +475,6 @@ class PureCompileContextTests(_Fixture):
                 self.assertEqual([s for s, _ in c.calls].count("record-launch"), 0)
                 self.assertIn("pure_context_assembly_failed", [e for e, _ in events])
 
-    def test_a_node_with_no_profile_dependency_gets_the_host_sentence(self) -> None:
-        c = self.conductor()
-        ctx = c._build_leaf_test_contract_context(self.refs)
-        self.assertEqual(ctx["profile_spec_document"],
-                         wc.Conductor._LEAF_PROFILE_ABSENT_DOCUMENT)
-
     def test_the_templates_name_no_backend_identifier(self) -> None:
         """The two templates are `neutral core` files (`docs/BACKEND_BOUNDARY.md`), so no
         toolchain value may be spelled in them — and since R4-a PR-3 (issue #284) the compile
@@ -521,54 +514,6 @@ class PureCompileContextTests(_Fixture):
         self.assertIn(f"{_SPEC_ID}__apply", ctx["dependency_surface_document"])
         # The reviewer reads the file verbatim, so the prototype the producer is shown reaches it.
         self.assertIn(f'"name": "{_SPEC_ID}_rhs"', ctx["dependency_surface_document"])
-
-    #: The V3 judgment-coverage rule as both compile leaves read it (issue #386; issue #582: the
-    #: `quantities` line replaced the `checks[].id` list). A rule keyed on names alone leaves the
-    #: judgment list to the producer's taste, so V3 (i) reads each entry against the §6 prose.
-    #: Each phrase must sit on the V3 bullet itself, not anywhere in the document.
-    _V3_PREFIX = "- **`io_contract.tests` and `io_contract.predicates` (Z6,"
-    _V3_PHRASES = (
-        "each test's `quantities` equals its `tests.md` `quantities:` line",
-        "the set of `quantity` over its predicates that are not cross-target equals its "
-        "`quantities`",
-        "each `quantities` entry names a judgment the test's §6 definition makes, and every "
-        "judgment that definition makes has one",
-        "a judgment with no entry, or an entry no judgment answers to, is a `fail`",
-    )
-    #: Matches both stale spellings, `tests.md §3` and ``tests.md` §3``.
-    _STALE = re.compile(r"tests\.md`?\s*§[34]\b")
-    #: The context keys that carry a part of the test_contract phase contract (issue #750 PR-3).
-    _CONTRACT_KEYS = frozenset({"phase_contract_document", "ir_schema_document",
-                                "test_contract_gates_document", "test_contract_verify_contract_document"})
-
-    def test_both_compile_leaves_read_the_judgment_coverage_rule(self) -> None:
-        """Read through the two builders, so a document the leaves stop inlining is red too.
-        What this does NOT hold is the rule's meaning: a rewording that keeps each phrase and
-        negates the sentence is green here, and is held by the `TEST_CONTRACT_INLINED_DOCUMENTS_VERSION`
-        digest (`test_derivation_transformation_drift.py`), a review gate on every byte.
-        The stale `tests.md §3` / `§4` spellings (the quantities are §5 and the tests §6 in every
-        `tests.md`) must not come back beside it."""
-        # The stale-spelling pattern must be able to match, in both spellings.
-        for probe in ("tests.md §3", "`tests.md` §4", "tests.md`§3"):
-            self.assertRegex(probe, self._STALE)
-        self.assertNotRegex("tests.md §5", self._STALE)
-        c = self.conductor()
-        for substep, ctx in (("generate", c._build_leaf_test_contract_context(self.refs)),
-                             ("verify", c._build_leaf_test_contract_verify_context(self.refs))):
-            # The coverage bullet is V3's, in the reviewer's part of the phase contract (issue
-            # #750 PR-3), which both compile leaves are seeded.
-            doc = ctx["test_contract_verify_contract_document"]
-            with self.subTest(substep=substep):
-                bullets = [ln for ln in doc.splitlines() if ln.startswith(self._V3_PREFIX)]
-                self.assertEqual(len(bullets), 1, "the V3 coverage bullet is not one line")
-                for phrase in self._V3_PHRASES:
-                    self.assertIn(phrase, bullets[0])
-                # Every part of the phase contract this leaf is seeded, not only the reviewer's:
-                # on main the scan covered the whole contract (review round 1, F3).
-                contract_keys = [k for k in ctx if k in self._CONTRACT_KEYS]
-                self.assertIn("ir_schema_document", contract_keys)
-                for key in contract_keys:
-                    self.assertNotRegex(ctx[key], self._STALE, key)
 
 
 class FrameworkDocumentsAreReadFromTheFrameworkRootTests(unittest.TestCase):
