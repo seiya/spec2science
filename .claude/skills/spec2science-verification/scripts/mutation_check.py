@@ -791,10 +791,12 @@ def main() -> int:
             print(f"\nAnd {len(hunkless)} change(s) listed at the top had no revertible hunk, "
                   f"so nothing above is a verdict about them.")
         if prose:
-            print("\nA prose-only hunk — comments, docstrings — changes no behaviour, so it "
-                  "is not run and is labelled so it does not read as a finding. Only Python is "
-                  "classified this way, by comparing ASTs; in any other file type a prose hunk "
-                  "is run and reported unlabelled.")
+            print("\nA prose-only hunk — comments, docstrings — leaves the AST unchanged, so it "
+                  "is not run and is labelled so it does not read as a finding. A test that reads "
+                  "source text (the backend-boundary token ratchet, a digest over source, "
+                  "`__doc__`) can still see one: when a hunk is there for such a test, run that "
+                  "test by hand. Only Python is classified this way; in any other file type a "
+                  "prose hunk is run and reported unlabelled.")
         if real:
             print(f"\n{len(real)} unexplained survivor(s). Either the behavior has no pin, or "
                   "an existing test kills it for a different reason. Both are worth knowing "

@@ -39,7 +39,8 @@ Pass it before review and before committing a fix: revert the fix one hunk at a 
 the tests FAIL. **Keep a sweep to minutes**: `--witness-cmd` names the regression tests,
 `--test-cmd` only the files that cover the touched code (never `tools/tests` whole, never the
 `e2e` tier except as a witness for a hunk only it sees), `--jobs` as many as the host allows.
-Python hunks whose AST does not change (comments, docstrings) are not run. A sweep that needs
+Python hunks whose AST does not change (comments, docstrings) are not run; a hunk there for a
+test that reads source text (the token ratchet, a digest over source) is checked by hand. A sweep that needs
 most of an hour is a sign the covering tests are too slow — fix those (`docs/DEVELOPMENT.md`
 §Test suite budget). A round spent on a reviewer telling you the tests are weak is waste (PR #51: the
 survivors among 42 mutants were learned only from a later round).
