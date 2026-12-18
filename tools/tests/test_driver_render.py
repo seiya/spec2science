@@ -3915,27 +3915,6 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
                     for name in reference:
                         self.assertEqual(got[name], reference[name], name)
 
-    def test_the_fixture_irs_pass_gates_n_and_o_and_the_harness_pin(self) -> None:
-        """Each fixture IR is one `TestContract.static` admits (gates (a)-(n), and gate (o) against its
-        `tests.md` line), and the fixture harness publishes what the renderer pins against the
-        real `harness_fortran_cpu_mpi@0.4.0` §5.1 (plan B §8 (k))."""
-        from tools.validate_pipeline_semantics import _distribute_line_violations
-        spec = (SAMPLE_ROOT / "spec/infrastructure/infra/harness/harness_fortran_cpu_mpi/"
-                       "controlled_spec.md").read_text()
-        block = yaml.safe_load(spec.split("### 5.1", 1)[1].split("```yaml", 1)[1].split("```", 1)[0])
-        signatures = [{"symbol": t["name"], "signature": t} for t in block["types"]] + [
-            {"symbol": p["name"], "signature": p} for p in block["procedures"]]
-        source = (MPI_DATA / f"{MPI_HARNESS}_model.f90").read_text()
-        for sid, builder in MPI_FIXTURES.items():
-            with self.subTest(sid=sid):
-                ir = builder()
-                kind = ir["meta"]["spec_kind"]
-                self.assertEqual(pe.drive_violations(ir, kind=kind), [])
-                self.assertEqual(_distribute_line_violations(
-                    MPI_DATA / f"{sid}.tests.md", ir, kind=kind), [])
-                f_runner.assert_harness_pin(ir, sid, MPI_HARNESS, signatures, source,
-                    harness_provides=provides_for(MPI_HARNESS))
-
     def test_the_singleton_is_the_serial_driver(self) -> None:
         """On `(1, 1)` every case is replicated (B6), so the distributed binary bare writes what
         the serial driver over the single-process harness writes, `cells_updated` included."""
@@ -3967,35 +3946,6 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
             replicated = self._build(ir).run((2, 1))
         self.assertEqual(replicated.rc, 0, replicated.stderr[-1000:])
         self.assertEqual(replicated.snapshots()["c6.json"]["w"], [6.0] * 6)
-
-    def test_a_one_cell_block_under_a_two_cell_ghost_is_distributed(self) -> None:
-        """B6's threshold has no `ghost` term: model (1)'s 6x4 case with `ng = 2` is distributed
-        under `(1, 4)`, one cell per block along y. That it then agrees with the singleton (the
-        margin is sliced from the global array) is `test_agree_fx_recon_checked`'s: it runs every
-        case of model (1), `c6x4` among them, on `(1, 4)` under the checked
-        flags, against the singleton. This row built and ran that again; it keeps the half no
-        agreement row asserts, that the case IS distributed there, and that the agreement rows
-        do run that grid (the case's presence is the `next` below)."""
-        ir = recon_ir()
-        case = next(c for c in ir["case"]["test_case_set"] if c["case_id"] == "c6x4")
-        self.assertTrue(runner_ir.distribute_plan(ir, case, (1, 4)))
-        self.assertIn((1, 4), CHECKED_GRIDS)
-
-    def test_the_rendered_table_lists_each_grid_once_and_no_wider_than_the_dry_render(self) -> None:
-        target = _mpi_target()
-        target["execution"]["sweep"]["grids"] = [[2, 2], [4, 1], [1, 1], [4, 1]]
-        self.assertEqual(runner_ir.distribute_grids(target), ((2, 2), (4, 1), (1, 1)))
-        text = f_runner.render_runner(recon_ir(), "fx_recon", MPI_HARNESS, target=target,
-            harness_provides=provides_for(MPI_HARNESS))
-        self.assertEqual(text.count("if (p1 == 4 .and. p2 == 1) grid_known = .true."), 1)
-        dry = f_runner.render_runner(recon_ir(), "fx_recon", MPI_HARNESS,
-                                     target=f_runner._DRY_RUN_TARGET,
-                                         harness_provides=provides_for(MPI_HARNESS))
-        self.assertIn("if (p1 == 1 .and. p2 == 1) grid_known = .true.", dry)
-        self.assertNotIn("p1 == 2", dry)
-        width = max(len(line) for line in dry.splitlines())
-        self.assertLessEqual(max(len(line) for line in _mpi_runner_text("fx_recon")
-                                 .splitlines()), width)
 
     def _driver_defect_fails_a_grid(self, sid: str, label: str, old: str, new: str) -> None:
         """Plan B §5's driver defects (`_DRIVER_DEFECTS`, one row each), each seeded into the
@@ -4236,37 +4186,6 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
         self.assertEqual(run.rc, 0, run.stderr[-2000:])
         self.assertEqual(set(build.verdict(run).values()), {"pass"})
         self.assertEqual(len(build.verdict(run)), 7)
-
-    def test_the_public_statement_wraps_past_88_characters_and_not_at_88(self) -> None:
-        """Issue #613 review round 2: the renderer continues the procedure module's `public ::`
-        statement once it is longer than 88 characters (the whole statement, not the export
-        list). The two probes straddle that width: `n` procedures whose dummy is `width` long
-        make a statement of `n * (width + 11) + 8` characters, 88 for two procedures of dummy
-        width 29 (one line) and 89 for three of width 16 (continued). A width other than 88
-        moves one of them."""
-        for n, width, expected in ((2, 29, 88), (3, 16, 89)):
-            with self.subTest(statement=expected):
-                ir = many_procedures_ir(n)
-                dummy = "r" * width
-                for sig in ir["public_api"]["signatures"]:
-                    sig["signature"]["args"] = [{**arg, "name": dummy} if arg["name"] == "rhs"
-                                                else arg for arg in sig["signature"]["args"]]
-                for entry in ir["drive"]["step"]:
-                    entry["arguments"][dummy] = entry["arguments"].pop("rhs")
-                self.assertEqual(pe.drive_violations(ir, kind="component"), [])
-                lines = f_runner.render_runner(
-                    ir, "fx_lst", "harness_fortran_cpu", target=CPU,
-                        harness_provides=provides_for("harness_fortran_cpu")).splitlines()
-                first = next(i for i, line in enumerate(lines)
-                             if line.startswith("  public :: driver_"))
-                end = first
-                while lines[end].endswith(" &"):
-                    end += 1
-                statement = " ".join(line.strip().removesuffix(" &")
-                                     for line in lines[first:end + 1])
-                self.assertEqual(len(statement), expected, statement)
-                self.assertEqual(end - first + 1, 1 if expected <= 88 else 2,
-                                 lines[first:end + 1])
 
     @staticmethod
     def _rank3_exchange_model(layout: str) -> str:
@@ -4512,6 +4431,93 @@ class DistributedDriverEndToEndTest(unittest.TestCase):
                 self.assertEqual(single.rc, 0, single.stderr[-1000:])
                 found = self._first_disagreement(build, single.snapshots())
                 self.assertEqual(found is None, agrees, found)
+
+
+class DistributedDriverRenderTest(unittest.TestCase):
+    """The distributed driver's rendering and fixture gates, which need no launcher or compiler
+    (split from `DistributedDriverEndToEndTest`, which is in the `e2e` tier)."""
+
+    def test_the_fixture_irs_pass_gates_n_and_o_and_the_harness_pin(self) -> None:
+        """Each fixture IR is one `TestContract.static` admits (gates (a)-(n), and gate (o) against its
+        `tests.md` line), and the fixture harness publishes what the renderer pins against the
+        real `harness_fortran_cpu_mpi@0.4.0` §5.1 (plan B §8 (k))."""
+        from tools.validate_pipeline_semantics import _distribute_line_violations
+        spec = (SAMPLE_ROOT / "spec/infrastructure/infra/harness/harness_fortran_cpu_mpi/"
+                       "controlled_spec.md").read_text()
+        block = yaml.safe_load(spec.split("### 5.1", 1)[1].split("```yaml", 1)[1].split("```", 1)[0])
+        signatures = [{"symbol": t["name"], "signature": t} for t in block["types"]] + [
+            {"symbol": p["name"], "signature": p} for p in block["procedures"]]
+        source = (MPI_DATA / f"{MPI_HARNESS}_model.f90").read_text()
+        for sid, builder in MPI_FIXTURES.items():
+            with self.subTest(sid=sid):
+                ir = builder()
+                kind = ir["meta"]["spec_kind"]
+                self.assertEqual(pe.drive_violations(ir, kind=kind), [])
+                self.assertEqual(_distribute_line_violations(
+                    MPI_DATA / f"{sid}.tests.md", ir, kind=kind), [])
+                f_runner.assert_harness_pin(ir, sid, MPI_HARNESS, signatures, source,
+                    harness_provides=provides_for(MPI_HARNESS))
+
+    def test_a_one_cell_block_under_a_two_cell_ghost_is_distributed(self) -> None:
+        """B6's threshold has no `ghost` term: model (1)'s 6x4 case with `ng = 2` is distributed
+        under `(1, 4)`, one cell per block along y. That it then agrees with the singleton (the
+        margin is sliced from the global array) is `test_agree_fx_recon_checked`'s: it runs every
+        case of model (1), `c6x4` among them, on `(1, 4)` under the checked
+        flags, against the singleton. This row built and ran that again; it keeps the half no
+        agreement row asserts, that the case IS distributed there, and that the agreement rows
+        do run that grid (the case's presence is the `next` below)."""
+        ir = recon_ir()
+        case = next(c for c in ir["case"]["test_case_set"] if c["case_id"] == "c6x4")
+        self.assertTrue(runner_ir.distribute_plan(ir, case, (1, 4)))
+        self.assertIn((1, 4), CHECKED_GRIDS)
+
+    def test_the_rendered_table_lists_each_grid_once_and_no_wider_than_the_dry_render(self) -> None:
+        target = _mpi_target()
+        target["execution"]["sweep"]["grids"] = [[2, 2], [4, 1], [1, 1], [4, 1]]
+        self.assertEqual(runner_ir.distribute_grids(target), ((2, 2), (4, 1), (1, 1)))
+        text = f_runner.render_runner(recon_ir(), "fx_recon", MPI_HARNESS, target=target,
+            harness_provides=provides_for(MPI_HARNESS))
+        self.assertEqual(text.count("if (p1 == 4 .and. p2 == 1) grid_known = .true."), 1)
+        dry = f_runner.render_runner(recon_ir(), "fx_recon", MPI_HARNESS,
+                                     target=f_runner._DRY_RUN_TARGET,
+                                         harness_provides=provides_for(MPI_HARNESS))
+        self.assertIn("if (p1 == 1 .and. p2 == 1) grid_known = .true.", dry)
+        self.assertNotIn("p1 == 2", dry)
+        width = max(len(line) for line in dry.splitlines())
+        self.assertLessEqual(max(len(line) for line in _mpi_runner_text("fx_recon")
+                                 .splitlines()), width)
+
+    def test_the_public_statement_wraps_past_88_characters_and_not_at_88(self) -> None:
+        """Issue #613 review round 2: the renderer continues the procedure module's `public ::`
+        statement once it is longer than 88 characters (the whole statement, not the export
+        list). The two probes straddle that width: `n` procedures whose dummy is `width` long
+        make a statement of `n * (width + 11) + 8` characters, 88 for two procedures of dummy
+        width 29 (one line) and 89 for three of width 16 (continued). A width other than 88
+        moves one of them."""
+        for n, width, expected in ((2, 29, 88), (3, 16, 89)):
+            with self.subTest(statement=expected):
+                ir = many_procedures_ir(n)
+                dummy = "r" * width
+                for sig in ir["public_api"]["signatures"]:
+                    sig["signature"]["args"] = [{**arg, "name": dummy} if arg["name"] == "rhs"
+                                                else arg for arg in sig["signature"]["args"]]
+                for entry in ir["drive"]["step"]:
+                    entry["arguments"][dummy] = entry["arguments"].pop("rhs")
+                self.assertEqual(pe.drive_violations(ir, kind="component"), [])
+                lines = f_runner.render_runner(
+                    ir, "fx_lst", "harness_fortran_cpu", target=CPU,
+                        harness_provides=provides_for("harness_fortran_cpu")).splitlines()
+                first = next(i for i, line in enumerate(lines)
+                             if line.startswith("  public :: driver_"))
+                end = first
+                while lines[end].endswith(" &"):
+                    end += 1
+                statement = " ".join(line.strip().removesuffix(" &")
+                                     for line in lines[first:end + 1])
+                self.assertEqual(len(statement), expected, statement)
+                self.assertEqual(end - first + 1, 1 if expected <= 88 else 2,
+                                 lines[first:end + 1])
+
 
 
 class CompileCacheTest(unittest.TestCase):

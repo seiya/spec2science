@@ -615,6 +615,7 @@ class _SeriesChunkRows:
         self.assertEqual(chunks(self.clean[-1]), [f"{CASE}__{i}.json" for i in range(3)])
 
 
+@pytest.mark.e2e
 class FortranCpuCaptureGroupTests(_CaptureGroupRows, _SeriesChunkRows, unittest.TestCase):
     harness = staticmethod(_fortran_cpu)
 
