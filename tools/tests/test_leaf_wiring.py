@@ -986,14 +986,11 @@ class PureRenderTests(unittest.TestCase):
         ("tools/prompt_templates/parallel_combination/source_review_verify.txt", None, None),
         ("tools/prompt_templates/backends/language/fortran/source_review_verify_harness.txt",
          None, None),
-        # Round 5 found the tuple short of its own docstring twice over.
-        # `RUNNER_OUTPUT_CONTRACT.md` is force-read by every non-M3c `generate` leaf, and
-        # `docs/RUNBOOK.md` is named by `skills/workflow-generate-verify/SKILL.md:18` in the
-        # closed list of canonical judgment-rule sources for the agentic reviewer — and this
-        # branch put a severity-bearing entry into it. Both carried zero hand-assignments, so
-        # this is a growth bound; the docstring had stated it as a closed one.
+        # `RUNNER_OUTPUT_CONTRACT.md` is force-read by every non-M3c `generate` leaf. It carries
+        # zero hand-assignments, so this is a growth bound. (`docs/RUNBOOK.md` was swept here
+        # too while a SKILL handed it to the agentic reviewer; that SKILL went with the agentic
+        # leaf, no leaf reads the runbook, and stage 3 of the test-suite trim dropped it.)
         ("docs/workflow/RUNNER_OUTPUT_CONTRACT.md", None, None),
-        ("docs/RUNBOOK.md", None, None),
         # The escalate diagnostician (issue #169; a reading workshop leaf since PR-J4-a). Its
         # `severity` is a DIFFERENT field from the verify rubric's `issue_severity` — it grades
         # how compromised the existing artifacts are and the conductor maps it to
@@ -1054,107 +1051,6 @@ class PureRenderTests(unittest.TestCase):
          "directive): one JSON object with th #6f26a0fc651a"),
         # `docs/AGENT_CONTRACT.md`'s verify-family routing line stood here until Z4 (issue
         # #171). The file is deleted with the agentic leaf, so the line is on no surface.
-        # The RUNBOOK digest below changed in issue #176 (the deleted transport deriver left
-        # the routing sentence naming three derivers instead of four), again in issue #168
-        # (the pure `compile.generate` producer's declaration exit as a second source of the
-        # reason_detail on `Compile`), and a third time for issue #177 (the `resume_directive`
-        # sentences replaced by the revocation chain). Each was read before re-taking: all of
-        # them route on `dev_verify_major` / `dev_verify_critical` and assign nothing, and
-        # `docs/RUNBOOK.md` is not a leaf surface at all — it is swept as a growth bound.
-        # Re-taken a FOURTH time, for issue #171's round 1: the sentence naming
-        # `skills/workflow-compile-verify/SKILL.md` as what makes an unconfirmable dependency a
-        # `dependency compile missing` fail now names the HOST mechanism that actually refuses
-        # it before a leaf launches (`_verify_dependency_readiness` / `workflow-launch-check`),
-        # because that SKILL is deleted and the rule it stated was the host's already. READ
-        # before re-approving: the line still routes on `dev_verify_major` /
-        # `dev_verify_critical` and assigns no severity to anything.
-        # Re-taken a FIFTH time for issue #178: that sentence now names the gate function that
-        # survives (`_certify_and_collect_dep_artifacts`) instead of the deleted aggregator
-        # `_verify_dependency_readiness`; the routing is unchanged.
-        # Re-taken a SIXTH time for issue #171's PR-3: the clause "where the agentic leaf's
-        # identical `Compile fail` declaration also lands" is now past tense ("landed before
-        # Z4"), because that leaf is deleted. READ: same two routing tokens, nothing assigned.
-        # Re-taken a SEVENTH time for issue #347: the revocation "plus the finding as
-        # `last_fail_reason`" is now "plus the findings text", because a verify meta's reason
-        # now folds every finding. READ: same two routing tokens, nothing assigned.
-        # Re-taken an EIGHTH time for issue #355: the `Compile` SECOND-source paragraph left
-        # this bullet, because the producer's declaration now stops under its own
-        # `reason_detail` (`compile_declared_fail`, the bullet after this one, which names no
-        # severity value). READ: same two routing tokens, nothing assigned. Round 3 of that
-        # branch added one sentence telling a reader of a pre-#355 record how a declaration
-        # arrived under `dev_verify_major`; it reads the token and assigns nothing. A follow-up
-        # corrected its `--resume` clause (the refusal a failed attempt meets is
-        # `derivation_key_missing`, and a standing revocation seeds a warm repair). READ: the
-        # same routing tokens, nothing assigned. Round 4 restated that clause as the rule
-        # (cold unless the current key selects a revoked meta WITH findings) and named the
-        # answers an operator meets. READ: the same routing tokens, nothing assigned.
-        # Re-taken a NINTH time for issue #455: the cold-resume sentence no longer names the
-        # deleted `judge_*_ir` reasons, and says a rollback after a judge finding carries the
-        # judge's findings. READ: the same routing tokens, nothing assigned. Round 1 narrowed
-        # that clause to the `dev` directive that reopens instead of failing closed, and
-        # replaced the dangling pointer to an "agent-driven `attribution=ir` route" entry.
-        # READ: same tokens, nothing assigned. Issue #643: the malformed-launch-request clause
-        # says the conductor composes `dependency_ref` (record-launch no longer re-checks it).
-        # READ: same tokens, nothing assigned. Re-taken for issue #724 PR-2: the judge arms
-        # (`judge_semantic_review_fail`, `judge_repair_text`) went with `validate.judge`.
-        # READ: same tokens, nothing assigned. Re-taken for issue #724 PR-3 (2026-11-26): the
-        # `Generate.verify` repair clause says only the harness reviewer, the one seeded the
-        # IR, can name `spec.ir.yaml`, and that a model reviewer's `major` names a
-        # contradiction between `controlled_spec.md` and `tests.md`, repaired per the §3 table.
-        # READ: it states the repair destination of a value the rubric chose and points at
-        # the rubric for the value; nothing assigned. Re-keyed (issue #724 PR-3 round 3): the
-        # "subject question is open" clause now says that of `TestContract`'s rubric and names
-        # `Generate`'s input-side cases. READ: still routing and a pointer; nothing assigned.
-        # Re-keyed (issue #737 review round 4): both of its restatements of `Generate`'s
-        # input-side cases name the spec that states nowhere an operation's defining math.
-        # READ: still routing and a pointer; nothing assigned. Re-keyed (issue #750 PR-3): the
-        # compile rubric's pointer names `phase_01_test_contract_verify.md` and the schema's
-        # `phase_01_test_contract_ir_schema.md`, the parts the split moved them to. READ: file names
-        # only; nothing assigned.
-        # Re-keyed for issue #816 (W-1): the phase is `TestContract`. READ: nothing assigned.
-        # (W-2a): the review is `SourceReview`, whose `fail` revoked the source, and the line says
-        # how the resume then runs per grade. READ: still routing; nothing assigned.
-        # (W-3): the model reviewer is seeded the IR too, so the clause naming the one reviewer
-        # that can name it says "whose review takes the IR as a reference". READ: same.
-        # (W-4a): the review's `fail` revokes nothing, its record asks for the repair a resume
-        # runs, per grade as before. READ: still routing; nothing assigned.
-        # (W-5a): a V10 `major` over a carried test's retirement is destination (i), with the
-        # spec edits that repair it. READ: routing of a value the rubric chose; nothing assigned.
-        ("docs/RUNBOOK.md: - Recovery from a **`conductor_phase_fail_closed` whose `rea"
-         " #4e81b9300da9"),
-        # Issue #455: the cross-phase re-derivation bullet names what reaches it — a judge
-        # `fail` or, in `prod`, a `Generate.verify` `major` naming `ir_inconsistency`, each by
-        # the reason it escalates under (`verify_severity_major`). READ: it states what the
-        # conductor does with a value the rubric already chose; it assigns nothing. Round 1
-        # re-worded its "(an LLM `structural_violation` ...)" parenthetical; round 2 added the
-        # deterministic `Validate.execute` reopens and the manual revocation's findings; round 3
-        # made that recipe a complete command. READ: same, nothing assigned. Issue #534 PR-J4-d
-        # renamed the module the recipe imports (`tools.leaf_contract`). READ: same. Issue #643
-        # PR-4 dropped the clause naming `stale_dependency_ir` as a gate-side backstop (no gate
-        # emits it now). READ: same, nothing assigned. Issue #705 PR-2 named the directory the
-        # recipe starts in and its `--repo-root` (the sample is a Project under `sample/`).
-        # READ: same, nothing assigned. Re-taken for issue #724 PR-2: the judge `fail` arm went
-        # with `validate.judge`. READ: same, nothing assigned. Re-taken for issue #724 PR-3
-        # (2026-11-26): the `major` arm names a finding that names `spec.ir.yaml` (only the
-        # harness reviewer is seeded the IR) where it named `ir_inconsistency`, which is
-        # deleted. READ: it routes a value the rubric chose; nothing assigned.
-        # Re-keyed for issue #816, which renamed the phase (`Compile` is `TestContract` there).
-        # (W-2a): the review is `SourceReview.verify`. READ: same.
-        # (W-3): the parenthetical "only the harness reviewer is seeded the IR" became "only the
-        # harness reviewer, whose review takes the IR as a reference, names it". READ: same.
-        ("docs/RUNBOOK.md: - Cross-phase `TestContract` re-derivation of an already-`ce"
-         " #2afd8372c5ab"),
-        # Issue #724 PR-3 (2026-11-26): the §3 attribution table's `Generate` verification row
-        # says which phase a `major` names (the spec when `controlled_spec.md` and `tests.md`
-        # contradict, `TestContract` when the harness reviewer names the IR). READ: it attributes a
-        # value the rubric chose to its repair phase; nothing assigned. Re-taken in issue #737
-        # (2026-12-03) when the row's harness clause named the runner-output contract and the
-        # IR's surface, cases or predicates for "the IR" (#756), and again (round 3) when its
-        # `Spec` route took a spec that states nowhere an operation's defining math. READ:
-        # still attributes a value the rubric chose to its repair phase; nothing assigned.
-        # Re-keyed for issue #816 (W-2a): the row is `SourceReview`'s. READ: same.
-        ("docs/RUNBOOK.md: | SourceReview fail (the source disagrees with what the spec"
-         " #a59d7f4abb1b"),
         # Issue #724 PR-3 (2026-11-26): phase_01's paragraph on what reopens `Compile` replaced
         # its `Validate.judge` sentence, and ends naming the harness reviewer's `major` that
         # names the IR as reaching `Compile` the same way in `prod`. READ: it routes; nothing
