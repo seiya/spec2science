@@ -14126,6 +14126,24 @@ class LeafSpawnTest(unittest.TestCase):
         self.assertEqual(
             out, [("\n[conductor] leaf_stderr_capture_tail: 0 characters dropped; "
                    "the last 16 follow\n[000000][000001]")])
+        # Waiting for the lock is not enough: the counter and the append must change under ONE
+        # acquisition, or a publication between two sections reports a block the tail does
+        # not hold. Each release records what a reader holding the lock next would see.
+        seen: list[tuple[int, int]] = []
+        real = threading.Lock()
+        fresh = wc._StreamTail(200, "leaf_stderr_capture_tail")
+
+        class _Recording:
+            def __enter__(self):  # type: ignore[no-untyped-def]
+                real.acquire()
+
+            def __exit__(self, *exc):  # type: ignore[no-untyped-def]
+                seen.append((fresh.dropped, sum(map(len, fresh._parts))))
+                real.release()
+
+        fresh._lock = _Recording()  # type: ignore[assignment]
+        fresh.add("[000002]")
+        self.assertEqual(seen, [(8, 8)], "add released the lock between counter and append")
 
     def test_the_claude_stderr_tail_survives_an_abandoned_stream_too(self) -> None:
         """The claude twin of the codex abandon test, and the more important of the two: this
