@@ -652,15 +652,13 @@ class NvccSmokeTest(unittest.TestCase):
 
     @pytest.mark.e2e
     def test_each_shape_of_driver_passes_the_syntax_stage(self) -> None:
-        """Each driver shape's rendered runner passes the `Generate.gate` syntax stage
-        (`_passes_the_syntax_stage`). Rendering for `GPU_TARGET` (`threads_per_rank: 3`) and for
+        """Each driver shape but `init` (the default suite's
+        `test_the_init_driver_passes_the_syntax_stage` runs that one) passes the `Generate.gate`
+        syntax stage (`_passes_the_syntax_stage`). Rendering for `GPU_TARGET` (`threads_per_rank: 3`) and for
         `test_driver_render.GPU` (`threads_per_rank: 1`) differs only in one integer literal, so
         this row adds the shapes, not a target: `list` is the list form's entry dispatch,
-        `ranks` renders the rank 2..4 views. Six real `nvcc` front-end runs (11.6 s), so it is
-        `e2e`; `test_the_init_driver_passes_the_syntax_stage` keeps one shape in the default
-        suite."""
-        for label, ir, sid in (("loop", loop_ir(0), "drv_toy"), ("init", init_ir(0), "drv_toy"),
-                               ("call", call_ir(0), "drv_toy"),
+        `ranks` renders the rank 2..4 views. Five real `nvcc` front-end runs, so it is `e2e`."""
+        for label, ir, sid in (("loop", loop_ir(0), "drv_toy"), ("call", call_ir(0), "drv_toy"),
                                ("procedure", procedure_ir(), "drv_toy"),
                                ("list", list_ir(0, 1), "drv_toy"),
                                ("ranks", _smoke_ir(), RANK_SID)):
