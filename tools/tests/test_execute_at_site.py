@@ -493,8 +493,9 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
         one of them — a sweep shape, the checked row, the serial reference re-run — tells the
         repair the case it stopped in and what the contract evaluates that case from, and
         nothing it printed: the generator of a node whose runner the host renders is not shown
-        the test set, and every one of these runs is handed all of it. A harness-shape node,
-        whose generator is seeded every case the run is handed, keeps the quote."""
+        the test set, and every one of these runs is handed all of it. The operator still reads
+        it in the node's `stderr.log`. A harness-shape node, whose generator is seeded every case
+        the run is handed, keeps the quote."""
         shapes = self.n.target.sweep_shapes
         knobs = {"sweep shape": f"threads={shapes[0].threads_per_rank}:c_beta",
                  "checked row": "checked:c_beta",
@@ -511,6 +512,8 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                 excerpt = trial["failure_excerpt"]
                 self.assertIn("(rc=" + ("2" if what == "serial reference" else "4"), excerpt)
                 quality = (n.node_dir / "quality_check.json").read_text()
+                # The operator keeps the run's stderr, in a file no repair is handed.
+                self.assertIn("SECRET-c_alpha", (n.node_dir / "stderr.log").read_text())
                 if harness:
                     self.assertIn("SECRET-c_alpha", excerpt)
                     continue

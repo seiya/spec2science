@@ -15412,7 +15412,7 @@ class Conductor:
             first case with no final record (`case_id`; `case_known` False where the host did
             not read the directory), never the run's standard error. The run is handed every
             base case, so what the candidate prints there could carry another case's inputs back
-            to its repair; the operator reads it in the command log. A harness-shape node's
+            to its repair; the operator reads it in the node's `stderr.log`. A harness-shape node's
             generator is seeded every public case, which are the cases the run is handed, so its
             row keeps the head and tail of the standard error (`_stderr_head_and_tail`): its
             repair has no build of its own to reproduce a checked-row abort with."""
@@ -15474,6 +15474,19 @@ class Conductor:
             block_imposed=imposes_block_size(target.parallel_backend),
             threads_checked=target.thread_count_observable)
 
+        # The standard error of each quality-check run that failed (a sweep shape, the checked
+        # row, a second pass, the serial reference), with a refused entry's path, for the
+        # operator: no repair is handed `stderr.log` or this substep's returned stderr, and on a
+        # node whose runner the host renders neither `quality_check.json` nor the excerpt keeps
+        # it (`run_failure`). The build-runtime library's command log records no output.
+        failed_runs = [("the serial reference re-run", res_qc),
+                       *((f"shape {s.label}", r) for (s, _l), r in zip(sweep, res_sweep)),
+                       *([("the checked row", res_checked)] if checked is not None else []),
+                       *((f"{label} second pass", r) for label, rs in restart_results.items()
+                         for r in rs)]
+        for name, res in failed_runs:
+            if res is not None and not res.get("ok") and res.get("stderr"):
+                stderr += f"\n[{name} failed; its stderr follows]\n{res['stderr']}"
         (node_dir / "stdout.log").write_text(stdout, encoding="utf-8")
         (node_dir / "stderr.log").write_text(stderr, encoding="utf-8")
 
