@@ -1462,49 +1462,6 @@ class ContinuationAtExecuteTests(unittest.TestCase):
                          [(s["label"], s["status"], s.get("verdict_match"),
                            s.get("state_agreement")) for s in quality["shapes"]])
 
-    def test_a_continuation_runs_in_its_own_process_and_its_captures_count(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            n = self._node(tmp)
-            self._assert_continued(n, self._execute(n))
-            perf = json.loads((n.node_dir / "perf.json").read_text())
-            self.assertEqual(perf["steps"], 4)   # the first pass's: the base alone
-            # Each second-pass command is bound its shape's `restart/` alone (issue #764): its
-            # own IR copy and case files are there, and a continuation that read its base's
-            # end state from the parent would pass the restart test without restarting.
-            from tools.tests.test_workflow_conductor import _head_binds
-            tmp_root = (n.repo / "workspace" / "tmp" / "arid-1").resolve()
-            binary = (n.repo / n.refs.binary_dir()).resolve()
-            restart = {(tmp_root / "run" / "restart"): binary / "bin",
-                       (tmp_root / "qc_run" / "restart"): binary / "bin",
-                       **{(tmp_root / "sweep" / k / "restart"): binary / "bin"
-                          for k in ("threads_2", "threads_3")},
-                       (tmp_root / "sweep" / "checked" / "restart"): binary / "bin_checked"}
-            entries = [e for e in (*n.log_entries(n.node_dir / "command_log.jsonl"),
-                                   *n.log_entries(n.src / "command_log.jsonl"))
-                       if "m0_cont" in e["command"] or "m0_cont" in json.dumps(
-                           e.get("sandbox_argv_prefix", []))]
-            self.assertEqual(len(entries), len(restart))
-            binds = {}
-            for e in entries:
-                rw, ro = _head_binds(e["sandbox_argv_prefix"])
-                (rdir,) = rw
-                binds[Path(rdir)] = ro
-            self.assertEqual(binds, {
-                rdir: ({str(bin_ro), str(n.tree.resolve())}
-                       if rdir.parent.name == "qc_run" else {str(bin_ro)})
-                for rdir, bin_ro in restart.items()})
-
-    def test_a_continuation_at_a_site_runs_in_a_second_job(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            n = self._node(tmp, remote=True)
-            self.assertFalse(n.conductor.site.is_local)
-            self._assert_continued(n, self._execute(n))
-            jobs = [json.loads(line) for line in n.log.read_text().splitlines()]
-            self.assertTrue(any("arid-1.restart" in " ".join(map(str, call)) for call in jobs))
-            jobs = sorted(p.name for p in n.workdir.joinpath("orch_1").iterdir()) \
-                if n.workdir.joinpath("orch_1").exists() else []
-            self.assertEqual(jobs, [])   # both jobs removed their directories
-
     def test_a_second_job_on_another_machine_fails_the_run(self) -> None:
         """Round 1 (axis A, M5): a continuation is compared with a base run on the first job's
         machine, so a second job that reports another platform is refused."""
@@ -1541,11 +1498,53 @@ class ContinuationAtExecuteTests(unittest.TestCase):
         its thread count), so a shape continuing from another shape's restart point would end apart
         from its own base; each continuing from its own, every shape agrees with itself and the
         quality check passes. Locally and at a site, whose second job brings each shape's
-        `restart/` home to that shape."""
+        `restart/` home to that shape. Locally each continuation runs in its own process and
+        its captures count; at a site it runs in a second job."""
         for remote in (False, True):
             with self.subTest(remote=remote), tempfile.TemporaryDirectory() as tmp:
                 n = self._node(tmp, remote=remote)
+                self.assertEqual(n.conductor.site.is_local, not remote)
                 self._assert_continued(n, self._execute(n, STEP_BY_THREADS="1"))
+                if remote:
+                    self._assert_second_job(n)
+                else:
+                    self._assert_own_process(n)
+
+    def _assert_own_process(self, n) -> None:
+        perf = json.loads((n.node_dir / "perf.json").read_text())
+        self.assertEqual(perf["steps"], 4)   # the first pass's: the base alone
+        # Each second-pass command is bound its shape's `restart/` alone (issue #764): its
+        # own IR copy and case files are there, and a continuation that read its base's
+        # end state from the parent would pass the restart test without restarting.
+        from tools.tests.test_workflow_conductor import _head_binds
+        tmp_root = (n.repo / "workspace" / "tmp" / "arid-1").resolve()
+        binary = (n.repo / n.refs.binary_dir()).resolve()
+        restart = {(tmp_root / "run" / "restart"): binary / "bin",
+                   (tmp_root / "qc_run" / "restart"): binary / "bin",
+                   **{(tmp_root / "sweep" / k / "restart"): binary / "bin"
+                      for k in ("threads_2", "threads_3")},
+                   (tmp_root / "sweep" / "checked" / "restart"): binary / "bin_checked"}
+        entries = [e for e in (*n.log_entries(n.node_dir / "command_log.jsonl"),
+                               *n.log_entries(n.src / "command_log.jsonl"))
+                   if "m0_cont" in e["command"] or "m0_cont" in json.dumps(
+                       e.get("sandbox_argv_prefix", []))]
+        self.assertEqual(len(entries), len(restart))
+        binds = {}
+        for e in entries:
+            rw, ro = _head_binds(e["sandbox_argv_prefix"])
+            (rdir,) = rw
+            binds[Path(rdir)] = ro
+        self.assertEqual(binds, {
+            rdir: ({str(bin_ro), str(n.tree.resolve())}
+                   if rdir.parent.name == "qc_run" else {str(bin_ro)})
+            for rdir, bin_ro in restart.items()})
+
+    def _assert_second_job(self, n) -> None:
+        jobs = [json.loads(line) for line in n.log.read_text().splitlines()]
+        self.assertTrue(any("arid-1.restart" in " ".join(map(str, call)) for call in jobs))
+        jobs = sorted(p.name for p in n.workdir.joinpath("orch_1").iterdir()) \
+            if n.workdir.joinpath("orch_1").exists() else []
+        self.assertEqual(jobs, [])   # both jobs removed their directories
 
     def test_a_shape_whose_first_pass_failed_runs_no_second_pass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

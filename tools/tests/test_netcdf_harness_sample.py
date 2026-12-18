@@ -46,6 +46,8 @@ REPO = SAMPLE_ROOT
 SPEC_REF = f"spec/infrastructure/infra/harness/{nh.HARNESS}"
 DATA = Path(__file__).parent / "data" / "driver_e2e"
 FLAGS = ["-std=f2008", "-O2", "-fopenmp"]
+#: `FLAGS` unoptimised, for a row that only reads which symbols an object references.
+O0 = ["-std=f2008", "-O0", "-fopenmp"]
 
 #: A physics source on the netcdf target that calls the library itself.
 CALLS_LIBRARY = """module kernel_model
@@ -64,10 +66,11 @@ end module kernel_model
 """
 
 
-def _compile(directory: Path, name: str, text: str, extra: list[str] = ()) -> Path:
+def _compile(directory: Path, name: str, text: str, extra: list[str] = (),
+             flags: list[str] = FLAGS) -> Path:
     (directory / name).write_text(text, encoding="utf-8")
     obj = directory / (Path(name).stem + ".o")
-    subprocess.run(["gfortran", *FLAGS, *extra, "-c", name, "-o", obj.name], cwd=directory,
+    subprocess.run(["gfortran", *flags, *extra, "-c", name, "-o", obj.name], cwd=directory,
                    check=True, capture_output=True, text=True)
     return obj
 
@@ -158,28 +161,30 @@ class NetcdfHarnessSampleTest(unittest.TestCase):
         self.assertTrue(document.endswith(store.capture_layout_document()))
 
     def test_builds_symbol_checks_on_the_netcdf_target(self) -> None:
+        """Built at `-O0`: the symbol check reads which library symbols an object references,
+        which optimisation does not change here, and `-O2` was most of the row's time."""
         declared = xl.node_library_ids(REPO, SPEC_REF)
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             harness = _compile(d, nh.MODEL.name, nh.MODEL.read_text(encoding="utf-8"),
-                               nh.compile_flags())
+                               nh.compile_flags(), O0)
             record, violation = xl.symbol_check(nh.TARGET, [harness], [self.resolved],
                                                 declared)
             self.assertIsNone(violation, record)
             # the json harness's model under this harness's names reaches no NetCDF symbol
             unused = _compile(d, "unused_model.f90", (DATA / "harness_fortran_cpu_model.f90")
                               .read_text(encoding="utf-8").replace("harness_fortran_cpu",
-                                                                   nh.HARNESS))
+                                                                   nh.HARNESS), flags=O0)
             _record, violation = xl.symbol_check(nh.TARGET, [unused], [self.resolved],
                                                  declared)
             self.assertIn("library_declared_unused", violation or "")
             # a physics node built over the harness links the library and declares none
             physics = _compile(d, "coriolis_model.f90", (
                 DATA / "dynamics_shallow_water_source_2d_coriolis_model.f90")
-                .read_text(encoding="utf-8"))
+                .read_text(encoding="utf-8"), flags=O0)
             record, violation = xl.symbol_check(nh.TARGET, [physics], [self.resolved], [])
             self.assertIsNone(violation, record)
-            poke = _compile(d, "kernel_model.f90", CALLS_LIBRARY, nh.compile_flags())
+            poke = _compile(d, "kernel_model.f90", CALLS_LIBRARY, nh.compile_flags(), O0)
             _record, violation = xl.symbol_check(nh.TARGET, [poke], [self.resolved], [])
             self.assertIn("library_symbol_not_declared", violation or "")
 

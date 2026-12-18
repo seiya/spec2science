@@ -591,7 +591,10 @@ class NvccSmokeTest(unittest.TestCase):
     def _build(self, d: Path, sid: str) -> None:
         # One compile per source through the object cache, each in a directory holding only
         # what that source includes: the harness stub and the smoke model are the same bytes in
-        # most rows, and were 4 s of each row's 7 s single-command build.
+        # most rows, and were 4 s of each row's 7 s single-command build. Each is compiled as
+        # host C++ (`-x c++ -include cuda_runtime.h`): no source here holds device code, and the
+        # rows built here observe what the runner does at run time. The real `nvcc` front end
+        # on the runner is `test_each_shape_of_driver_passes_the_syntax_stage`'s.
         harness = ["harness_cpp_gpu_model.cuh", "harness_cpp_gpu_model.cu"]
         stages = {"harness_cpp_gpu_model": harness,
                   f"{sid}_model": [harness[0], f"{sid}_model.cuh", f"{sid}_model.cu"],
@@ -600,8 +603,9 @@ class NvccSmokeTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as stage:
                 for name in sources:
                     shutil.copy(d / name, stage)
-                compile_cached([NVCC, "-std=c++17", "-O2", "-I.", "-c", f"{stem}.cu",
-                                "-o", f"{stem}.o"], Path(stage))
+                compile_cached([NVCC, "-std=c++17", "-O2", "-I.", "-x", "c++", "-include",
+                                "cuda_runtime.h", "-c", f"{stem}.cu", "-o", f"{stem}.o"],
+                               Path(stage))
                 shutil.copy(Path(stage) / f"{stem}.o", d)
         r = subprocess.run([NVCC, *(f"{stem}.o" for stem in stages), "-o", "runner"],
                            cwd=d, capture_output=True, text=True, check=False)
@@ -621,7 +625,9 @@ class NvccSmokeTest(unittest.TestCase):
         promotions) beside the host-rendered headers: a finding in the runner alone is one no
         leaf can repair. `test_driver_render` builds the shapes for `test_driver_render.GPU`
         (`threads_per_rank: 1`) only; a runner text rendered only under `threads_per_rank != 1`
-        is compiled here and nowhere else."""
+        is compiled here and nowhere else. This is the only default-suite witness that the real
+        `nvcc` gate argv accepts each runner shape (every other build here and in
+        `test_driver_render` compiles host-only), so it stays despite its time."""
         from tools.backends import registry
         from tools.backends.compiler.nvcc import syntax as nvcc_syntax
         promotions = tuple(registry.capability_module(

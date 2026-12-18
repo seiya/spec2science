@@ -1396,12 +1396,13 @@ class SandboxArgvPrefixTests(unittest.TestCase):
         self.assertNotIn("sandbox_argv_prefix", entry)
 
     def test_a_timeout_kills_the_whole_group(self) -> None:
-        import time
-
-        marker = self.dir / "survived"
+        pid_file = self.dir / "grandchild.pid"
         script = self.dir / "slow.sh"
-        # The grandchild outlives its parent unless the GROUP is killed.
-        script.write_text(f"#!/bin/sh\n(sleep 2; touch {marker}) &\nsleep 30\n")
+        # The grandchild outlives its parent unless the GROUP is killed. It holds none of the
+        # run's pipes, so a kill of the direct child alone returns at once with it still alive.
+        script.write_text(
+            f"#!/bin/sh\nsh -c 'echo $$ > {pid_file}; exec sleep 30' >/dev/null 2>&1 &\n"
+            "exec sleep 30\n")
         script.chmod(0o755)
         result = self.mod.tool_run_program({
             "project_dir": str(self.dir),
@@ -1413,8 +1414,8 @@ class SandboxArgvPrefixTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIsNone(result["return_code"])
         self.assertIn("timeout", result["error"])
-        time.sleep(3)
-        self.assertFalse(marker.exists(), "a process of the timed-out group survived")
+        self.assertFalse(_alive(int(pid_file.read_text())),
+                         "a process of the timed-out group survived")
 
     def test_every_entry_point_splices_the_prefix(self) -> None:
         # The stand-in records and exits without running the command, so each entry point's
@@ -1446,7 +1447,7 @@ class SandboxArgvPrefixTests(unittest.TestCase):
 
         marker = self.dir / "ran_on"
         script = self.dir / "late.sh"
-        script.write_text(f"#!/bin/sh\nsleep 2\ntouch {marker}\n")
+        script.write_text(f"#!/bin/sh\nsleep 0.3\ntouch {marker}\n")
         script.chmod(0o755)
 
         def refuse(pgid: int) -> None:
@@ -1457,7 +1458,7 @@ class SandboxArgvPrefixTests(unittest.TestCase):
                 "project_dir": str(self.dir), "command": [str(script)],
                 "env": {"FAKE_RECORD": str(self.record)},
                 "sandbox_argv_prefix": [str(self.fake), "--"], "on_spawn": refuse})
-        time.sleep(3)
+        time.sleep(1)
         self.assertFalse(marker.exists(), "the command outlived the caller that lost its group")
 
     def test_an_unprefixed_timeout_returns_text(self) -> None:
@@ -1470,6 +1471,23 @@ class SandboxArgvPrefixTests(unittest.TestCase):
         self.assertIsNone(result["return_code"])
         self.assertIsInstance(result["stdout"], str)
         self.assertIsInstance(result["stderr"], str)
+
+
+def _alive(pid: int) -> bool:
+    """Whether ``pid`` names a live process that is no zombie, after a bounded settle (a kill
+    is delivered asynchronously)."""
+    import time
+
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        except (OSError, IndexError):
+            return False
+        if state == "Z":
+            return False
+        time.sleep(0.05)
+    return True
 
 
 if __name__ == "__main__":  # pragma: no cover

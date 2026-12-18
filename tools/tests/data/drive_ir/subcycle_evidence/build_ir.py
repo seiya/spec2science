@@ -405,7 +405,8 @@ def skeleton(member_ir: dict[str, Any]) -> dict[str, Any]:
 
 
 def build() -> dict[str, Any]:
-    member_ir = yaml.safe_load(MEMBER_IR.read_text())
+    member_ir = yaml.load(MEMBER_IR.read_text(),
+                          Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     ir = skeleton(member_ir)
     ir["case"]["test_case_set"] = cases(member_ir)
     tests, preds = tests_and_predicates(member_ir)

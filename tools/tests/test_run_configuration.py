@@ -294,15 +294,6 @@ class RunConfigurationTest(unittest.TestCase):
         rec = self.record()
         self.assertEqual((rec["status"], rec["exit_status"]), ("failed", 3))
 
-    def test_the_timeout_kills_the_run(self) -> None:
-        self.certify(exe_bytes=b"#!/bin/sh\nsleep 60 &\nwait\n")
-        self.assertEqual(self.run_tool({"base_case": "m0"}, timeout_sec=0.5),
-                         rc.EXIT_RAN_FAILED)
-        rec = self.record()
-        self.assertTrue(rec["timed_out"])
-        self.assertEqual(rec["status"], "failed")
-        self.assertIsNone(rec["exit_status"])
-
     def test_the_run_takes_the_target_s_launch_environment(self) -> None:
         from tools.host_execution import launch_shape
         from tools.target_profile import load_target_profile
@@ -717,13 +708,15 @@ class RunConfigurationTest(unittest.TestCase):
 
     def test_a_timed_out_run_records_what_it_kept(self) -> None:
         """A run killed at the timeout after committing restart points records them in
-        `kept` (the failed branch, `timed_out`). Kills dropping `kept` from the failed
-        branch."""
+        `kept` (the failed branch, `timed_out`), with status `failed` and no exit status.
+        Kills dropping `kept` from the failed branch."""
         self.certify()
         cfg = {"base_case": "m0", "inputs": {"mode": 7, **self._UNFINISHED}}
-        self.assertEqual(self.run_tool(cfg, timeout_sec=5.0), rc.EXIT_RAN_FAILED)
+        self.assertEqual(self.run_tool(cfg, timeout_sec=1.5), rc.EXIT_RAN_FAILED)
         rec = self.record()
         self.assertTrue(rec["timed_out"])
+        self.assertEqual(rec["status"], "failed")
+        self.assertIsNone(rec["exit_status"])
         self.assertEqual(rec["kept"], self._KEPT)
 
     def test_an_interrupted_run_records_what_it_kept(self) -> None:

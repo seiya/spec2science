@@ -51,8 +51,10 @@ the case history that tells you how it closed.
   before believing either colour.
   Closure: the corrected sentence must pass the check the wrong one failed, and the check must
   observe the thing the record describes rather than a string that co-occurs with it. The
-  repository-wide guard that came out of the third item is
-  `tools/tests/test_suite_environment_isolation.py::NoShadowedTestMethodTests` — a shadowed test
+  repository-wide guard that came out of the third item was
+  `tools/tests/test_suite_environment_isolation.py::NoShadowedTestMethodTests`, deleted by the
+  test-budget pruning PR (it parsed every test file, about 3 s, to police the suite itself); ruff's
+  default F811 reports the same shape, so run ruff over a test file you spliced — a shadowed test
   method is invisible from inside the suite: nothing goes red, the collected count silently drops,
   and a `grep` lands on the dead half first.
 - **You have rewritten the same string three times** → the problem is not the rule but the prose

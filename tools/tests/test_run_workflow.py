@@ -6859,6 +6859,13 @@ class ParallelClosureTests(unittest.TestCase):
     re-asks its readiness once it holds it (duplicate-work suppression); the sequential
     `--jobs 1` path is untouched."""
 
+    def setUp(self) -> None:
+        # The driver's scheduling poll, cut from 0.2 s: every row here waits on it at least
+        # once per member, and nothing a row asserts depends on its length.
+        patcher = mock.patch.object(run_workflow, "_CLOSURE_MEMBER_POLL_SECONDS", 0.02)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _seed(self, repo_root: Path) -> None:
         _seed_default_llm_config_into(repo_root)
         (repo_root / "tools").mkdir(parents=True, exist_ok=True)
@@ -7277,13 +7284,25 @@ class ParallelClosureTests(unittest.TestCase):
 
     # -- the driver (scheduler) ----------------------------------------------------------
 
+    # `peers` (argv[7], comma-separated, may be empty): a member named there waits, after its
+    # own `.start`, up to 10 s for ANOTHER peer's `.start` and leaves `.met` once it sees one —
+    # so a `.met` is proof that two members were running at the same instant, whatever the
+    # host's load, where a fixed sleep only made that likely.
     _CHILD = (
         "import json, sys, time, pathlib\n"
         "spec, marks, delay, rc, skip = sys.argv[1], pathlib.Path(sys.argv[2]), "
         "float(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == 'skip'\n"
+        "peers = [p for p in sys.argv[7].split(',') if p]\n"
         "name = spec.replace('/', '_')\n"
         "(marks / (name + '.start')).write_text(repr(time.time()))\n"
         "print(json.dumps({'status': 'info', 'event': 'node_start', 'spec_ref': spec}), flush=True)\n"
+        "if spec in peers:\n"
+        "    others = [marks / (p.replace('/', '_') + '.start') for p in peers if p != spec]\n"
+        "    deadline = time.time() + 10.0\n"
+        "    while not any(o.exists() for o in others) and time.time() < deadline:\n"
+        "        time.sleep(0.005)\n"
+        "    if any(o.exists() for o in others):\n"
+        "        (marks / (name + '.met')).write_text('1')\n"
         "time.sleep(delay)\n"
         "if skip:\n"
         "    print(json.dumps({'status': 'info', 'event': 'closure_member_skipped', "
@@ -7294,7 +7313,9 @@ class ParallelClosureTests(unittest.TestCase):
         "sys.exit(rc)\n"
     )
 
-    def _drive(self, repo_root: Path, *, jobs: int, delay: float = 0.4,
+    def _drive(self, repo_root: Path, *, jobs: int, delay: float = 0.05,
+               delay_by_spec: dict[str, float] | None = None,
+               peers: set[str] = frozenset(),
                rc_by_spec: dict[str, int] | None = None, skip: set[str] = frozenset(),
                pre_ready: set[str] = frozenset(), always_unready: bool = False,
                resume: bool = False, prior: dict[str, str] | None = None,
@@ -7302,7 +7323,9 @@ class ParallelClosureTests(unittest.TestCase):
         """Run `_run_with_dependency_closure` with the children replaced by a script that
         marks its start / end, prints a JSON line, a non-JSON line and (optionally) a
         `closure_member_skipped`, and exits `rc_by_spec[spec]`. Readiness is a marker
-        file the child leaves (`pre_ready` seeds it; `always_unready` ignores it). Returns
+        file the child leaves (`pre_ready` seeds it; `always_unready` ignores it). A member
+        sleeps `delay_by_spec[spec]` (default `delay`) before it ends; one in `peers` first
+        waits for another peer to start (see `_CHILD`). Returns
         (rc, the JSON events printed, every stdout line, the marks dir)."""
         marks = repo_root / "marks"
         marks.mkdir()
@@ -7320,8 +7343,10 @@ class ParallelClosureTests(unittest.TestCase):
                     else prior_by_id[argv[argv.index("--orchestration-id") + 1]])
             oid = argv[argv.index("--orchestration-id") + 1]
             return subprocess.Popen(
-                [sys.executable, "-c", self._CHILD, spec, str(marks), str(delay),
-                 str(rc_by_spec.get(spec, 0)), "skip" if spec in skip else "run", oid],
+                [sys.executable, "-c", self._CHILD, spec, str(marks),
+                 str((delay_by_spec or {}).get(spec, delay)),
+                 str(rc_by_spec.get(spec, 0)), "skip" if spec in skip else "run", oid,
+                 ",".join(sorted(peers))],
                 stdout=subprocess.PIPE, text=True, bufsize=1)
 
         def fake_ready(root, node, required_stages, target_profile=None):
@@ -7414,11 +7439,16 @@ class ParallelClosureTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             self._seed_wide(repo_root)
-            rc, events, _lines, marks = self._drive(repo_root, jobs=2, delay=0.6)
+            pair = {"spec/component/b", "spec/component/d"}
+            rc, events, _lines, marks = self._drive(repo_root, jobs=2, peers=pair)
             self.assertEqual(rc, 0)
+            # b and d both wait for c, then each sees the other running
+            self.assertTrue((marks / "spec_component_b.met").exists())
+            self.assertTrue((marks / "spec_component_d.met").exists())
             b = self._times(marks, "spec/component/b")
             d = self._times(marks, "spec/component/d")
-            # b and d both wait for c, then overlap
+            c = self._times(marks, "spec/component/c")
+            self.assertGreaterEqual(min(b[0], d[0]), c[1])
             self.assertLess(max(b[0], d[0]), min(b[1], d[1]))
 
     def test_no_more_than_jobs_members_run_at_once(self) -> None:
@@ -7447,20 +7477,26 @@ class ParallelClosureTests(unittest.TestCase):
                         components=[("c", ">=0.1.0 <1.0.0")])
             from tools.orchestration_runtime import _load_spec_catalog
             _load_spec_catalog.cache_clear()
-            rc, _events, _lines, marks = self._drive(repo_root, jobs=2, delay=0.6)
+            # Each member waits for another to be running (so the first two provably
+            # overlap), then lives 0.2 s more — the window a third launched past the cap
+            # would start in.
+            trio = {f"spec/component/{n}" for n in "bde"}
+            rc, _events, _lines, marks = self._drive(repo_root, jobs=2, delay=0.2, peers=trio)
             self.assertEqual(rc, 0)
             spans = sorted(self._times(marks, f"spec/component/{n}") for n in "bde")
-            # the members are sorted by start: the third starts after the first ends
-            self.assertGreaterEqual(spans[2][0], spans[0][1])
+            # the members are sorted by start: the third starts only once one of the first
+            # two has ended
+            self.assertGreaterEqual(spans[2][0], min(spans[0][1], spans[1][1]))
             # ... and the first two overlap (the cap is 2, not 1)
+            self.assertEqual(sum((marks / f"spec_component_{n}.met").exists() for n in "bde"), 3)
             self.assertLess(spans[1][0], spans[0][1])
 
     def test_the_real_child_accepts_the_command_line_the_driver_builds(self) -> None:
-        """`_closure_member_argv` drives the real `tools/run_workflow.py`: the child parses
-        the flags, passes startup validation, takes the member branch and reaches its
-        node run (`node_start` for the member's own orchestration id). In a scratch tree
-        the run then stops at the runtime `init` (there is no `tools/` under the scratch
-        root), which is past every layer this row is about."""
+        """`_closure_member_argv` drives the real `run_workflow.main`: the child parses the
+        flags, passes startup validation, takes the member branch and reaches its node run
+        (`node_start` for the member's own orchestration id). Driven IN-PROCESS on the argv
+        after the interpreter and the script, and stopped at the first runtime call (the
+        `init` of that orchestration), which is past every layer this row is about."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
@@ -7479,20 +7515,33 @@ class ParallelClosureTests(unittest.TestCase):
                 status="running", run_conductor=False, wait_usage_reset=False,
                 target_profile=profile)
             self.assertEqual(argv[-2:], ["--target", "t_c"])
-            # the script path is the checkout's, not the scratch root's
-            argv[1] = str(REPO_ROOT / "tools" / "run_workflow.py")
-            env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-            proc = subprocess.run(argv, capture_output=True, text=True, env=env,
-                                  cwd=str(REPO_ROOT), timeout=300, check=False)
-            events = [json.loads(l) for l in proc.stdout.splitlines() if l.startswith("{")]
+            # the script path is the framework's, not the scratch root's
+            self.assertEqual(argv[1], str(FRAMEWORK_ROOT / "tools" / "run_workflow.py"))
+            runtime_calls: list[list[str]] = []
+
+            def stop_at_runtime(root, env, args, *, input=None):
+                runtime_calls.append(list(args))
+                raise RuntimeError("test: stopped at the first runtime call")
+
+            buf = io.StringIO()
+            with _real_target_resolution(), \
+                    mock.patch.object(run_workflow, "_runtime_command", stop_at_runtime), \
+                    redirect_stdout(buf):
+                run_workflow.main(argv[2:])
+            events = [json.loads(l) for l in buf.getvalue().splitlines() if l.startswith("{")]
             kinds = [e.get("event") or e.get("reason") for e in events]
-            self.assertIn("node_start", kinds, proc.stdout + proc.stderr)
+            self.assertIn("node_start", kinds, buf.getvalue())
             start = next(e for e in events if e.get("event") == "node_start")
             self.assertEqual(start["orchestration_id"], "orch_c")
             self.assertEqual(start["spec_ref"], "spec/component/c")
             self.assertEqual(start["target_id"], "t_c")
             self.assertNotIn("invalid_startup_input", kinds)
             self.assertNotIn("concurrent_orchestration_running", kinds)
+            # the member's own orchestration is the one it went on to create
+            self.assertTrue(runtime_calls, buf.getvalue())
+            init = runtime_calls[0]
+            self.assertEqual(init[0], "init")
+            self.assertEqual(init[init.index("--orchestration-id") + 1], "orch_c")
 
     def test_a_member_the_child_skipped_is_recorded_as_ready(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -7537,9 +7586,15 @@ class ParallelClosureTests(unittest.TestCase):
             repo_root = Path(tmp)
             self._seed(repo_root)
             self._seed_wide(repo_root)
+            # b and d each wait for the other to be running; b then fails at once and d
+            # outlives it by 0.3 s.
             rc, events, _lines, marks = self._drive(
-                repo_root, jobs=2, delay=0.8, rc_by_spec={"spec/component/b": 1})
+                repo_root, jobs=2, delay=0.0, delay_by_spec={"spec/component/d": 0.3},
+                peers={"spec/component/b", "spec/component/d"},
+                rc_by_spec={"spec/component/b": 1})
             self.assertEqual(rc, 1)
+            self.assertTrue((marks / "spec_component_b.met").exists())
+            self.assertTrue((marks / "spec_component_d.met").exists())
             self.assertTrue((marks / "spec_component_d.end").exists())
             self.assertEqual(self._last_target_calls, [])
             last = events[-1]
@@ -7746,9 +7801,13 @@ class ParallelClosureTests(unittest.TestCase):
             polls = {"n": 0}
 
             def interrupting_sleep(seconds):
-                polls["n"] += 1
-                if polls["n"] == 3:
-                    raise KeyboardInterrupt
+                # Counted only once both members have installed their SIGTERM handler (each
+                # writes `.sid` after it): the poll is 0.02 s here, and an earlier interrupt
+                # would reach a child still starting up.
+                if all((marks / f"spec_component_{n}.sid").exists() for n in "bd"):
+                    polls["n"] += 1
+                    if polls["n"] == 3:
+                        raise KeyboardInterrupt
                 real_sleep(seconds)
 
             runs: list[dict] = []
@@ -7804,7 +7863,7 @@ class ParallelClosureTests(unittest.TestCase):
         SESSION — a runtime call it had in flight would otherwise keep the relay pipe open
         and the driver's reader would wait on it, not on the member. Driven with a member
         that ignores SIGTERM and holds a grandchild on the pipe; the grace is shortened to
-        1 s for the row. The record is honest: `exit_code: -9`."""
+        0.3 s for the row. The record is honest: `exit_code: -9`."""
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
             self._seed(repo_root)
@@ -7829,9 +7888,13 @@ class ParallelClosureTests(unittest.TestCase):
             polls = {"n": 0}
 
             def interrupting_sleep(seconds):
-                polls["n"] += 1
-                if polls["n"] == 3:
-                    raise KeyboardInterrupt
+                # Counted only once the member ignores SIGTERM (it writes the grandchild's pid
+                # after that): the poll is 0.02 s here, and an earlier interrupt would kill a
+                # child still starting up with the SIGTERM itself.
+                if (marks / "grandchild.pid").exists():
+                    polls["n"] += 1
+                    if polls["n"] == 3:
+                        raise KeyboardInterrupt
                 real_sleep(seconds)
 
             runs: list[dict] = []
@@ -7840,7 +7903,7 @@ class ParallelClosureTests(unittest.TestCase):
                     mock.patch.object(run_workflow, "_dependency_node_readiness",
                                       lambda r, n, s, *_target: {"ready": False, "version": "0.1.0",
                                                        "failed_stage": "ir_ref", "detail": "x"}), \
-                    mock.patch.object(run_workflow, "_CLOSURE_MEMBER_INTERRUPT_GRACE_SECONDS", 1.0), \
+                    mock.patch.object(run_workflow, "_CLOSURE_MEMBER_INTERRUPT_GRACE_SECONDS", 0.3), \
                     mock.patch.object(run_workflow.time, "sleep", interrupting_sleep), \
                     redirect_stdout(io.StringIO()):
                 with self.assertRaises(KeyboardInterrupt):

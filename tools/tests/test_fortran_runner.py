@@ -25,6 +25,7 @@ from pathlib import Path
 
 import yaml
 
+from tools.tests.object_cache import compile_cached
 from tools.tests.target_fixtures import provides_for
 from tools import capture_store
 from tools import primary_evidence as pe
@@ -1799,20 +1800,17 @@ def _build_and_run(d: Path, ir: dict, sid: str, model: str, flags: list[str] | N
     (d / "ir").mkdir(exist_ok=True)
     (d / "ir" / "spec.ir.yaml").write_text(yaml.safe_dump(ir))
     pe.write_case_inputs(ir, d / "ir")
-    (d / "harness_fortran_cpu_model.f90").write_text(
-        (DRIVER_E2E / "harness_fortran_cpu_model.f90").read_text())
-    (d / f"{sid}_model.f90").write_text(model)
-    (d / f"{sid}_runner.f90").write_text(render_runner(ir, sid, HARNESS, target=_TARGET_PROFILE.doc,
-        harness_provides=provides_for(HARNESS)))
-    objects = []
-    for stem in ("harness_fortran_cpu_model", f"{sid}_model", f"{sid}_runner"):
-        built = subprocess.run(["gfortran", *flags, "-c", f"{stem}.f90", "-o", f"{stem}.o"],
-                               cwd=d, capture_output=True, text=True)
-        if built.returncode != 0:
-            raise AssertionError(f"{stem}: {built.stderr[:3000]}")
-        objects.append(f"{stem}.o")
-    subprocess.run(["gfortran", *flags, *objects, "-o", "runner"], cwd=d, check=True,
-                   capture_output=True)
+    # each source enters the directory just before its own compile, the harness first and
+    # alone, so the object cache (`compile_cached`) hands every row the same harness object
+    sources = {
+        "harness_fortran_cpu_model": (DRIVER_E2E / "harness_fortran_cpu_model.f90").read_text(),
+        f"{sid}_model": model,
+        f"{sid}_runner": render_runner(ir, sid, HARNESS, target=_TARGET_PROFILE.doc,
+                                       harness_provides=provides_for(HARNESS))}
+    for stem, text in sources.items():
+        (d / f"{stem}.f90").write_text(text)
+        compile_cached(["gfortran", *flags, "-c", f"{stem}.f90", "-o", f"{stem}.o"], d)
+    compile_cached(["gfortran", *flags, *(f"{stem}.o" for stem in sources), "-o", "runner"], d)
     for parts in capture_store.run_dirs("json"):
         d.joinpath(*parts).mkdir(parents=True, exist_ok=True)
     return _rerun(d, ir, env)

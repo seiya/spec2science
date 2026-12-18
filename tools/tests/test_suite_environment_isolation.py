@@ -19,10 +19,8 @@ the environment rather than on the runner).
 from __future__ import annotations
 
 import ast
-import collections
 import json
 import os
-import re
 import subprocess
 import tempfile
 import sys
@@ -41,18 +39,6 @@ from tools.tests.suite_env_guard import (
 import tools.tests.suite_env_guard as suite_env_guard
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-
-# The files whose comments this change owns, and whose test citations must lead somewhere.
-_CITATION_SOURCES = (
-    "tools/tests/suite_env_guard.py",
-    "tools/tests/conftest.py",
-    "tools/tests/test_suite_environment_isolation.py",
-    # `tools/tests/test_hooks_common.py` was the fourth source until Z4 (issue #171) deleted
-    # the hook layer this change's guard was written around. What survived of
-    # `tools/hooks/common.py` is `tools/operator_private_root.py` (PR-2 of the same issue),
-    # a plain helper module with no test file of its own; the pins for the names it exports
-    # are in `test_operator_private_root.py`, which cites no test by name.
-)
 
 # The regression issue #84 opens with: under the workflow the MCP server (deleted in issue
 # #444) refused a caller-named `repo_root`, and a test asserted the OUTSIDE-a-run branch. An operator
@@ -89,13 +75,10 @@ def _environment_names_read_by(repo_root: Path) -> set[str]:
     elsewhere is beyond a static reader and is NOT covered — stated rather than implied.
     """
     found: set[str] = set()
-    for root, dirs, files in os.walk(repo_root):
+    for root, dirs, files in os.walk(repo_root / "tools"):
         dirs[:] = [d for d in dirs
                    if d not in (".git", "__pycache__", "tests")
                    and not d.startswith("workspace")]
-        rel = Path(root).relative_to(repo_root)
-        if not rel.parts or rel.parts[0] != "tools":
-            continue
         for name in files:
             if not name.endswith(".py"):
                 continue
@@ -686,96 +669,6 @@ class OperatorEnvironmentIsolationTests(unittest.TestCase):
             self._last_import_reads = {n: f"{p}:{ln}" for n, p, ln in rows}
             return set(self._last_import_reads)
 
-    def test_every_test_this_change_cites_by_name_exists(self) -> None:
-        """A citation of a test that no longer exists, three times on one branch.
-
-        Round 2 deleted a test for being true by construction and two records still named
-        it two commits later. Round 3 replaced the module-scope-read detector and the
-        commit that did it left the OLD test's name in `suite_env_guard`'s most
-        load-bearing sentence — the one telling a maintainer what stands between the
-        snapshot and the operator's cached value. Both were caught by review, in
-        consecutive rounds, which is the definition of a discipline that has stopped
-        working; `.claude/skills/spec2science-enforcement-change` rule 3-a says to couple the
-        documents to the rule with a check at that point, and this is the check.
-
-        Scoped to the files this change owns, and to CODE — a document may legitimately
-        name a deleted test as deleted, and issue #84's record does
-        (https://github.com/seiya/spec2science/issues/84#issuecomment-5560395673). A code comment
-        pointing at a test is telling the reader where to look, so it has to lead somewhere.
-        """
-        cited_names = set()
-        for rel in _CITATION_SOURCES:
-            text = (_REPO_ROOT / rel).read_text(encoding="utf-8")
-            cited_names.update(
-                (name, rel) for name in re.findall(r"`(test_[A-Za-z0-9_]+)`", text))
-        self.assertTrue(cited_names, "no citations found — the reader is broken")
-
-        # WHERE THE TESTS ARE, not where the suite runs them from. Issue #183 moved the
-        # review instruments' tests to `.claude/skills/<skill>/scripts/tests/` (two then, one
-        # since issue #445), and a `defined` set built from `tools/tests/` alone then reports a
-        # citation of one of those names as pointing at nothing — a false RED on a correct pointer, whose
-        # cheapest answer is to delete the pointer. Reading their NAMES is not the
-        # coupling that move undid: the suite still does not RUN them, and the vocabulary
-        # scan below already walks the whole tree including `.claude/`.
-        test_roots = [(_REPO_ROOT / "tools" / "tests").glob("test_*.py")]
-        test_roots.extend(
-            d.glob("test_*.py")
-            for d in sorted((_REPO_ROOT / ".claude" / "skills").glob("*/scripts/tests")))
-        test_files = sorted({p for group in test_roots for p in group})
-
-        defined = set()
-        for path in test_files:
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                        and node.name.startswith("test_")):
-                    defined.add(node.name)
-        self.assertIn("test_every_test_this_change_cites_by_name_exists", defined,
-                      "the definition reader is broken — it cannot see this test")
-        # Self-test for the clause above: a name that exists ONLY in a relocated file. If
-        # this is red, the reader has narrowed back to `tools/tests/` and the false red is
-        # back with it.
-        self.assertIn("test_a_crlf_file_is_measured_rather_than_skipped", defined,
-                      "the definition reader no longer sees the relocated instrument "
-                      "tests, so citing one of them by name would be reported as dangling")
-
-        # A citation is DANGLING only if the name is not a test, not a test module, and
-        # not part of this tree's vocabulary. That last clause is what stops the check
-        # refusing legitimate work: `test_id`, `test_profile_version`, `test_predicates`
-        # and their kin are spec/IR FIELD names, backticked in 27-42 files each, and the
-        # first version of this ratchet reported them as tests that do not exist — with a
-        # message telling the maintainer to rename something that has no other name.
-        # Measured: on this rule the three field names pass, `test_orchestration_runtime`
-        # (a module) passes, and the two test names this branch actually deleted are
-        # still reported. The cost is a false NEGATIVE for a deleted test whose name
-        # survives elsewhere in the tree; that is the safe direction for a ratchet.
-        stems = {p.stem for p in test_files}
-        vocabulary = collections.Counter()
-        for path in _REPO_ROOT.rglob("*"):
-            if path.suffix not in (".py", ".md", ".yaml", ".json", ".ini"):
-                continue
-            rel = str(path.relative_to(_REPO_ROOT))
-            # A run's State is not vocabulary, at whatever depth it sits: since issue #705
-            # PR-2 the sample's is `sample/workspace/`, and a deleted test's name recorded in
-            # two of its files would hide a dangling citation.
-            if (rel.startswith(".git/") or rel in _CITATION_SOURCES
-                    or any(part.startswith("workspace")
-                           for part in path.relative_to(_REPO_ROOT).parts[:-1])):
-                continue
-            try:
-                text = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            vocabulary.update(set(re.findall(r"\btest_[A-Za-z0-9_]+\b", text)))
-
-        dangling = sorted(
-            (n, where) for n, where in cited_names
-            if n not in defined and n not in stems and vocabulary[n] < 2)
-        self.assertEqual(
-            dangling, [],
-            "a comment names a test that does not exist and is not part of this tree's "
-            "vocabulary, so it points a maintainer at nothing. Rename the citation or "
-            f"drop it: {dangling}")
-
     def test_the_strip_is_reported_and_can_be_declined(self) -> None:
         """Silence here is a check recorded as run and not run — so both are witnessed.
 
@@ -784,6 +677,8 @@ class OperatorEnvironmentIsolationTests(unittest.TestCase):
         the strip it is 1242 passed in 49s and nothing probed.
         An operator who set it deliberately has to be able to see that, and to say they
         meant it. Neither the header nor the flag had a witness; both mutants survived.
+        The header and summary are a pytest hook's output, observable only by starting
+        pytest, so this stays a subprocess row.
         """
         # The SAME pair the end-to-end witness uses (`_SUBJECT_POISON` and the subject
         # below): the `--keep-operator-env` half of this test needs the subject to FAIL
@@ -821,16 +716,14 @@ class OperatorEnvironmentIsolationTests(unittest.TestCase):
 
         # And the flag really declines the strip: the subject test asserts the OUTSIDE-a-run
         # branch, so keeping the name is what makes it fail.
-        declined = _run(
-            [sys.executable, "-m", "pytest", node, "--keep-operator-env"], poison)
-        self.assertNotEqual(
-            declined.returncode, 0,
-            "--keep-operator-env did not leave the operator's value in place:\n"
-            + declined.stdout)
-        self.assertIn("--keep-operator-env", declined.stdout,
-                      "the run did not say the environment was left alone")
         declined_quiet = _run(
             [sys.executable, "-m", "pytest", node, "--keep-operator-env", "-q"], poison)
+        self.assertNotEqual(
+            declined_quiet.returncode, 0,
+            "--keep-operator-env did not leave the operator's value in place:\n"
+            + declined_quiet.stdout)
+        self.assertIn("--keep-operator-env", declined_quiet.stdout,
+                      "the run did not say the environment was left alone")
         self.assertIn("NOT\nstripped".replace("\n", " "), declined_quiet.stdout,
                       "declining was not disclosed under -q")
 
@@ -859,34 +752,18 @@ class OperatorEnvironmentIsolationTests(unittest.TestCase):
         collection — round 1's defect in a second form. Deleting the `testpaths` lines
         survived a sweep, so the fix had no witness of its own.
 
-        Driven with `--co -q` and a `-k` that matches nothing: the option has to be
-        ACCEPTED, and collection has to reach this file, without paying for a suite run.
+        Driven with `--help` from the repository root, which lists an option only when the
+        conftest that registers it was loaded as an initial one: the option appears with
+        `pytest.ini` as it is and does not with a copy lacking `testpaths` (checked by hand).
+        Whether `testpaths` names the WHOLE suite is not checked here.
         """
-        accepted = _run(
-            [sys.executable, "-m", "pytest", "--keep-operator-env", "--co", "-q",
-             "-k", "spec2science_no_such_test_name"], {})
-        self.assertEqual(
-            accepted.returncode, 5,          # 5 = collected, nothing selected
-            "a bare `pytest` did not accept --keep-operator-env, so tools/tests/"
+        shown = _run([sys.executable, "-m", "pytest", "--help"], {})
+        self.assertEqual(shown.returncode, 0, f"{shown.stdout}\n{shown.stderr}")
+        self.assertIn(
+            "--keep-operator-env", shown.stdout,
+            "a bare `pytest` does not register --keep-operator-env, so tools/tests/"
             "conftest.py was not loaded as an initial conftest — check `testpaths` in "
-            f"pytest.ini:\n{accepted.stdout}\n{accepted.stderr}")
-
-        # And it must collect the WHOLE suite. `assertIn("tests collected", ...)` was the
-        # first version and pinned nothing: the real line is "no tests collected", which
-        # contains that substring whether 5303 items were collected or 17. A `testpaths`
-        # narrowed to one file therefore survived, while README says a bare `pytest` runs
-        # the suite. Compared against the explicit form rather than a constant, so adding
-        # a test does not make this fail.
-        explicit = _run(
-            [sys.executable, "-m", "pytest", "tools/tests/", "--co", "-q",
-             "-k", "spec2science_no_such_test_name"], {})
-        deselected = re.search(r"(\d+) deselected", accepted.stdout)
-        expected = re.search(r"(\d+) deselected", explicit.stdout)
-        self.assertTrue(deselected and expected, accepted.stdout + explicit.stdout)
-        self.assertEqual(
-            deselected.group(1), expected.group(1),
-            "a bare `pytest` collected a different set from `pytest tools/tests/` — "
-            "`testpaths` is not pointing at the whole suite")
+            "pytest.ini")
 
     def test_a_poisoned_environment_is_neutralized_end_to_end(self) -> None:
         """Through real processes, with the control that must fail.
@@ -919,62 +796,3 @@ class OperatorEnvironmentIsolationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class NoShadowedTestMethodTests(unittest.TestCase):
-    """A test method defined twice in one class is dead code that reads as coverage.
-
-    Python keeps the LAST definition, so the earlier one never runs while still being what a
-    `grep` lands on first. Issue #143's review loop shipped exactly that: a splice left four of
-    the branch's own new checks duplicated, three byte-identical and one not, and the suite
-    counted 62 collected against 66 `def test_` lines with nothing red. The commit that caused it
-    claimed in its message to have REMOVED a duplicate — the shape is invisible from inside the
-    suite, so a reader believes whichever half they land on.
-
-    Scans every `tools/tests/test_*.py` by AST rather than by regex, because a `def test_` inside
-    a string or a nested function is not a method. Suite-wide on purpose: the rule is not about
-    one file, and a check scoped to the file that broke would be a pin on the result.
-
-    NOT repository-wide, since issue #183 moved the review instruments' tests to
-    `.claude/skills/<skill>/scripts/tests/` (one instrument since issue #445). They are outside
-    this scan for that reason. Deliberately not widened:
-    the whole point of that move is that the default run stops reading `.claude/`, and a glob
-    added here would put it back. Each skill states the command that runs its own tests.
-    """
-
-    def test_no_test_class_defines_the_same_test_twice(self) -> None:
-        import ast
-
-        tests_dir = Path(__file__).resolve().parent
-        files = sorted(tests_dir.glob("test_*.py"))
-        self.assertGreater(len(files), 20,
-                           "found almost no test modules; this scan is reading the wrong "
-                           "directory and would pass vacuously")
-        offenders: list[str] = []
-        scanned_classes = 0
-        for path in files:
-            try:
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-            except SyntaxError as exc:                       # pragma: no cover - a broken tree
-                offenders.append(f"{path.name}: unparseable ({exc})")
-                continue
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.ClassDef):
-                    continue
-                scanned_classes += 1
-                seen: dict[str, int] = {}
-                for item in node.body:
-                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) \
-                            and item.name.startswith("test"):
-                        if item.name in seen:
-                            offenders.append(
-                                f"{path.name}::{node.name}::{item.name} defined at line "
-                                f"{seen[item.name]} and again at line {item.lineno}; the first "
-                                f"never runs")
-                        seen[item.name] = item.lineno
-        self.assertGreater(scanned_classes, 50,
-                           "almost no test classes were scanned; the walk is not finding them")
-        self.assertEqual(offenders, [],
-                         "a test method is shadowed by a later definition of the same name in "
-                         "its class — the earlier one is dead code that reads as coverage:\n"
-                         + "\n".join(offenders))

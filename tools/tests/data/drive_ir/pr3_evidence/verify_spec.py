@@ -61,6 +61,7 @@ from tools import validate_pipeline_semantics as vps  # noqa: E402
 from tools.checked_build import target_compiler  # noqa: E402
 from tools import verdict_evaluator  # noqa: E402
 from tools.backends.language.fortran import runner as f_runner  # noqa: E402
+from tools.tests.object_cache import compile_cached
 from tools.tests.target_fixtures import FORTRAN_CPU  # noqa: E402
 from tools.tests.test_driver_render import CPU, DATA  # noqa: E402
 
@@ -116,10 +117,10 @@ def run(ir: dict, model: Path, deps: list[Path], work: Path, mutate: list[str],
     pe.write_case_inputs(ir, work / "ir")
     for parts in capture_store.run_dirs("json"):
         (work / "run").joinpath(*parts).mkdir(parents=True)
-    sid = ir["meta"]["spec_id"]
-    (work / "runner.f90").write_text(f_runner.render_runner(ir, sid, "harness_fortran_cpu", target=CPU,
-        harness_provides=provides_for("harness_fortran_cpu")))
     objs = []
+    # each source enters the directory just before its own compile; the harness, first and
+    # alone, goes through the test suite's object cache, so the rows that run this bench share
+    # one harness compile
     sources = [DATA / "harness_fortran_cpu_model.f90", *deps, model]
     for i, src in enumerate(sources):
         text = src.read_text()
@@ -132,11 +133,20 @@ def run(ir: dict, model: Path, deps: list[Path], work: Path, mutate: list[str],
         dst = work / f"s{i}_{src.name}"
         dst.write_text(text)
         obj = f"s{i}.o"
-        r = subprocess.run(["gfortran", *flags, "-c", dst.name, "-o", obj], cwd=work,
-                           capture_output=True, text=True)
-        if r.returncode:
-            raise SystemExit(f"compile {src}: {r.stderr[-3000:]}")
+        if i == 0:
+            try:
+                compile_cached(["gfortran", *flags, "-c", dst.name, "-o", obj], work)
+            except AssertionError as exc:
+                raise SystemExit(f"compile {src}: {str(exc)[-3000:]}") from exc
+        else:
+            r = subprocess.run(["gfortran", *flags, "-c", dst.name, "-o", obj], cwd=work,
+                               capture_output=True, text=True)
+            if r.returncode:
+                raise SystemExit(f"compile {src}: {r.stderr[-3000:]}")
         objs.append(obj)
+    sid = ir["meta"]["spec_id"]
+    (work / "runner.f90").write_text(f_runner.render_runner(ir, sid, "harness_fortran_cpu", target=CPU,
+        harness_provides=provides_for("harness_fortran_cpu")))
     r = subprocess.run(["gfortran", *flags, "-c", "runner.f90", "-o", "runner.o"], cwd=work,
                        capture_output=True, text=True)
     if r.returncode:

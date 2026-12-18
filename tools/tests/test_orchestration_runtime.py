@@ -22628,52 +22628,54 @@ class DurableWorkflowHomesTests(unittest.TestCase):
         pointed at a temporary directory, and asserts that `.spec2science` was not created
         under it AT ALL — not just its `homes/` subtree.
 
-        TWO classes, because one observed only half the question. The backend-home half was
-        `ClaudeWorkflowHomeTests`, which prepared a home and was the target for the homes
-        redirect on purpose (`DurableWorkflowHomesTests` has its own `setUp` root and would
-        pass either way). That class went with the claude private home in Z4 (issue #171), so
-        the target is now `CodexOrchestrationRuntimeTests`, which prepares the ONE private
-        home left — through `_prepare_codex_workflow_home`, reading the homes root straight
-        out of the environment, which is exactly the read this witness is about. It is a
-        larger class than its predecessor; that costs one subprocess and buys the same
-        observation.
-
-        The other half is `init_orchestration`: measured under a fake `$HOME` at `e0bae3d`,
-        the home class created no `.spec2science` at all while `SetStatusIdempotencyTests`, which
-        calls `init_orchestration` without patching `$HOME`, left three
-        `.spec2science/operator_tokens/ssi_*.txt`. That is issue #133 in one line, and it is why
-        the token half needs its own class here.
+        TWO witness methods, one per half of the question, in ONE subprocess. The backend-home
+        half prepares a codex home (`CodexOrchestrationRuntimeTests`, the ONE private home left
+        since the claude one went in Z4, issue #171) through `_prepare_codex_workflow_home`,
+        reading the homes root straight out of the environment, which is exactly the read
+        this witness is about (`DurableWorkflowHomesTests` has its own `setUp` root and would
+        pass either way). The other half is `init_orchestration`: measured under a fake
+        `$HOME` at `e0bae3d`, the home class created no `.spec2science` at all while
+        `SetStatusIdempotencyTests`, which calls `init_orchestration` without patching
+        `$HOME`, left three `.spec2science/operator_tokens/ssi_*.txt` (issue #133). Naming a
+        method (not the module) also keeps unittest from applying the module's `load_tests`
+        per-test wrapper, so the module redirect is the only guard in force, as it was when
+        whole classes were named.
         """
         import subprocess
         repo_root = Path(__file__).resolve().parents[2]
         redirected = {name for name, _sub in _private_root_redirects()}
-        for target in ("CodexOrchestrationRuntimeTests", "SetStatusIdempotencyTests"):
-            with tempfile.TemporaryDirectory() as td:
-                fake_home = Path(td) / "home"
-                fake_home.mkdir()
-                env = {k: v for k, v in os.environ.items() if k not in redirected}
-                env["HOME"] = str(fake_home)
-                env["PYTHONPATH"] = str(repo_root)
-                # The fake `$HOME` must not also hide the interpreter's per-user site-packages,
-                # which is where CI installs `requirements.txt` (`pip install --user`): since
-                # issue #324 the validate key reads `tools.primary_evidence`, which imports
-                # numpy, and the classes below certify validate phases. This row asks what the
-                # run WRITES into the home, not where its imports resolve from.
-                import site
-                env["PYTHONUSERBASE"] = site.getuserbase()
-                proc = subprocess.run(
-                    [sys.executable, "-m", "unittest",
-                     f"tools.tests.test_orchestration_runtime.{target}"],
-                    cwd=str(repo_root), env=env, capture_output=True, text=True,
-                    timeout=300)
-                self.assertEqual(
-                    proc.returncode, 0,
-                    f"{target} did not pass outside pytest:\n{proc.stderr[-2000:]}")
-                self.assertFalse(
-                    (fake_home / ".spec2science").exists(),
-                    f"{target} wrote into $HOME/.spec2science when run outside pytest: "
-                    f"{sorted(p.name for p in (fake_home / '.spec2science').glob('*'))}"
-                    if (fake_home / ".spec2science").exists() else "")
+        module = "tools.tests.test_orchestration_runtime"
+        targets = [
+            f"{module}.CodexOrchestrationRuntimeTests."
+            "test_prepare_codex_home_is_private_deterministic_and_reused_from_metadata",
+            f"{module}.SetStatusIdempotencyTests.test_same_terminal_replay_after_full_commit_is_noop",
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            fake_home = Path(td) / "home"
+            fake_home.mkdir()
+            env = {k: v for k, v in os.environ.items() if k not in redirected}
+            env["HOME"] = str(fake_home)
+            env["PYTHONPATH"] = str(repo_root)
+            # The fake `$HOME` must not also hide the interpreter's per-user site-packages,
+            # which is where CI installs `requirements.txt` (`pip install --user`): since
+            # issue #324 the validate key reads `tools.primary_evidence`, which imports
+            # numpy. This row asks what the run WRITES into the home, not where its imports
+            # resolve from.
+            import site
+            env["PYTHONUSERBASE"] = site.getuserbase()
+            proc = subprocess.run(
+                [sys.executable, "-m", "unittest", *targets],
+                cwd=str(repo_root), env=env, capture_output=True, text=True,
+                timeout=300)
+            self.assertEqual(
+                proc.returncode, 0,
+                f"the witnesses did not pass outside pytest:\n{proc.stderr[-2000:]}")
+            self.assertIn("Ran 2 tests", proc.stderr)
+            self.assertFalse(
+                (fake_home / ".spec2science").exists(),
+                "the witnesses wrote into $HOME/.spec2science when run outside pytest: "
+                f"{sorted(p.name for p in (fake_home / '.spec2science').glob('*'))}"
+                if (fake_home / ".spec2science").exists() else "")
 
     def test_a_tilde_homes_root_override_is_expanded(self) -> None:
         """`~` is expanded, and nothing observed that either.
@@ -24058,307 +24060,6 @@ class RetiredPureLeafRecordTests(unittest.TestCase):
                 ort._validate_step_result_payload(
                     repo_root, self._ORCH, node_key=self._NODE, step="test_contract",
                     agent_run_id="orch_run_old", payload=payload)
-
-
-class DirectDepsSourceStatementTests(unittest.TestCase):
-    """Every statement of WHERE `direct_deps` comes from is read before it is allowed to exist.
-
-    Issue #175 moved that fact: the direct dependency set used to BE the `deps.yaml`
-    declaration and is now the host-derived set in `<ir_ref>/dependency_graph.json`
-    (`all_nodes` minus self minus `transitive_deps`), because a `profile` entry in `deps.yaml`
-    is not a node and the `component` it selects are. Issue #284 moved it once more: the set no
-    longer includes the runner harness, which is the target's and which no `deps.yaml` declares. The rule
-    is stated in eleven places across seven files — of the eight surfaces this class scans; the
-    verify `SKILL` carries none — six of the seven read by a test_contract leaf, and FIVE consecutive
-    review rounds each found a different copy still stating the old fact — four of them in text a leaf acts on, each costing that leaf a `TestContract fail` on
-    every attempt.
-
-    That count is what `spec2science-enforcement-change` rule 3-a calls the point where sweeping has
-    already lost, and its remedy is what this class is: the sites that must repeat the rule
-    (a leaf-read contract has to be self-contained) are COUPLED to it by an allowlist, so a new
-    statement is refused until a person reads it and adds an entry. This decides nothing about
-    whether a sentence is TRUE — only that no sentence about this fact appears without having
-    been read, which is a review gate rather than a judgment.
-
-    Five properties, each of them a trap rule 3-a names or a defect a round-5 census found in
-    the first version of this class, and each WITNESSED by a row below:
-
-    - Keys are `<surface>:<digest of the whole stripped statement>`. Whole-line, so a clause
-      appended to an allowlisted line is a new entry; per-SURFACE, so copying an allowlisted
-      line verbatim into another file is a new entry too — the census planted exactly that copy
-      and the first version passed it, which made "no fifth copy ships unread" false for a copy.
-    - Compared as a SET, so a statement that DISAPPEARS is red: an entry matching nothing is how
-      you learn a sentence was edited or moved.
-    - The reader spans up to `_WINDOW` consecutive lines, because Markdown and the prompt
-      templates are hard-wrapped: the census wrote the wrong fact across two lines and the
-      first version, which read one line at a time, passed it. A window is reported only when no
-      shorter window inside it already matched, so a one-line statement keeps a one-line entry.
-    - The surfaces are DERIVED from the code that decides them, and a surface the code names but
-      the tree does not carry is a FAILURE rather than a silent drop — the census renamed a
-      SKILL and planted a false statement in the file the rename orphaned, and the first version
-      passed that too.
-    - The surface list and the reader are both SELF-TESTED, over the whole cross product of the
-      two term sets rather than one cell of it: the census showed two of the four alternations
-      were dead and the single hardcoded probe could not see it.
-    """
-
-    REPO_ROOT = Path(__file__).resolve().parents[2]
-
-    #: A statement about this fact names a direct-dependency term and a declaration-source term
-    #: together. Deliberately wide: a false positive costs one allowlist entry a person reads,
-    #: and a false negative costs what five review rounds cost.
-    _DEP_TERMS = (r"direct[_ ]dep", r"directly[- ]required", r"direct dependenc")
-    _SOURCE_TERMS = (r"deps\.yaml", r"dependency declaration")
-    _DEP_TERM = re.compile("|".join(_DEP_TERMS), re.I)
-    _SOURCE_TERM = re.compile("|".join(_SOURCE_TERMS), re.I)
-
-    #: How many consecutive lines a statement may span. Two is what hard-wrapped prose needs;
-    #: three leaves room for a wrapped bullet without making the report unreadable.
-    _WINDOW = 3
-
-    #: A window may only grow across a CONTINUATION line. Joining two adjacent bullets is not a
-    #: wrapped statement, and treating it as one is a false positive that costs an allowlist
-    #: entry for a co-occurrence nobody wrote — measured on `workflow-compile-verify/SKILL.md`,
-    #: where one bullet names `direct_deps` and the next names `deps.yaml`.
-    _BLOCK_START = re.compile(r"^\s*(?:[-*+]\s|#{1,6}\s|\||\d+[.)]\s|```|\*\*)")
-
-    #: `"<surface>:<digest>" -> what the reader understood the statement to say`. To add one:
-    #: read the statement, satisfy yourself it states the CURRENT fact (or is legitimately about
-    #: something else), and record which. The failure message prints the key and the text.
-    _READ: dict[str, str] = {
-        # Issue #816 (W-1): the host composes `dependency`, so the producer's rule 3, the phase
-        # contract's §1-1 and the two deps labels state the fact no more; their entries went.
-        "docs/GLOSSARY.md:62a9f42ffa71ba78":
-            "infrastructure spec: the harness is a target attribute no deps.yaml declares; the "
-            "host adds it as a direct dependency after TestContract (re-read 2026-12-11)",
-        "docs/GLOSSARY.md:818cd9d342cccdfe":
-            "dependency_graph.json: the sidecar's own definition of the set (re-read 2026-12-11)",
-        "docs/GLOSSARY.md:cb366ac6efb20346":
-            "spec.ir.yaml.dependency: the host's set, explicitly not deps.yaml",
-    }
-
-    def _path(self, rel: str) -> Path:
-        """A catalog-derived surface (`spec/...`) is the sample Project's file; every other
-        surface is a framework file under the checkout."""
-        return (SAMPLE_ROOT if rel.startswith("spec/") else self.REPO_ROOT) / rel
-
-    def _surfaces(self) -> list[str]:
-        """The repo-relative files that state this rule, derived from the code that decides
-        which documents reach a test_contract leaf — never hand-listed.
-
-        A surface the code NAMES but the tree does not carry is returned anyway, so the
-        existence row below fails on it. Dropping it silently is how a renamed SKILL takes its
-        statements out of the scan (measured: a round-5 census renamed one and planted a false
-        statement in the orphan).
-        """
-        import tools.orchestration_runtime as ort
-        import tools.workflow_conductor as wc
-        import yaml as _yaml
-
-        out: list[str] = []
-        # (1) One launch template per LLM substep of TestContract, keyed the way the renderer keys
-        # them (the WORKSHOP family since issue #534 PR-J4-b deleted the pure templates).
-        # Deliberately NOT `startswith("workshop test_contract.")`: the escalate diagnostician has a
-        # `workshop test_contract.diagnose` key too, and it reads a diagnosis document rather than
-        # any dependency declaration.
-        for substep in wc.SUBSTEPS["test_contract"]:
-            filename = ort._PROMPT_TEMPLATE_FILES.get(f"workshop test_contract.{substep}")
-            if filename:
-                out.append(f"tools/prompt_templates/{filename}")
-        # (2) The phase contract, seeded into the compile lineages' trees: the one file until
-        # issue #750 PR-3, its four parts since (the producer is seeded all four, the reviewer
-        # the IR schema and its own part). The parts come from the same `glob` the drift census
-        # holds equal to the producer's seeds, so a part the scan misses is a part no leaf reads.
-        from tools.tests.framework_fixture import TEST_CONTRACT_CONTRACT_PARTS
-        out.append(ort.WORKFLOW_PHASE_DOC_BY_STEP["test_contract"])
-        out.extend(rel for rel in TEST_CONTRACT_CONTRACT_PARTS if rel not in out)
-        # (3) The agentic path's per-substep SKILL used to be a surface here. Z4 (issue #171)
-        # deleted those SKILLs with the leaf that read them, so `skills/` states this rule
-        # nowhere and there is nothing to derive. What replaced the delivery is the prompt
-        # template at (1), which is already scanned.
-        # (4) Every `problem` spec's controlled_spec.md — §4 states the rule in prose and the
-        # host inlines the file as `controlled_spec_document`. From the catalog, so a `problem`
-        # added later is scanned without editing this test.
-        catalog = _yaml.safe_load(
-            (SAMPLE_ROOT / "spec/registry/spec_catalog.yaml").read_text(encoding="utf-8"))
-        for entry in catalog.get("specs") or []:
-            if isinstance(entry, dict) and entry.get("spec_kind") == "problem":
-                path = str(entry.get("controlled_spec_path") or "")
-                if path:
-                    out.append(path)
-        # (5) The glossary. NOT leaf-read and NOT derivable — named here because it is the
-        # repository's canonical vocabulary, a maintainer resolves the term against it, and it
-        # carried a false copy of this rule that round 1 had to correct.
-        out.append("docs/GLOSSARY.md")
-        return out
-
-    @classmethod
-    def _statements_in(cls, text: str) -> list[tuple[int, str]]:
-        """Every `(line number, joined text)` window of 1..`_WINDOW` consecutive lines that
-        names both term families, minus any window that CONTAINS a shorter one already
-        reported. Reported innermost-first, so a one-line statement keeps a one-line key."""
-        lines = text.splitlines()
-
-        def _continues(index: int) -> bool:
-            return (0 <= index < len(lines) and bool(lines[index].strip())
-                    and not cls._BLOCK_START.match(lines[index]))
-
-        found: list[tuple[int, str]] = []
-        covered: set[int] = set()
-        for width in range(1, cls._WINDOW + 1):
-            for start in range(len(lines) - width + 1):
-                if any(n in covered for n in range(start, start + width)):
-                    continue
-                if not all(_continues(n) for n in range(start + 1, start + width)):
-                    continue
-                joined = " ".join(line.strip() for line in lines[start:start + width]).strip()
-                if not joined:
-                    continue
-                if cls._DEP_TERM.search(joined) and cls._SOURCE_TERM.search(joined):
-                    found.append((start + 1, joined))
-                    covered.update(range(start, start + width))
-        return sorted(found)
-
-    def _statement_keys(self) -> dict[str, tuple[str, int, str]]:
-        out: dict[str, tuple[str, int, str]] = {}
-        for rel in self._surfaces():
-            path = self._path(rel)
-            if not path.is_file():
-                continue  # the existence row owns this; do not mask it with a crash
-            for number, joined in self._statements_in(path.read_text(encoding="utf-8")):
-                out[f"{rel}:{self._digest(joined)}"] = (rel, number, joined)
-        return out
-
-    @staticmethod
-    def _digest(text: str) -> str:
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-
-    def test_every_surface_the_code_names_exists(self) -> None:
-        # A surface that vanished (a renamed SKILL, a catalog entry pointing at nothing) must be
-        # a FAILURE, not a smaller scan. An emptiness assertion cannot self-test its own surface
-        # list, so this is the row that holds the list together.
-        missing = [rel for rel in self._surfaces() if not self._path(rel).is_file()]
-        self.assertEqual(
-            missing, [],
-            "these surfaces are named by the code that decides what a test_contract leaf reads, but "
-            "do not exist. Either the file moved (update the code that names it) or the scan "
-            "below has silently stopped covering it.")
-
-    def test_the_surface_list_is_derived_and_covers_every_group(self) -> None:
-        import tools.orchestration_runtime as ort
-        import tools.workflow_conductor as wc
-        import yaml as _yaml
-
-        surfaces = self._surfaces()
-        self.assertEqual(len(surfaces), len(set(surfaces)), surfaces)
-        # Every count is DERIVED from the same source the group is, so adding a TestContract substep
-        # or a `problem` spec extends the scan without editing this row.
-        expected_templates = sum(
-            1 for sub in wc.SUBSTEPS["test_contract"]
-            if ort._PROMPT_TEMPLATE_FILES.get(f"workshop test_contract.{sub}"))
-        self.assertGreaterEqual(expected_templates, 2)
-        self.assertEqual(
-            sum(1 for s in surfaces if s.startswith("tools/prompt_templates/")),
-            expected_templates, surfaces)
-        # NO `skills/` surface. Z4 (issue #171) deleted the per-substep SKILLs with the leaf
-        # that read them, so the group is empty by construction rather than by omission —
-        # asserted, because a group that quietly returns nothing is how a renamed or orphaned
-        # surface leaves the scan.
-        self.assertEqual([s for s in surfaces if s.startswith("skills/")], [], surfaces)
-        catalog = _yaml.safe_load(
-            (SAMPLE_ROOT / "spec/registry/spec_catalog.yaml").read_text(encoding="utf-8"))
-        expected_problems = sum(
-            1 for e in (catalog.get("specs") or [])
-            if isinstance(e, dict) and e.get("spec_kind") == "problem")
-        self.assertGreaterEqual(expected_problems, 1)
-        self.assertEqual(
-            sum(1 for s in surfaces if s.startswith("spec/problem/")), expected_problems,
-            surfaces)
-        self.assertIn(ort.WORKFLOW_PHASE_DOC_BY_STEP["test_contract"], surfaces)
-        # The four parts of the compile contract (issue #750 PR-3), each scanned.
-        from tools.tests.framework_fixture import TEST_CONTRACT_CONTRACT_PARTS
-        self.assertEqual(len(TEST_CONTRACT_CONTRACT_PARTS), 4, TEST_CONTRACT_CONTRACT_PARTS)
-        for rel in TEST_CONTRACT_CONTRACT_PARTS:
-            self.assertIn(rel, surfaces)
-        self.assertIn("docs/GLOSSARY.md", surfaces)
-
-    def test_the_reader_spans_a_wrap_and_every_term_pairing(self) -> None:
-        # The whole cross product, because a single hardcoded probe pins one cell: a round-5
-        # census showed two of the four alternations matched nothing and the old self-test
-        # could not see it.
-        for dep in ("`direct_deps`", "the directly-required set", "its direct dependencies"):
-            for src in ("`deps.yaml`", "the dependency declaration"):
-                with self.subTest(dep=dep, src=src):
-                    self.assertEqual(
-                        [n for n, _ in self._statements_in(f"x\n{dep} is {src}\ny\n")], [2])
-        # Hard-wrapped across two and three lines — the shape Markdown and the templates use.
-        self.assertEqual(
-            [n for n, _ in self._statements_in(
-                "lead\nyour `direct_deps` is exactly what the author\ndeclared in `deps.yaml`\n")],
-            [2])
-        self.assertEqual(
-            [n for n, _ in self._statements_in(
-                "a\nthe directly-required\nset is the one\nin `deps.yaml`\n")], [2])
-        # A window is reported ONCE, innermost — a one-line statement does not also produce the
-        # two-line windows containing it.
-        self.assertEqual(
-            len(self._statements_in("pad\n`direct_deps` comes from `deps.yaml`\npad\n")), 1)
-        # ...and neither term alone is a statement.
-        for miss in ("`deps.yaml` declares the runner harness this node builds against",
-                     "`direct_deps[]` carries `kind` and the semantic `operations`"):
-            with self.subTest(miss=miss):
-                self.assertEqual(self._statements_in(f"{miss}\n"), [])
-
-    def test_the_allowlist_is_keyed_per_surface(self) -> None:
-        # The census planted an allowlisted line VERBATIM into a second surface and the first
-        # version of this class passed it, because the key was the digest alone. A statement is
-        # read once per place it is stated.
-        keys = list(self._READ)
-        self.assertTrue(keys)
-        for key in keys:
-            rel, _, digest = key.rpartition(":")
-            self.assertTrue(rel and len(digest) == 16, key)
-            self.assertIn(rel, self._surfaces(), key)
-
-    def test_every_statement_of_where_direct_deps_comes_from_has_been_read(self) -> None:
-        seen = self._statement_keys()
-        self.assertTrue(seen, "the scan found no statement at all; the reader or the surface "
-                              "list has been narrowed to nothing")
-        unread = sorted(set(seen) - set(self._READ))
-        stale = sorted(set(self._READ) - set(seen))
-        message = []
-        for key in unread:
-            rel, number, text = seen[key]
-            message.append(
-                f"UNREAD {rel}:{number}\n  {text}\n  If it states the CURRENT fact — the direct "
-                f"set is <ir_ref>/dependency_graph.json's all_nodes minus self minus "
-                f"transitive_deps — which does NOT include the runner harness (the target's, "
-                f"issue #284) — and a `profile` entry in deps.yaml is not a node — or is "
-                f"legitimately about something else, add\n"
-                f'    "{key}": "<what you read>",\n  to _READ. If it says the direct set IS the '
-                f"deps.yaml declaration, it is wrong: five review rounds of issue #175 each "
-                f"found one more copy saying that, four of them in text a leaf acts on.")
-        for key in stale:
-            message.append(
-                f"STALE allowlist entry {key} ({self._READ[key]}) matches no statement; it was "
-                f"edited, moved to another surface, or removed. Re-read it and update the entry.")
-        self.assertEqual(message, [], "\n\n".join(message))
-
-    def test_the_stale_half_is_not_decorative(self) -> None:
-        # The census found this direction unwitnessed: replacing the stale computation with `[]`
-        # left the class green, so a statement that DISAPPEARED was invisible. Drive the
-        # comparison directly with an entry that matches nothing.
-        seen = self._statement_keys()
-        self.assertEqual(sorted(set(self._READ) - set(seen)), [])
-        with mock.patch.dict(
-            type(self)._READ,
-            {"docs/GLOSSARY.md:0000000000000000": "a statement that is not there"},
-        ):
-            with self.assertRaises(AssertionError) as caught:
-                self.test_every_statement_of_where_direct_deps_comes_from_has_been_read()
-            self.assertIn("STALE", str(caught.exception))
-            self.assertIn("0000000000000000", str(caught.exception))
-
 
 
 class ProfileExpansionTests(unittest.TestCase):

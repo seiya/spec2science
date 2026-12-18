@@ -411,7 +411,7 @@ class SpecCorpusVersionTest(unittest.TestCase):
         suite: a member IR edit that moves a restated predicate without the file rebuilt is red
         here instead."""
         build_ir = self._subcycled_build_ir()
-        self.assertEqual(yaml.safe_load(build_ir.TRANSCRIPTION.read_text()), build_ir.build())
+        self.assertEqual(load_yaml_fixture(build_ir.TRANSCRIPTION), build_ir.build())
 
     def test_the_subcycled_band_rows_are_the_members(self) -> None:
         """Issue #632 P4: every row of the two-sided error-band table of tests.md 5-5 of

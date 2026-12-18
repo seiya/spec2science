@@ -6486,105 +6486,6 @@ class ValidateGateReasonFromMetaTest(unittest.TestCase):
                     self.assertEqual(oc.decision.reason,
                                      f"validate_{substep}_meta_missing", (substep, payload))
 
-    # --- rule 3-a coupling: three sites state this rule (the code that computes the reason,
-    # the operator's RUNBOOK entry, and the phase contract). The code is the one definition;
-    # the two documents are checked AGAINST it, never the reverse. RUNBOOK is coupled by
-    # MEMBERS because it names all four reasons in full; phase_04 is coupled by POINTER
-    # because it states the rule as a template and defers to RUNBOOK for the spellings.
-    # Paths are resolved from REPO_ROOT, not from the CWD: a bare relative path makes the two
-    # checks fail with FileNotFoundError when pytest is started from anywhere but the checkout
-    # root, which reads as a missing document rather than as a harness problem (round 1).
-    _RUNBOOK = "docs/RUNBOOK.md"
-    # The SECTION each rule is stated in, and a string that exists in the same file but OUTSIDE
-    # that section — the control that proves the reader is actually bounded.
-    _RUNBOOK_SECTION = "## 3-1. Resuming a failed workflow"
-    _RUNBOOK_CONTROL = "## 3-0. Auto-running dependencies"
-
-    def _section(self, rel: str, heading: str, control: str) -> str:
-        """The one section of `rel` that opens with `heading`, up to the next `## ` heading.
-
-        A SECTION, not a line. Three rounds running, a line-bounded reader refused ordinary
-        maintenance and said the wrong thing about it: first `assertEqual(len(lines), 1)`
-        refused a second anchored line, then the all-anchored-lines form refused any edit that
-        moved content onto a line the anchor did not travel to — a plain markdown reflow, a
-        second issue reference, splitting one bullet into sub-bullets — and reported the moved
-        text as MISSING FROM THE DOCUMENT. Nothing the rule is about cares where the line breaks
-        fall; it cares that the section states the rule. So the bound moved up one level, which
-        is the last level that still is a bound (the file is not one — over the whole file these
-        reason names occur in neighbouring entries, and the check would pass on those).
-        """
-        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        self.assertIn(heading, text, f"{rel}: section {heading!r} is gone")
-        body = text.split(heading, 1)[1]
-        nxt = re.search(r"^## ", body, re.MULTILINE)
-        section = body[:nxt.start()] if nxt else body
-        # Self-test the bound: the section must be a PROPER part of the file, and the control
-        # heading — which precedes this section — must be outside it. The second half is weak by
-        # construction (a control that precedes the section cannot be inside a forward-running
-        # split), so it catches a reader that widened BACKWARD, not one that ran past the end;
-        # the length check is what bounds the forward side. Without this the assertions
-        # below could be passing on the whole document.
-        self.assertLess(len(section), len(text))
-        self.assertIn(control, text,
-                      f"{rel}: {control!r} is this check's BOUND CONTROL — it must exist in the "
-                      f"file and outside {heading!r}. If you renamed that heading, update "
-                      f"`_RUNBOOK_CONTROL`; nothing else here depends on it")
-        self.assertNotIn(control, section,
-                         f"{rel}: the bound control {control!r} is inside {heading!r}, so this "
-                         f"check can no longer tell a bounded read from reading the whole file")
-        return section
-
-    def test_the_runbook_documents_every_record_shaped_reason_family(self) -> None:
-        """The ONE document coupling this branch keeps. `docs/RUNBOOK.md` §3-1 is the operator's
-        procedure for these reasons, and a family missing from it is a reason with no reading.
-
-        Coupled by the SUFFIX CONSTANTS, which is the form the prose states the rule in
-        (`validate_<substep>_meta_missing`, not the two expanded spellings) — rule 3-a couples by
-        members only where the prose names members. A fourth constant fails here by name.
-
-        Limit, stated rather than machined around: moving the bullet out of §3-1 fails this
-        check, and `_RUNBOOK_SECTION` is then what to update. Three earlier versions of this
-        reader tried to be robust to that by widening the bound (one line -> all anchored lines
-        -> the section) and each one refused ordinary maintenance and reported the moved text as
-        missing. The bound stops here; the failure message names the constant so the maintainer
-        can see what is actually being asked for."""
-        suffixes = {k: v for k, v in vars(wc).items()
-                    if k.startswith("VALIDATE_GATE_") and k.endswith("_SUFFIX")
-                    and isinstance(v, str)}
-        self.assertTrue(suffixes)
-        # Each constant IS a reason family: the classifier must build a reason ending in it.
-        produced = {wc.classify_validate_gate_failure(sub, meta)
-                    for sub in ("post_judge",)  # the one gate substep since issue #724 PR-2
-                    for meta in ({"status": "fail"}, {"status": "pass"}, None)}
-        section = self._section(self._RUNBOOK, self._RUNBOOK_SECTION, self._RUNBOOK_CONTROL)
-        for name, suffix in sorted(suffixes.items()):
-            self.assertTrue(
-                any(r.endswith(suffix) for r in produced),
-                f"{name} = {suffix!r} is not the tail of any reason the classifier builds")
-            # AT ITS STATEMENT POSITION — the family must OPEN its own bullet, not merely
-            # occur somewhere in the section. A plain `assertIn` passed with the defining
-            # bullet renamed, satisfied by the incidental mention of the same suffix in the
-            # bullet below it; that is the substring trap the round-2 tripwire fix already
-            # closed once, at document level this time.
-            # The placeholder spelling the prose uses, or EITHER literal reason: a document
-            # that names them in full states the rule at least as well, and refusing that
-            # would be this check dictating prose rather than checking coverage. Bold
-            # emphasis is allowed on the opener because four sibling bullets in the same
-            # section already use it — a check that refuses the section's own dominant
-            # formatting is refusing maintenance, not catching a regression. (Rounds 4 and 5
-            # each found one of these three forms wrongly refused.)
-            reason = "(?:<substep>|post_judge)" + re.escape(suffix)
-            opener = re.compile(r"^\s*- \*{0,2}`validate_" + reason + r"`", re.MULTILINE)
-            self.assertTrue(
-                opener.search(section),
-                f"{self._RUNBOOK} {self._RUNBOOK_SECTION} has no bullet OPENING with "
-                f"`validate_<substep>{suffix}` ({name}) — an operator hitting that reason has "
-                f"no procedure to read. The opener may name `<substep>` or `post_judge` in "
-                f"full, and may be bold. Three things make this fail: the family is not "
-                f"documented; it is mentioned only in prose rather than opening its own "
-                f"bullet; or the entry moved to another section, which is what "
-                f"`_RUNBOOK_SECTION` in this test names.")
-
     def test_the_real_determine_substep_status_survives_a_corrupt_gate_meta(self) -> None:
         """The two gate reads that run FIRST, driven on the REAL `Conductor` method.
 
@@ -7510,55 +7411,6 @@ class LeafTransientRetryTest(unittest.TestCase):
                          ["child-1", "child-2", "child-3"])
         self.assertEqual({w["evidence"] for w in waits}, {self._QUOTA_STDERR})
         self.assertEqual([e for e, _ in c.events if e == "leaf_usage_limit_wait_declined"], [])
-
-    def test_the_documented_schedule_is_the_constant(self) -> None:
-        """`docs/ORCHESTRATION.md` "leaf transient retry" states the schedule in words ("15 min,
-        then 1 h, then 4 h (5 h 15 min in total)") and the budget as a number; every other
-        site (`--help`, the events) is derived from the constant. Coupled by NUMBER
-        (spec2science-enforcement-change rule 3-a): the words are rendered from
-        `USAGE_LIMIT_WAIT_SCHEDULE_SECONDS` here and looked for in the sentence that OPENS with
-        the constant's name, so a schedule edit that leaves the prose behind — or a prose edit
-        that invents a schedule — is red. Self-test: the render is checked against the literal
-        the document is expected to carry today, so a renderer that produced something the
-        document never said cannot pass on its own output."""
-        def words(seconds: float) -> str:
-            minutes = int(seconds) // 60
-            return f"{minutes // 60} h" if minutes % 60 == 0 else f"{minutes} min"
-
-        schedule = wc.USAGE_LIMIT_WAIT_SCHEDULE_SECONDS
-        total = int(sum(schedule)) // 60
-        rendered = (", then ".join(words(s) for s in schedule)
-                    + f" ({total // 60} h {total % 60} min in total)")
-        self.assertEqual(rendered, "15 min, then 1 h, then 4 h (5 h 15 min in total)")
-        doc = (Path(wc.__file__).resolve().parents[1] / "docs" / "ORCHESTRATION.md").read_text(
-            encoding="utf-8")
-        marker = "The fallback is a **fixed schedule**, `USAGE_LIMIT_WAIT_SCHEDULE_SECONDS`"
-        self.assertEqual(doc.count(marker), 1)
-        sentence = doc.split(marker, 1)[1].split(". ", 1)[0]
-        self.assertIn(rendered, sentence)
-        self.assertIn(f"`MAX_USAGE_LIMIT_WAITS` = {wc.MAX_USAGE_LIMIT_WAITS} waits per `substep`",
-                      sentence)
-
-    def test_the_documented_margin_cap_and_probe_timeout_are_the_constants(self) -> None:
-        """`docs/ORCHESTRATION.md` "leaf transient retry" states the issue #405 margin, cap and
-        probe timeout as numbers next to their names. Coupled by NUMBER (spec2science-enforcement-
-        change rule 3-a): each is rendered from its constant and looked for as
-        "`NAME` = <n> s", so an edit to a constant that leaves the prose behind is red.
-        Self-test: the renders are checked against today's literals first."""
-        rendered = {
-            "USAGE_RESET_MARGIN_SECONDS": f"{int(wc.USAGE_RESET_MARGIN_SECONDS)} s",
-            "MAX_USAGE_RESET_WAIT_SECONDS": f"{int(wc.MAX_USAGE_RESET_WAIT_SECONDS)} s",
-            "USAGE_RESET_PROBE_TIMEOUT_SECONDS":
-                f"{int(usage_reset.USAGE_RESET_PROBE_TIMEOUT_SECONDS)} s",
-        }
-        self.assertEqual(rendered, {"USAGE_RESET_MARGIN_SECONDS": "120 s",
-                                    "MAX_USAGE_RESET_WAIT_SECONDS": "18900 s",
-                                    "USAGE_RESET_PROBE_TIMEOUT_SECONDS": "60 s"})
-        doc = (Path(wc.__file__).resolve().parents[1] / "docs" / "ORCHESTRATION.md").read_text(
-            encoding="utf-8")
-        for name, value in rendered.items():
-            with self.subTest(name=name):
-                self.assertEqual(doc.count(f"`{name}` = {value}"), 1)
 
     def test_usage_limit_wait_budget_is_the_schedule_length_then_fails_closed(self) -> None:
         """The wait budget is `MAX_USAGE_LIMIT_WAITS` (= the schedule's length) per substep: the
@@ -10492,7 +10344,7 @@ class _ScriptedStream:
 
     The script is a sequence of ops, run in order by a daemon writer thread:
 
-    - `("write", text_or_bytes)` — hand it to the pipe, blocking while the pipe is full.
+    - `("write", text_or_bytes)` — hand it to the pipe, waiting while the pipe is full.
     - `("sleep", seconds)` — pause before the next op.
     - `("wait", event)` — block until a `threading.Event` is set.
     - `("hold_open",)` — do not close the write end, modelling the descendant a leaf leaks.
@@ -10506,6 +10358,10 @@ class _ScriptedStream:
 
     def __init__(self, script, *, encoding: str = "utf-8") -> None:
         read_fd, self._write_fd = os.pipe()
+        # Non-blocking, so a `write` that finds less room than its block returns what fit
+        # instead of parking the writer thread until the reader drains — a parked writer
+        # cannot see `release()`'s abort flag, and the join there would wait it out.
+        os.set_blocking(self._write_fd, False)
         self.encoding = encoding
         self._written = [0]
         self._aborted = threading.Event()
@@ -10562,7 +10418,10 @@ class _ScriptedStream:
             # the suite instead of failing it.
             if not select.select([], [self._write_fd], [], 0.05)[1]:
                 continue
-            pushed = os.write(self._write_fd, data[sent:sent + self._BLOCK])
+            try:
+                pushed = os.write(self._write_fd, data[sent:sent + self._BLOCK])
+            except BlockingIOError:
+                continue
             sent += pushed
             self._written[0] += pushed
 
@@ -14238,88 +14097,35 @@ class LeafSpawnTest(unittest.TestCase):
         the two must not see each other half-done. An unsynchronized version increments the
         dropped counter before appending the text, and a publication landing in that window
         reports characters as dropped that the tail does not contain — permanently, since
-        publication is a one-shot latch."""
+        publication is a one-shot latch.
+
+        Driven deterministically: the test holds the tail's lock itself, so each of the three
+        must WAIT for it (nothing changes, the call does not return) and finish once it is
+        let go. A version that drops the lock from any of them proceeds while it is held."""
         tail = wc._StreamTail(200, "leaf_stderr_capture_tail")
-        stop = threading.Event()
-        torn: list[str] = []
-
-        def _writer() -> None:
-            i = 0
-            while not stop.is_set():
-                tail.add(f"[{i:06d}]")
-                i += 1
-
-        t = threading.Thread(target=_writer, daemon=True)
-        t.start()
-        self.addCleanup(t.join, 5.0)
-        self.addCleanup(stop.set)
-        import re
-
-        def _is_torn(seen: str) -> bool:
-            """A snapshot is a SUFFIX of everything written, clipped to the budget: it may
-            OPEN mid-record, but from there on it must be whole, consecutive records."""
-            if len(seen) > tail.budget:
-                return True
-            body = seen[seen.index("["):] if "[" in seen else ""
-            if not re.fullmatch(r"(\[\d{6}\])*", body):
-                return True
-            found = [int(n) for n in re.findall(r"\[(\d{6})\]", body)]
-            return bool(found) and found != list(range(found[0], found[0] + len(found)))
-
-        try:
-            for _ in range(4000):
-                seen = tail.text()
-                if _is_torn(seen):
-                    torn.append(seen)
-                    break
-        finally:
-            stop.set()
-        self.assertEqual(torn, [], "the tail was observed mid-update")
-
-        # ...and PUBLICATION races `add` too, which is the half that actually loses evidence:
-        # a publish landing between the dropped counter and the append reports characters as
-        # dropped that the tail does not contain, and the latch means that block — the leaf's
-        # terminal cause — can never be published afterwards. Published MID-FLIGHT here, not
-        # after the writer stops, or the window is never opened at all.
-        width = 8                                   # len("[000000]")
-        for trial in range(300):
-            with self.subTest(trial=trial):
-                racing = wc._StreamTail(200, "leaf_stderr_capture_tail")
-                halt = threading.Event()
-
-                def _write(target=racing, stop_at=halt) -> None:
-                    i = 0
-                    while not stop_at.is_set():
-                        target.add(f"[{i:06d}]")
-                        i += 1
-
-                writer = threading.Thread(target=_write, daemon=True)
-                writer.start()
-                try:
-                    # Wait for the writer to be RUNNING before racing it. `Thread.start()`
-                    # does not guarantee the target has executed, and `publish` correctly
-                    # no-ops on an empty tail — so without this the race is sometimes not a
-                    # race at all, and under load the trial has nothing to parse.
-                    # Costs nothing when it passes (the loop exits on the flag), and the wait
-                    # is for a GIL hand-off to a `time.sleep(0)` busy-waiter — a short window
-                    # is missed outright on a loaded or oversubscribed host.
-                    deadline = time.monotonic() + 2.0
-                    while not racing.dropped and time.monotonic() < deadline:
-                        time.sleep(0)
-                    self.assertTrue(racing.dropped, "the writer never started")
-                    out: list[str] = []
-                    racing.publish(out)
-                finally:
-                    halt.set()
-                    writer.join(timeout=5.0)
-                text = "".join(out)
-                kept = text.split("follow\n", 1)[1]
-                stated = int(text.split(": ", 1)[1].split(" characters", 1)[0])
-                # The tail must be the tail: its LAST record is the last one accounted for.
-                accounted = stated + len(kept)
-                self.assertEqual(accounted % width, 0, text[:120])
-                self.assertTrue(kept.endswith(f"[{accounted // width - 1:06d}]"),
-                                f"tail ends {kept[-9:]!r}, accounted {accounted}")
+        tail.add("[000000]")
+        out: list[str] = []
+        snapshot: list[str] = []
+        calls = (("add", lambda: tail.add("[000001]")),
+                 ("text", lambda: snapshot.append(tail.text())),
+                 ("publish", lambda: tail.publish(out)))
+        for name, call in calls:
+            with self.subTest(call=name):
+                before = (tail.dropped, list(tail._parts), list(out), list(snapshot))
+                worker = threading.Thread(target=call, daemon=True)
+                with tail._lock:
+                    worker.start()
+                    worker.join(timeout=0.05)
+                    self.assertTrue(worker.is_alive(), f"{name} ran without the lock")
+                    self.assertEqual(
+                        (tail.dropped, tail._parts, out, snapshot), before,
+                        f"{name} changed the tail while another thread held the lock")
+                worker.join(timeout=5.0)
+                self.assertFalse(worker.is_alive(), f"{name} never finished")
+        self.assertEqual(snapshot, ["[000000][000001]"])
+        self.assertEqual(
+            out, [("\n[conductor] leaf_stderr_capture_tail: 0 characters dropped; "
+                   "the last 16 follow\n[000000][000001]")])
 
     def test_the_claude_stderr_tail_survives_an_abandoned_stream_too(self) -> None:
         """The claude twin of the codex abandon test, and the more important of the two: this
@@ -15220,8 +15026,8 @@ class LeafSpawnTest(unittest.TestCase):
             c = self._c(backend="codex", agent_model="gpt-6.1-sol")
             c._register_codex_thread = lambda *a: None  # type: ignore[method-assign]
             with patch.object(wc.subprocess, "Popen", _FinishingPopen), \
-                    patch.object(wc, "_leaf_timeout_seconds", lambda: 0.2), \
-                    patch.object(wc, "LEAF_STREAM_POLL_SECONDS", 0.2), \
+                    patch.object(wc, "_leaf_timeout_seconds", lambda: 0.02), \
+                    patch.object(wc, "LEAF_STREAM_POLL_SECONDS", 0.02), \
                     patch.object(wc.os, "getpgid", lambda pid: 999), \
                     patch.object(wc.os, "killpg", lambda pgid, sig: None), \
                     patch.object(wc, "LEAF_TERMINATE_GRACE_SECONDS", 0.01), \

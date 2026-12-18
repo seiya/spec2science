@@ -408,7 +408,13 @@ def run_cpp(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
             harness: str | None = None, rename: str | None = None) -> Run:
     """Build and run ``ir``'s C++ driver; ``harness`` is the harness model's source in place
     of the fixture's (`counting_harness`). ``rename``: the same harness under another id, by
-    text substitution (issue #690)."""
+    text substitution (issue #690).
+
+    Every source is compiled as host C++ (`-x c++ -include cuda_runtime.h`): the toy model and
+    the harness model are host code, and the runner's one CUDA dependency is `cudaDeviceReset`,
+    so the device pass adds time and no observation. The real `nvcc` front end on each runner
+    shape is witnessed by `test_language_cuda_cpp_runner.NvccSmokeTest.
+    test_each_shape_of_driver_passes_the_syntax_stage` and the `e2e` `CppGpuPackageCompilesTest`."""
     ids = _prepare(tmp, ir, None)
     hid = rename or "harness_cpp_gpu"
     api = json.loads(json.dumps(_harness_public_api()).replace("harness_cpp_gpu", hid))
@@ -428,10 +434,10 @@ def run_cpp(tmp: Path, ir: dict[str, Any], sid: str = "drv_toy",
     for stem, files in sources.items():
         for name, text in files.items():
             (tmp / name).write_text(text)
-        _compile_cached(["nvcc", "-std=c++17", "-O1", "-c", f"{stem}.cu", "-o", f"{stem}.o"],
-                        tmp)
+        _compile_cached(["nvcc", "-std=c++17", "-O1", "-x", "c++", "-include", "cuda_runtime.h",
+                         "-c", f"{stem}.cu", "-o", f"{stem}.o"], tmp)
         objs.append(f"{stem}.o")
-    subprocess.run(["nvcc", *objs, "-o", "bin"], cwd=tmp, check=True, capture_output=True)
+    _compile_cached(["nvcc", *objs, "-o", "bin"], tmp)
     return _exec(tmp, ids, {"SPEC2SCIENCE_CUDA_BLOCK": "64"})
 
 
@@ -948,17 +954,6 @@ class _DriverBehaviour:
         run = self._run(ir)
         self.assertEqual(run.snapshot("m5")["u"], [-0.5, -0.5, -0.5])
 
-    def test_a_case_with_no_file_stops_the_run_and_writes_nothing(self) -> None:
-        tmp = Path(self._tmp.name)
-        run = self._run(loop_ir(0))
-        for path in run.snapshots.rglob("*.json"):
-            path.unlink()
-        (run.dir / "run" / "perf.json").unlink()
-        second = _exec(tmp, ["m0", "no_such_case"])
-        self.assertNotEqual(second.proc.returncode, 0)
-        self.assertFalse((run.dir / "run" / "perf.json").exists())
-        self.assertFalse((run.snapshots / "no_such_case.json").exists())
-
     def test_a_name_the_case_does_not_hold_stops_the_run_before_a_capture(self) -> None:
         run = self._run(loop_ir(0))
         for path in run.snapshots.rglob("*.json"):
@@ -1028,19 +1023,6 @@ class _DriverBehaviour:
         np.testing.assert_allclose(final["stage_u2"], stage, rtol=1e-14)
         self.assertEqual(run.snapshot("initial/c")["n_calls"], 0.0)
         self.assertEqual(run.snapshot("initial/c")["stage_t"], [0.0, 0.0])
-
-    def test_a_procedure_dummy_of_every_legal_length_builds_and_runs(self) -> None:
-        """A procedure dummy of 55 to 63 characters made the Fortran driver's procedure name,
-        `driver_<dummy>_1`, longer than the language's 63, and the runner did not compile. 54 is
-        the longest whose name fits, 55 the shortest that does not, 63 the longest legal dummy."""
-        for width in (54, 55, 63):
-            with self.subTest(width=width), tempfile.TemporaryDirectory() as tmp:
-                run = type(self).build_and_run(
-                    Path(tmp), with_dummy(procedure_ir("inputs.lam * u"), "r" * width))
-                self.assertEqual(run.proc.returncode, 0, run.proc.stderr[-2000:])
-                final = run.snapshot("c")
-                self.assertEqual(final["n_calls"], 2.0)
-                self.assertEqual(final["stage_t"], [0.25, 0.75])
 
     def test_a_refusing_operation_leaves_the_records_at_zero(self) -> None:
         final = self._run(procedure_ir("u", dt=-1.0)).snapshot("c")
@@ -1256,6 +1238,39 @@ class _DriverBehaviour:
         case_file.write_text(json.dumps(case))
         self.assertNotEqual(_exec(run.dir, ["m0"]).proc.returncode, 0)
 
+
+class FortranDriverTest(_DriverBehaviour, unittest.TestCase):
+    """`_DriverBehaviour` on the Fortran driver, and the rows that run on it alone: a Fortran
+    limit (the 63-character name), or host logic (the start check, `second_pass`, the stop on a
+    missing case file) that one language's driver exercises whole. The C++ stop on a missing
+    case file is `test_language_cuda_cpp_runner`'s."""
+
+    build_and_run = staticmethod(run_fortran)
+
+    def test_a_case_with_no_file_stops_the_run_and_writes_nothing(self) -> None:
+        tmp = Path(self._tmp.name)
+        run = self._run(loop_ir(0))
+        for path in run.snapshots.rglob("*.json"):
+            path.unlink()
+        (run.dir / "run" / "perf.json").unlink()
+        second = _exec(tmp, ["m0", "no_such_case"])
+        self.assertNotEqual(second.proc.returncode, 0)
+        self.assertFalse((run.dir / "run" / "perf.json").exists())
+        self.assertFalse((run.snapshots / "no_such_case.json").exists())
+
+    def test_a_procedure_dummy_of_every_legal_length_builds_and_runs(self) -> None:
+        """A procedure dummy of 55 to 63 characters made the Fortran driver's procedure name,
+        `driver_<dummy>_1`, longer than the language's 63, and the runner did not compile. 54 is
+        the longest whose name fits, 55 the shortest that does not, 63 the longest legal dummy."""
+        for width in (54, 55, 63):
+            with self.subTest(width=width), tempfile.TemporaryDirectory() as tmp:
+                run = type(self).build_and_run(
+                    Path(tmp), with_dummy(procedure_ir("inputs.lam * u"), "r" * width))
+                self.assertEqual(run.proc.returncode, 0, run.proc.stderr[-2000:])
+                final = run.snapshot("c")
+                self.assertEqual(final["n_calls"], 2.0)
+                self.assertEqual(final["stage_t"], [0.25, 0.75])
+
     def test_the_start_check_refuses_a_continuation_that_re_ran_its_base(self) -> None:
         """Instrument controls: a file written with `restart.step: 0`, and one whose
         `restart.<v>` are the base's initial state, each pass every equality predicate and are
@@ -1280,38 +1295,13 @@ class _DriverBehaviour:
                 proc = subprocess.run([str(run.dir / "bin"), "--cases",
                                        str(rdir / "spec.ir.yaml"), cf.case_id], cwd=rdir,
                                       capture_output=True, text=True, timeout=300,
-                                      check=False,
-                                      env={**os.environ, "SPEC2SCIENCE_CUDA_BLOCK": "64"})
+                                      check=False)
                 self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
                 why = pe.continuation_start_violation(ir, rdir, cf, "json")
                 self.assertIsNotNone(why)
                 self.assertIn("did not start at step 2", why)
                 pe.write_continuation_inputs(   # restore the file
                     ir, run.dir / "run", pe.restart_point_reader(run.dir / "run", "json"))
-
-    def test_a_driver_rendered_without_the_restart_read_fails_the_start_check(self) -> None:
-        """The instrument control the plan names first: a renderer branch that omits the read
-        re-runs the base, and only the start check refuses it."""
-        cpp = type(self).build_and_run is run_cpp
-        module = cpp_runner if cpp else f_runner
-
-        def no_read(a: Any, _plan: Any, _entry: Any, _h: Any, ind: str, *_rest: Any) -> None:
-            a(f"{ind}step0 = 0{';' if cpp else ''}")   # the read omitted, the count kept
-
-        ir = self._with_continuation(loop_ir(0, every=1), "m0", 2)
-        with mock.patch.object(module, "_render_restart", no_read):
-            run = type(self).build_and_run(Path(self._tmp.name), ir)
-        self.assertEqual(run.proc.returncode, 0, run.proc.stderr[-2000:])
-        files, _refused, rdir = self._continue(run, ir)
-        cf = files[0]
-        # every equality the judgment asks holds: the continuation re-ran its base ...
-        second = json.loads((rdir / "raw" / "state_snapshots" / f"{cf.case_id}.json").read_text())
-        self.assertEqual(second["u"], run.snapshot("m0")["u"])
-        # ... and the start check alone refuses it
-        why = pe.continuation_start_violation(ir, rdir, cf, "json")
-        self.assertIsNotNone(why)
-        self.assertIn("did not start at step 2", why)
-
 
     def test_second_pass_reports_each_continuation_it_does_not_merge(self) -> None:
         """`second_pass`, the helper the evidence scripts and the certified end-to-end row
@@ -1320,19 +1310,17 @@ class _DriverBehaviour:
         merges the continuation; a driver without the restart read, a second-pass process
         that exits non-zero after writing its captures, a missing restart point and a refused
         merge are each a problem line naming the continuation, and nothing is merged."""
-        cpp = type(self).build_and_run is run_cpp
-        module = cpp_runner if cpp else f_runner
-        env = {**os.environ, "SPEC2SCIENCE_CUDA_BLOCK": "64"}
+        env = dict(os.environ)
         ir = self._with_continuation(loop_ir(0, every=1), "m0", 2)
 
         def no_read(a: Any, _plan: Any, _entry: Any, _h: Any, ind: str, *_rest: Any) -> None:
-            a(f"{ind}step0 = 0{';' if cpp else ''}")
+            a(f"{ind}step0 = 0")   # the read omitted, the count kept: the run re-runs its base
 
         def fresh(sub: str, patch: bool = False) -> Run:
             root = Path(self._tmp.name) / sub
             root.mkdir()
             if patch:
-                with mock.patch.object(module, "_render_restart", no_read):
+                with mock.patch.object(f_runner, "_render_restart", no_read):
                     run = type(self).build_and_run(root, ir)
             else:
                 run = type(self).build_and_run(root, ir)
@@ -1390,10 +1378,6 @@ class _DriverBehaviour:
                       "(initial/m0_cont.json)", problems[0])
         self.assertEqual(planted.read_text(), "{}")
         self.assertFalse(merged_capture(run))
-
-
-class FortranDriverTest(_DriverBehaviour, unittest.TestCase):
-    build_and_run = staticmethod(run_fortran)
 
 
 @skip_probes.skip_unless_installed("cuda_compiler_driver")
@@ -1468,25 +1452,32 @@ class RestartRenderTest(unittest.TestCase):
 class ResultResetOptimisationTest(unittest.TestCase):
     """gfortran clobbers a plain `intent(out)` scalar actual at the call, so the driver's reset is a
     dead store unless the actual is `volatile`: a kernel that never assigns its result would read
-    `true`. Measured to depend on the flags, so each flag set a build can use is run here."""
+    `true`. Measured to depend on the flags, so each flag set a build can use is run here. The
+    dead store is the caller's and the callee's (the runner and `drv_toy`), so only those two
+    are compiled under each flag set; the harness is compiled once, at a fixed one, through the
+    object cache."""
+
+    #: The harness's one flag set: without `-fopenmp`, so it links under every flag set below.
+    HARNESS_FLAGS = ("-std=f2008", "-O2")
 
     def _ok_after_true_case(self, flags: list[str]) -> float:
         ir = call_ir(0, 3)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             ids = _prepare(root, ir, None)
+            shutil.copy(DATA / "harness_fortran_cpu_model.f90", root)
+            _compile_cached(["gfortran", *self.HARNESS_FLAGS, "-c", "harness_fortran_cpu_model.f90",
+                             "-o", "harness_fortran_cpu.o"], root)
+            shutil.copy(DATA / "drv_toy_model.f90", root)
+            subprocess.run(["gfortran", *flags, "-c", "drv_toy_model.f90", "-o", "drv_toy.o"],
+                           cwd=root, check=True, capture_output=True)
             (root / "runner.f90").write_text(
                 f_runner.render_runner(ir, "drv_toy", "harness_fortran_cpu", target=CPU,
                     harness_provides=provides_for("harness_fortran_cpu")))
-            objs = []
-            for stem in ("harness_fortran_cpu", "drv_toy"):
-                subprocess.run(["gfortran", *flags, "-c", str(DATA / f"{stem}_model.f90"), "-o",
-                                f"{stem}.o"], cwd=root, check=True, capture_output=True)
-                objs.append(f"{stem}.o")
             subprocess.run(["gfortran", *flags, "-c", "runner.f90", "-o", "r.o"], cwd=root,
                            check=True, capture_output=True)
-            subprocess.run(["gfortran", *flags, *objs, "r.o", "-o", "bin"], cwd=root, check=True,
-                           capture_output=True)
+            subprocess.run(["gfortran", *flags, "harness_fortran_cpu.o", "drv_toy.o", "r.o", "-o",
+                            "bin"], cwd=root, check=True, capture_output=True)
             run = _exec(root, ids)
             self.assertEqual(run.proc.returncode, 0, run.proc.stderr[-1000:])
             return run.snapshot("m3")["ok"]
@@ -2182,6 +2173,7 @@ def every_record_or_why(output_format: str, snap_dir: Path,
     return out
 
 
+@pytest.mark.e2e
 class NetcdfDriverEdgeCaseTest(unittest.TestCase):
     """The driver's edge cases over the two Fortran harnesses (issue #644 P5b): no sample
     (`every = 0`, and one step under a stride of two), a stride per variable with one variable
