@@ -409,8 +409,10 @@ _EXECUTE_EXCERPT_TRUNCATION_MARK = "[... excerpt truncated to the last "
 _LEAF_ATTEMPT_EXCERPT_MAX_CHARS = 400
 
 #: How much of a failed sweep shape's stderr `quality_check.json#shapes[].run_failure` keeps
-#: (issue #512): its first and its last lines, each bounded in characters — the cause is often
-#: at the top (a runtime's `ERROR STOP`) and a launcher's summary at the bottom.
+#: (issue #512) on a harness-shape node (a host-rendered runner's row keeps none: its generator
+#: is not shown the cases the run is handed, `_execute_inproc`'s `run_failure`): its first and
+#: its last lines, each bounded in characters — the cause is often at the top (a runtime's
+#: `ERROR STOP`) and a launcher's summary at the bottom.
 _SHAPE_STDERR_LINES = 10
 _SHAPE_STDERR_CHARS = 1000
 #: How much of it the repair excerpt quotes (`_quality_check_failure_lines`): the first failed
@@ -518,41 +520,63 @@ def _notice_bounded(value: Any, limit: int) -> str:
 _RUNTIME_ERROR_MARKER = "[execute fail: runtime_error]"
 
 
-def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, error: Any,
-                          case_known: bool = True) -> str:
-    """The `[execute fail: runtime_error]` notice of a run that did not exit 0, which a
-    Generate repair is handed (`failure_excerpt`, the route of `runtime_error`).
-
-    It holds only what the host itself establishes, and discloses no more than a failed test's
-    notice (`_failed_test_notice`) does, and less: the case the run ended in with what the
-    contract evaluates it from (shown as that notice shows a case, at its first level; `None`
-    is a run every case of which wrote its final record, and `case_known` False a run whose
-    directory the host did not read, so the case is not known), and the run's exit status or
-    the build-runtime library's reason. No test, predicate or value of the
-    contract is in it: the run ended before any was evaluated
-    (`docs/design/three_phase_workflow.md` §Repair and routes). The run's own standard error is
-    not in it: the certifying run is handed every base case, and what the candidate prints there
-    could carry another case's inputs back to its repair; the operator reads it in the command
-    log. The whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: the case's fields are bounded each,
-    and the reason, last, is cut to what they leave."""
-    lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated."]
-    if not case_known:
-        lines.append("  the case it ended in is not known: the host did not read the run's "
-                     "directory")
-    elif case_id is None:
-        lines.append("  every case the run was given wrote its final record before it ended")
-    else:
-        fields = _notice_case_fields(ir).get(case_id) or {"inputs": None}
-        inputs_max = _NOTICE_CASE_LEVELS[0][0]
-        lines.append(f"  it ended in case {case_id}: " + "; ".join(
-            f"{k} {_notice_bounded(v, inputs_max)}" for k, v in fields.items()))
+def _exit_status(return_code: Any) -> str:
+    """A run's exit status as a notice states it, with the signal's name for a negative one."""
     status = f"exit status {return_code}"
     if isinstance(return_code, int) and return_code < 0:
         try:
             status += f" (signal {signal.Signals(-return_code).name})"
         except ValueError:
             pass
-    reason = f"  {error}" if error else f"  {status}"
+    return status
+
+
+def _failed_run_case_line(ir: Any, case_id: str | None, *, case_known: bool = True,
+                          fields: bool = True, continuation: bool = False) -> str:
+    """What the host establishes of where a failed run stopped, for a notice a Generate repair
+    is handed: the first of its cases with no final record and, with `fields`, what the contract
+    evaluates that case from (shown as `_failed_test_notice` shows a case, at its first level).
+    `None` is a run every case of which wrote its final record, and `case_known` False a run
+    whose directory the host did not read. It says "the first case with no final record", not
+    the case the run ended in: a build-system re-run can exit before the binary starts, and
+    then the first case has no record without the run having reached it. With `continuation`
+    the run was a second-pass process given `case_id` alone, and the line says so: that process
+    can write its final record and still exit non-zero."""
+    if not case_known:
+        return ("the first case with no final record is not known: the host did not read the "
+                "run's directory")
+    if case_id is None:
+        return "every case the run was given wrote its final record before it ended"
+    line = (f"the failed process ran continuation {case_id} alone" if continuation
+            else f"the first case with no final record was {case_id}")
+    if not fields:
+        return line
+    shown = _notice_case_fields(ir).get(case_id) or {"inputs": None}
+    inputs_max = _NOTICE_CASE_LEVELS[0][0]
+    return line + ": " + "; ".join(f"{k} {_notice_bounded(v, inputs_max)}"
+                                   for k, v in shown.items())
+
+
+def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, error: Any,
+                          case_known: bool = True, continuation: bool = False) -> str:
+    """The `[execute fail: runtime_error]` notice of a run that did not exit 0, which a
+    Generate repair is handed (`failure_excerpt`, the route of `runtime_error`).
+
+    It holds only what the host itself establishes, and discloses no more than a failed test's
+    notice (`_failed_test_notice`) does, and less: the first case with no final record and what
+    the contract evaluates it from (`_failed_run_case_line`), and the run's exit status or the
+    build-runtime library's reason. No test, predicate or value of the
+    contract is in it: the run ended before any was evaluated
+    (`docs/design/three_phase_workflow.md` §Repair and routes). The run's own standard error is
+    not in it: the certifying run is handed every base case, and what the candidate prints there
+    could carry another case's inputs back to its repair; the operator reads it in the substep's
+    returned stderr (`dialogs/deterministic.stderr.log`; the command log records no output). The
+    whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: the case's fields are bounded each,
+    and the reason, last, is cut to what they leave."""
+    lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated.",
+             "  " + _failed_run_case_line(ir, case_id, case_known=case_known,
+                                          continuation=continuation)]
+    reason = f"  {error}" if error else f"  {_exit_status(return_code)}"
     room = _EXECUTE_EXCERPT_MAX_CHARS - len("\n".join(lines)) - 1
     if len(reason) > room:
         cut = f" ... [cut, {len(reason) - 2} characters]"
@@ -562,8 +586,9 @@ def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, err
 
 def _first_unfinished_case(output_format: str, snap_dir: Path,
                            case_ids: Sequence[str]) -> str | None:
-    """The first of `case_ids` whose final record the store's reader does not return: the case
-    a run that stopped ended in (None when every one reads). A case file that is present but
+    """The first of `case_ids` whose final record the store's reader does not return (None when
+    every one reads): the case a run that stopped was in, unless it stopped before its binary
+    reached the first case (a build-system re-run can). A case file that is present but
     incomplete is unfinished — the reader refuses it, while the store's `case_ids` lists it."""
     store = capture_store.store(output_format)
     for case_id in case_ids:
@@ -750,10 +775,11 @@ def _cross_target_disagreement_report(cross: Mapping[str, Any]) -> list[str]:
 # judge table, issue #455, used to send to ("generate", "reuse")). It is routed warm (reuse) with the gate's own violation text threaded through as repair findings
 # (trial_meta.json#failure_excerpt), instead of a blind cold restart that discards the reason
 # the run failed. `_execute_inproc` records the category. `runtime_error` is a run that did not
-# exit 0 (a crash, a stop, a timeout): its excerpt is the host's notice of the case it ended in
-# and its exit (`_runtime_error_notice`), and it is repaired warm as a failed test is (issue
-# #816 stage D-1; the design note's §Repair and routes). An execute failure with no category
-# this table or the terminal set knows is a host defect, and `classify_failure` raises on it.
+# exit 0 (a crash, a stop, a timeout): its excerpt is the host's notice of the first case with
+# no final record and its exit (`_runtime_error_notice`), and it is repaired warm as a failed
+# test is (issue #816 stage D-1; the design note's §Repair and routes). An execute failure
+# with no category this table or the terminal set knows is a host defect, and
+# `classify_failure` raises on it.
 # The C2 counter / TestContract-reopen backstop runs first and is unaffected.
 VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     "runtime_error": ("generate", "reuse"),
@@ -4191,9 +4217,10 @@ def _local_site_record() -> dict[str, Any]:
 RUN_DIR_ENTRY_REFUSED = "run_dir_entry_refused"
 
 
-def _run_dir_entry_refusal(dirs: Sequence[Path]) -> str | None:
-    """The first entry under `dirs` that is neither a regular file nor a directory, named as the
-    reason the run that wrote it fails; None when there is none (issue #764).
+def _run_dir_entry_finding(dirs: Sequence[Path]) -> tuple[str, str, str] | None:
+    """The first entry under `dirs` that is neither a regular file nor a directory, as `(its
+    path, what it is without the path, why the run that wrote it fails)`; None when there is
+    none (issue #764). `_run_dir_entry_reason` words it.
 
     Placement does not close this route: a confined run can still create a symbolic link in its
     own read-write directory, which dangles inside the sandbox and resolves for the host, whose
@@ -4217,15 +4244,37 @@ def _run_dir_entry_refusal(dirs: Sequence[Path]) -> str | None:
                 except OSError:
                     # A directory the run left listable but not searchable: its entries cannot
                     # be examined, which fails the run as an unlistable one does.
-                    return (f"{RUN_DIR_ENTRY_REFUSED}: {path} cannot be examined; a run leaves "
-                            f"its outputs in directories the host can read")
+                    return (str(path), "an entry the run left",
+                            "cannot be examined; a run leaves its outputs in directories the "
+                            "host can read")
                 if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
-                    return (f"{RUN_DIR_ENTRY_REFUSED}: {path} is neither a regular file nor a "
-                            f"directory; a run leaves its outputs as regular files")
+                    return (str(path), "an entry the run left",
+                            "is neither a regular file nor a directory; a run leaves its "
+                            "outputs as regular files")
         if unlisted:
-            return (f"{RUN_DIR_ENTRY_REFUSED}: {unlisted[0].filename} cannot be listed; a run "
-                    f"leaves its outputs in directories the host can read")
+            return (str(unlisted[0].filename), "a directory the run left",
+                    "cannot be listed; a run leaves its outputs in directories the host can "
+                    "read")
     return None
+
+
+def _run_dir_entry_reason(finding: tuple[str, str, str], *, name_entry: bool) -> str:
+    """The reason a run fails on `finding` (`_run_dir_entry_finding`), with the entry's path, or,
+    with `name_entry` False, without it: the run chose that path, and the host's own runs
+    (`Conductor._host_run`) hand their reason (`error`) to a Generate repair on a node whose
+    cases the generator is not shown, so a path the candidate spelled from another case's inputs
+    would reach it there; their standard error, which the operator reads and no repair is
+    handed, names it."""
+    path, unnamed, why = finding
+    return f"{RUN_DIR_ENTRY_REFUSED}: {path if name_entry else unnamed} {why}"
+
+
+def _run_dir_entry_refusal(dirs: Sequence[Path]) -> str | None:
+    """The reason, naming the entry, a run whose directory holds an entry that is neither a
+    regular file nor a directory fails (`_run_dir_entry_finding`); None when there is none.
+    The wrapper's self-test run names it: it is the leaf's own run on the cases it is seeded."""
+    finding = _run_dir_entry_finding(dirs)
+    return None if finding is None else _run_dir_entry_reason(finding, name_entry=True)
 
 
 def _runner_host_authored_m3c(refs: NodeRefs) -> bool:
@@ -12363,7 +12412,7 @@ class Conductor:
         after a confined call returns, an entry of an `rw` directory that is neither a regular
         file nor a directory, a directory the host cannot list, or an entry it cannot examine,
         fails the call
-        (`_run_dir_entry_refusal`); its caller routes that failure as it routes any other. An
+        (`_run_dir_entry_finding`); its caller routes that failure as it routes any other. An
         unconfined call is not scanned: it can read its siblings without a link."""
         if confined:
             from tools.orchestration_runtime import render_host_run_sandbox_prefix
@@ -12378,10 +12427,14 @@ class Conductor:
                            rw_binds=list(rw), ro_binds=list(ro),
                            toolchain_ro_roots=list(roots), env=env)}
         result = tool(payload)
-        refusal = _run_dir_entry_refusal(rw) if confined and judged else None
-        if refusal is not None:
-            result = {**result, "ok": False, "error": refusal,
-                      "stderr": f"{result.get('stderr') or ''}\n[{refusal}]"}
+        finding = _run_dir_entry_finding(rw) if confined and judged else None
+        if finding is not None:
+            # The entry's path to the operator's stream alone: `error` reaches a Generate
+            # repair (`_run_dir_entry_reason`).
+            result = {**result, "ok": False,
+                      "error": _run_dir_entry_reason(finding, name_entry=False),
+                      "stderr": f"{result.get('stderr') or ''}\n"
+                                f"[{_run_dir_entry_reason(finding, name_entry=True)}]"}
         return result
 
     def _build_inproc(self, refs: NodeRefs, child_arid: str) -> dict[str, str]:
@@ -14389,10 +14442,13 @@ class Conductor:
         `shape_runs` holds one entry per shape the run launched — the certified shape first
         (`target_profile.TargetProfile.execution_shapes`) — as `{shape, dir, ok, command_id}`:
         its `ExecutionShape`, the directory the run wrote, whether `run_program` succeeded and
-        its log entry, with `failure` when it did not: `{return_code, error, stderr_head,
-        stderr_tail}` (`_stderr_head_and_tail`) for a run that failed, `{not_run}` naming the command that stopped it for one that did not
-        run. The row records it as `run_failure`, and the repair excerpt quotes it. Each shape is compared with the reference by the statuses of its
-        host verdict over its own captures, compared per test (`_shape_verdict`, issue #582: no
+        its log entry, with `failure` when it did not: `{return_code, error}` and the first case
+        with no final record (`case_id`, or `case_known` false) for a run that failed — on a
+        harness-shape node `{return_code, error, stderr_head, stderr_tail}`
+        (`_stderr_head_and_tail`) instead (`_execute_inproc`'s `run_failure`) — and `{not_run}`
+        naming the command that stopped it for one that did not run. The row records it as
+        `run_failure`, and the repair excerpt names it (`_quality_check_failure_lines`). Each
+        shape is compared with the reference by the statuses of its host verdict over its own captures, compared per test (`_shape_verdict`, issue #582: no
         exact-equality rule, because a capture that names the ranks differs by shape by design and
         the predicates read the grid the run reports), and its captured state through the IR's
         cross-target predicates (`_shape_state_agreement`); a shape that failed to run is a
@@ -14490,13 +14546,21 @@ class Conductor:
         return status
 
     @staticmethod
-    def _quality_check_failure_lines(node_dir: Path) -> list[str]:
+    def _quality_check_failure_lines(node_dir: Path, ir: Any) -> list[str]:
         """What a failed quality check failed on, per shape, for the repair excerpt (issue
         #512): the shape, then whether it ran, which comparison failed and — for a state that
-        disagrees — the case, the quantity, the value and its bound."""
+        disagrees — the case, the quantity, the value and its bound.
+
+        A run that failed is named with its exit status and, where its `run_failure` carries
+        one, the first case with no final record (`_failed_run_case_line`): with what `ir`
+        evaluates that case from on the first such row only, and by its id alone on the others,
+        so that several rows failing at once leave room in the bounded excerpt for the gate's
+        report. Its standard error is quoted only where the row carries it (a harness-shape
+        node's, `_execute_inproc`'s `run_failure`)."""
         doc = _read_json(node_dir / "quality_check.json") or {}
         lines: list[str] = []
         quoted = False  # the first failed run's stderr is quoted at length, the others briefly
+        fields_shown = False  # the first named case's fields are shown, the others' ids alone
 
         def clip(line: str) -> str:
             return line if len(line) <= _EXCERPT_LINE_CHARS else \
@@ -14542,6 +14606,12 @@ class Conductor:
                        if checked_row else
                        "); the same binary and cases ran under the certified shape")
                     + ("; its stderr:" if head or tail else ""))
+                if "case_id" in failure or failure.get("case_known") is False:
+                    case_id = failure.get("case_id")
+                    lines.append("    " + _failed_run_case_line(
+                        ir, case_id, case_known=failure.get("case_known", True),
+                        fields=not fields_shown, continuation=cont is not None))
+                    fields_shown = fields_shown or case_id is not None
                 if not quoted:
                     quoted = True
                     shown = head[:_EXCERPT_STDERR_HEAD]
@@ -15219,17 +15289,26 @@ class Conductor:
                     **({"not_run": "an earlier command of the second job failed first"}
                        if res is None else
                        {"return_code": res.get("return_code"), "error": res.get("error"),
-                        **_stderr_head_and_tail(res.get("stderr") or "")})}
+                        **({} if authors_runner
+                           else _stderr_head_and_tail(res.get("stderr") or ""))})}
             restart_record[label] = {"continuations": rows,
                                      "refused": dict(restart_refused.get(label, {}))}
             restart_causes[label] = causes
         if "run" in restart_failed or "qc_run" in restart_failed:
-            failed = restart_failed.get("run") or restart_failed["qc_run"]
+            label = "run" if "run" in restart_failed else "qc_run"
+            failed = restart_failed[label]
+            # This failure returns before the quality check's runs are kept for the operator
+            # (`failed_runs`, below), so every failed second-pass process's stderr is kept here,
+            # in the returned stderr: a record's `restart_failed` carries none where the host
+            # renders the runner, and no repair is handed this stream.
             res_run = {**res_run, "ok": False,
                        "stderr": (res_run.get("stderr") or "")
                        + f"\n[second pass: continuation {failed['case_id']!r} failed: "
                        + json.dumps({k: v for k, v in failed.items() if k != "case_id"})
-                       + "]"}
+                       + "]"
+                       + "".join(f"\n[{lb} second pass failed; its stderr follows]\n{r['stderr']}"
+                                 for lb, rs in restart_results.items() for r in rs
+                                 if r is not None and not r.get("ok") and r.get("stderr"))}
 
         stdout = res_run.get("stdout", "") or ""
         stderr = res_run.get("stderr", "") or ""
@@ -15266,15 +15345,15 @@ class Conductor:
             # Runtime error is a CONTENT failure (buggy generated code): rc 0 so run_phase
             # routes it via the validate tables, not transport fail_closed. Its trial_meta
             # (`status: fail`, `runtime_error`) fails the substep, and its excerpt, the host's
-            # notice of the case the run ended in and of its exit (`_runtime_error_notice`), is
-            # what the warm Generate repair is told. The case: a continuation's that failed, or
-            # the first of the run's cases that wrote no final record (the run ends in it).
+            # notice of its case and of its exit (`_runtime_error_notice`), is what the warm
+            # Generate repair is told. The case: the continuation whose process failed, or the
+            # first of the run's cases that wrote no final record.
             why = f" ({res_run['error']})" if res_run.get("error") else ""
             ended = restart_failed.get("run") or restart_failed.get("qc_run")
             if ended is not None:
                 notice = _runtime_error_notice(
                     ir, ended["case_id"], return_code=ended.get("return_code"),
-                    error=ended.get("error") or ended.get("not_run"))
+                    error=ended.get("error") or ended.get("not_run"), continuation=True)
             elif str(res_run.get("error") or "").startswith(RUN_DIR_ENTRY_REFUSED):
                 # The directory holds an entry the host refuses to follow: nothing in it is
                 # read, the store included (a reader opens by path), so the case is not known.
@@ -15343,9 +15422,34 @@ class Conductor:
         def second_pass_failure(failed: dict[str, Any]) -> dict[str, Any]:
             """A shape row's `run_failure` for a second-pass process that did not exit 0: the
             same top-level fields a first-pass failure carries (`_quality_check_failure_lines`
-            reads those), and the continuation it ran under `continuation`."""
+            reads those), and the continuation it ran under `continuation` — which is also its
+            `case_id` where the host renders the runner (`run_failure`), except on a process
+            that did not run (`not_run`). That exception is not pinned: it is reached at a
+            remote site alone, and `_quality_check_failure_lines` reads a `not_run` row before
+            its case."""
             return {**{k: v for k, v in failed.items() if k != "case_id"},
+                    **({"case_id": failed["case_id"]}
+                       if authors_runner and "not_run" not in failed else {}),
                     "continuation": failed["case_id"]}
+
+        def run_failure(res: dict[str, Any], run_dir: Path) -> dict[str, Any]:
+            """A shape row's `run_failure` for a first-pass process that did not exit 0 (a
+            sweep shape or the checked row): its exit status or the library's reason, and —
+            where the host renders the runner, whose generator is not shown the test set — the
+            first case with no final record (`case_id`; `case_known` False where the host did
+            not read the directory), never the run's standard error. The run is handed every
+            base case, so what the candidate prints there could carry another case's inputs back
+            to its repair; the operator reads it in the node's `stderr.log`. A harness-shape node's
+            generator is seeded every public case, which are the cases the run is handed, so its
+            row keeps the head and tail of the standard error (`_stderr_head_and_tail`): its
+            repair has no build of its own to reproduce a checked-row abort with."""
+            failure = {"return_code": res.get("return_code"), "error": res.get("error")}
+            if not authors_runner:
+                return {**failure, **_stderr_head_and_tail(res.get("stderr") or "")}
+            if str(res.get("error") or "").startswith(RUN_DIR_ENTRY_REFUSED):
+                return {**failure, "case_known": False}
+            return {**failure, "case_id": _first_unfinished_case(
+                target.output_format, capture_store.snapshot_dir(run_dir), base_ids)}
 
         shape_runs = [{"shape": target.certified_shape, "dir": run_tmp, "ok": True,
                        "command_id": res_run.get("command_id")}]
@@ -15366,17 +15470,15 @@ class Conductor:
                 entry["failure"] = {"not_run": f"{stopped_by} failed first"
                                     if stopped_by else "not run"}
             elif not res.get("ok"):
-                entry["failure"] = {"return_code": res.get("return_code"),
-                                    "error": res.get("error"),
-                                    **_stderr_head_and_tail(res.get("stderr") or "")}
+                entry["failure"] = run_failure(res, sweep_tmp / shape.label)
             elif shape.label in restart_failed:
                 entry["failure"] = second_pass_failure(restart_failed[shape.label])
             earlier.append((f"shape {shape.label}", res))
             shape_runs.append(entry)
         if checked is not None:
             # The checked row (issue #589 PR-0): a non-zero exit — a bounds abort among them —
-            # is `run_ok: false` and fails the quality check, with the runtime's diagnostic in
-            # `run_failure.stderr_head`.
+            # is `run_ok: false` and fails the quality check (`run_failure`: on a harness-shape
+            # node with the runtime's diagnostic in `stderr_head`).
             entry = {"shape": checked, "dir": sweep_tmp / checked.label,
                      "ok": bool(res_checked and res_checked.get("ok"))
                      and checked.label not in restart_failed,
@@ -15387,9 +15489,7 @@ class Conductor:
                 entry["failure"] = {"not_run": f"{stopped_by} failed first"
                                     if stopped_by else "not run"}
             elif not res_checked.get("ok"):
-                entry["failure"] = {"return_code": res_checked.get("return_code"),
-                                    "error": res_checked.get("error"),
-                                    **_stderr_head_and_tail(res_checked.get("stderr") or "")}
+                entry["failure"] = run_failure(res_checked, sweep_tmp / checked.label)
             elif checked.label in restart_failed:
                 entry["failure"] = second_pass_failure(restart_failed[checked.label])
             shape_runs.append(entry)
@@ -15401,6 +15501,19 @@ class Conductor:
             block_imposed=imposes_block_size(target.parallel_backend),
             threads_checked=target.thread_count_observable)
 
+        # The standard error of each quality-check run that failed (a sweep shape, the checked
+        # row, a second pass, the serial reference), with a refused entry's path, for the
+        # operator: no repair is handed `stderr.log` or this substep's returned stderr, and on a
+        # node whose runner the host renders neither `quality_check.json` nor the excerpt keeps
+        # it (`run_failure`). The build-runtime library's command log records no output.
+        failed_runs = [("the serial reference re-run", res_qc),
+                       *((f"shape {s.label}", r) for (s, _l), r in zip(sweep, res_sweep)),
+                       *([("the checked row", res_checked)] if checked is not None else []),
+                       *((f"{label} second pass", r) for label, rs in restart_results.items()
+                         for r in rs)]
+        for name, res in failed_runs:
+            if res is not None and not res.get("ok") and res.get("stderr"):
+                stderr += f"\n[{name} failed; its stderr follows]\n{res['stderr']}"
         (node_dir / "stdout.log").write_text(stdout, encoding="utf-8")
         (node_dir / "stderr.log").write_text(stderr, encoding="utf-8")
 
@@ -15545,7 +15658,7 @@ class Conductor:
             # against it and the cause is the reference's, named below.
             if qc_status != "pass" and _captured(qc_tmp):
                 block += "".join(f"\n{line}" for line in
-                                 self._quality_check_failure_lines(node_dir))
+                                 self._quality_check_failure_lines(node_dir, ir))
             if qc_status != "pass" and not _captured(qc_tmp) and _captured(run_tmp):
                 block += (
                     f"\n[execute fail: quality_check] the {execute.QUALITY_CHECK_PRESET} re-run "
@@ -15555,20 +15668,28 @@ class Conductor:
                     f"<case_id>...` (the runner requires `--cases`); the binding is "
                     f"docs/backends/build_system/{build_system}/CONTROL_FILE.md §2, and see "
                     f"docs/workflow/RUNNER_OUTPUT_CONTRACT.md §5 / phase_04_validate.md §4-1.")
-            # A re-run that exited non-zero (issue #674), named with its return code and the head
-            # and tail of its stderr (`_stderr_head_and_tail`, at most 2 000 characters). Last in
-            # the block, so the excerpt's tail cut keeps it: every later shape reports only that
-            # the reference failed first, and on a target with no further shape nothing else
-            # would.
+            # A re-run that exited non-zero (issue #674), named with its return code and — where
+            # the host renders the runner — the first case with no final record and what the
+            # contract evaluates it from (`run_failure`: never its standard error there); on a
+            # harness-shape node, the head and tail of its stderr (`_stderr_head_and_tail`, at
+            # most 2 000 characters). Last in the block, so the excerpt's tail cut keeps it:
+            # every later shape reports only that the reference failed first, and on a target
+            # with no further shape nothing else would. No shape ran after it, so no row above
+            # showed a case's fields and this line shows them.
             if not res_qc.get("ok") and not res_qc.get("error"):
                 block += (f"\n[execute fail: quality_check] the {execute.QUALITY_CHECK_PRESET} "
                           f"re-run (the serial reference) failed (rc="
                           f"{res_qc.get('return_code')!r})")
-                qc_err = _stderr_head_and_tail(res_qc.get("stderr") or "")
-                tail = qc_err["stderr_tail"].splitlines()
-                shown = qc_err["stderr_head"].splitlines() + (["..."] + tail if tail else [])
-                if shown:
-                    block += "; its stderr:" + "".join(f"\n    {ln}" for ln in shown)
+                if authors_runner:
+                    block += "\n    " + _failed_run_case_line(ir, _first_unfinished_case(
+                        target.output_format, capture_store.snapshot_dir(qc_tmp), base_ids))
+                else:
+                    qc_err = _stderr_head_and_tail(res_qc.get("stderr") or "")
+                    tail = qc_err["stderr_tail"].splitlines()
+                    shown = (qc_err["stderr_head"].splitlines()
+                             + (["..."] + tail if tail else []))
+                    if shown:
+                        block += "; its stderr:" + "".join(f"\n    {ln}" for ln in shown)
             stderr += block
             # Classify the structural failure for classify_failure's execute branch (B1): the
             # category selects a route out of VALIDATE_EXECUTE_FAILURE_ROUTING (or, for the
@@ -18168,8 +18289,9 @@ class Conductor:
                 # is a code defect the failing gate DESCRIBED, so repair it warm (reuse) with
                 # that description threaded through as findings (_read_repair_findings); a
                 # runner runtime error (`runtime_error`) is repaired so with the host's notice of
-                # the case it ended in. (`trial` / `category` were read above the C2 counter,
-                # which the terminal categories and the host-defect raise have to precede.)
+                # the first case with no final record. (`trial` / `category` were read above the
+                # C2 counter, which the terminal categories and the host-defect raise have to
+                # precede.)
                 route = VALIDATE_EXECUTE_FAILURE_ROUTING[str(category)]
                 # On an M3c node the runner is host-rendered, so a category the table sends to
                 # Generate may be structurally unrepairable there; attribute it to the IR and

@@ -94,7 +94,7 @@ Methods covered by the derivation drift digest (`tools/tests/test_derivation_tra
 | WC1-54 | keep:break | Usage-wait schedule (operator opt-in). | — |
 | WC1-55 | keep:break | Without it, a cost is recorded from an incomplete envelope (a wrong record). | — |
 | WC1-56 | keep:break | The usage row read by `collect_token_cost_summary`. | — |
-| WC1-57 | keep:break | Bounds the repair-prompt excerpt and `run_failure` text. [digest: `_stderr_head_and_tail`] | — |
+| WC1-57 | keep:break | Bounds the repair-prompt excerpt and `run_failure` text. [digest: `_stderr_head_and_tail`] | — **Later** (the TODO "quality-check repair quotes run stderr"): on a node whose runner the host renders, `run_failure` carries the first case with no final record (`case_id`) and no stderr, and the excerpt quotes none; the stderr head and tail stay on a harness-shape node. |
 | WC1-58 | operator-diag? | `per_attempt[].failure_excerpt` has no programmatic reader (rg `per_attempt` outside the conductor finds readers of categories and usage only). Comment L400-403 says it is for observability only. Shown: the first 400 characters of each failed attempt's findings. | none |
 | WC1-59 | keep:break | Bounded persisted detail. | — |
 | WC1-60 | keep:break | Seed layout for a reading leaf; it falls back to verbatim text. | — |

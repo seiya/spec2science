@@ -13,9 +13,11 @@ row also mocks `_control_file_module`, to observe that no build control file is 
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import platform
+import re
 import stat
 import subprocess
 import sys
@@ -65,7 +67,20 @@ _RUNNER = textwrap.dedent('''\
         "raw/state_snapshots") else []
     # The quality check's run comes from this file's own control file, which creates nothing.
     os.makedirs("raw/state_snapshots/series", exist_ok=True)
+    # `SECRET_FAIL=<where>:<case>`: in the run `<where>` names (`checked`, `qc`, or
+    # `threads=<n>`), print every case's inputs to stderr, then exit 4 in `<case>` before its
+    # final capture — a candidate carrying hidden inputs back to its repair.
+    _where, _, _stop = os.environ.get("SECRET_FAIL", "").partition(":")
+    _here = ("checked" if os.path.basename(os.path.dirname(os.path.abspath(__file__)))
+             == "bin_checked" else "qc" if os.environ.get("RUNDIR")
+             else "threads=" + str(os.environ.get("OMP_NUM_THREADS")))
+    _leak = bool(_stop) and _where == _here
+    if _leak:
+        for c in cases:
+            print("SECRET-" + c + " " + str(seen_inputs.get(c)), file=sys.stderr)
     for c in cases:
+        if _leak and c == _stop:
+            sys.exit(4)
         json.dump({"v": 0.0, "step": 1, "t": 1.0},
                   open("raw/state_snapshots/" + c + ".json", "w"))
         # Every case's series chunk 0, on every node, loop or not (issue #644 P4), unless a row
@@ -97,8 +112,9 @@ _RUNNER = textwrap.dedent('''\
             print("frame %02d " % i + "x" * 300, file=sys.stderr)
         print("launcher summary: one process exited", file=sys.stderr)
         sys.exit(3)
-    # A run that leaves a symbolic link among its captures (issue #764).
-    if os.environ.get("LINK_CAPTURE"):
+    # A run that leaves a symbolic link among its captures (issue #764): every run, or the one
+    # `LINK_CAPTURE` names as `SECRET_FAIL` does.
+    if os.environ.get("LINK_CAPTURE") in ("1", _here):
         os.symlink(cases[0] + ".json", "raw/state_snapshots/linked.json")
     sys.exit(int(os.environ.get("RUNNER_RC") or 0))
 ''')
@@ -416,16 +432,22 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                                  str(shape.threads_per_rank))
 
     def test_a_failing_shape_names_its_cause_and_the_later_ones_do_not_run(self) -> None:
-        """Issue #512: a shape whose run fails is recorded with its exit status and the end of
-        its stderr, which the repair excerpt quotes; at a site the job then runs no later
-        command, and the later shape's row names the shape that stopped it — not the serial
-        reference, which passed. The local path stops the same way (a kernel that hangs under one
-        shape would otherwise hold the run for a timeout per later shape)."""
+        """Issue #512: a shape whose run fails is recorded with its exit status; at a site the
+        job then runs no later command, and the later shape's row names the shape that stopped
+        it — not the serial reference, which passed. The local path stops the same way (a
+        kernel that hangs under one shape would otherwise hold the run for a timeout per later
+        shape). On a harness-shape node the record keeps the end of its stderr, which the repair
+        excerpt quotes; on a node whose runner the host renders it keeps none, and the excerpt
+        names the first case with no final record instead (here none: every case wrote one)."""
         shapes = self.n.target.sweep_shapes
         self.assertGreaterEqual(len(shapes), 2)
         fail = str(shapes[0].threads_per_rank)
-        for where in ("site", "local"):
-            with self.subTest(where=where), tempfile.TemporaryDirectory() as tmp:
+        for where, harness in (("site", True), ("local", True), ("site", False),
+                               ("local", False)):
+            with self.subTest(where=where, harness=harness), \
+                    tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(wc.Conductor, "_conductor_authors_runner",
+                                      return_value=not harness):
                 n = _Node(tmp, site=None if where == "site" else Site(LOCAL_SITE, ("cpu",)))
                 self.assertEqual(n.execute(FAIL_THREADS=fail)["returncode"], 0)
                 quality = json.loads((n.node_dir / "quality_check.json").read_text())
@@ -434,6 +456,27 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                 self.assertFalse(failed["run_ok"])
                 record = failed["run_failure"]
                 self.assertEqual(record["return_code"], 3)
+                later = rows[shapes[1].label]
+                self.assertEqual(later["run_failure"],
+                                 {"not_run": f"shape {shapes[0].label} failed first"})
+                self.assertFalse((n.repo / "workspace" / "tmp" / "arid-1" / "sweep"
+                                  / shapes[1].label / "argv.json").exists())
+                trial = json.loads((n.node_dir / "trial_meta.json").read_text())
+                excerpt = trial["failure_excerpt"]
+                self.assertEqual(trial["status"], "fail")
+                self.assertIn("the run failed (rc=3)", excerpt)
+                self.assertNotIn("serial reference re-run failed", excerpt)
+                if not harness:
+                    self.assertEqual(record, {"return_code": 3, "error": None,
+                                              "case_id": None})
+                    self.assertNotIn("boom under", excerpt)
+                    self.assertNotIn("runner err", excerpt)
+                    self.assertIn("    every case the run was given wrote its final record "
+                                  "before it ended", excerpt)
+                    continue
+                # No case line on a harness-shape node: today's quote, and nothing added.
+                self.assertNotIn("case_id", record)
+                self.assertNotIn("first case with no final record", excerpt)
                 # The cause is at the top of a long stderr and a summary at the bottom: the
                 # record keeps both ends, each bounded (`_SHAPE_STDERR_LINES` / `_CHARS`).
                 head, tail = record["stderr_head"], record["stderr_tail"]
@@ -443,20 +486,71 @@ class ExecuteAtARemoteSiteTests(unittest.TestCase):
                     self.assertLessEqual(len(part.splitlines()), wc._SHAPE_STDERR_LINES)
                     self.assertLessEqual(len(part), wc._SHAPE_STDERR_CHARS)
                 self.assertNotIn("frame 30 ", head + tail)
-                later = rows[shapes[1].label]
-                self.assertEqual(later["run_failure"],
-                                 {"not_run": f"shape {shapes[0].label} failed first"})
-                self.assertFalse((n.repo / "workspace" / "tmp" / "arid-1" / "sweep"
-                                  / shapes[1].label / "argv.json").exists())
+                self.assertIn(f"boom under {fail} threads", excerpt)
+                self.assertIn("launcher summary: one process exited", excerpt)
+                self.assertFalse(any(len(ln) > wc._EXCERPT_LINE_CHARS + 4
+                                     for ln in excerpt.splitlines()
+                                     if ln.startswith("    ")))
+
+    def test_no_failed_run_s_stderr_reaches_a_repair_where_the_host_renders_the_runner(
+            self) -> None:
+        """A run of the quality check that prints every case's inputs to stderr and exits in
+        one of them — a sweep shape, the checked row, the serial reference re-run — tells the
+        repair the case it stopped in and what the contract evaluates that case from, and
+        nothing it printed: the generator of a node whose runner the host renders is not shown
+        the test set, and every one of these runs is handed all of it. The operator still reads
+        it in the node's `stderr.log`. A harness-shape node, whose generator is seeded every case
+        the run is handed, keeps the quote."""
+        shapes = self.n.target.sweep_shapes
+        knobs = {"sweep shape": f"threads={shapes[0].threads_per_rank}:c_beta",
+                 "checked row": "checked:c_beta",
+                 "serial reference": "qc:c_beta"}
+        for (what, knob), harness in itertools.product(knobs.items(), (False, True)):
+            with self.subTest(what=what, harness=harness), \
+                    tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(wc.Conductor, "_conductor_authors_runner",
+                                      return_value=not harness):
+                n = _Node(tmp, site=Site(LOCAL_SITE, ("cpu",)))
+                self.assertEqual(n.execute(SECRET_FAIL=knob)["returncode"], 0)
                 trial = json.loads((n.node_dir / "trial_meta.json").read_text())
                 self.assertEqual(trial["status"], "fail")
-                self.assertIn("the run failed (rc=3)", trial["failure_excerpt"])
-                self.assertIn(f"boom under {fail} threads", trial["failure_excerpt"])
-                self.assertIn("launcher summary: one process exited", trial["failure_excerpt"])
-                self.assertFalse(any(len(ln) > wc._EXCERPT_LINE_CHARS + 4
-                                     for ln in trial["failure_excerpt"].splitlines()
-                                     if ln.startswith("    ")))
-                self.assertNotIn("serial reference re-run failed", trial["failure_excerpt"])
+                excerpt = trial["failure_excerpt"]
+                self.assertIn("(rc=" + ("2" if what == "serial reference" else "4"), excerpt)
+                quality = (n.node_dir / "quality_check.json").read_text()
+                # The operator keeps the run's stderr, in a file no repair is handed.
+                self.assertIn("SECRET-c_alpha", (n.node_dir / "stderr.log").read_text())
+                if harness:
+                    self.assertIn("SECRET-c_alpha", excerpt)
+                    self.assertNotIn("first case with no final record", excerpt)
+                    continue
+                self.assertNotIn("SECRET-", excerpt)
+                self.assertNotIn("SECRET-", quality)
+                self.assertIn("    the first case with no final record was c_beta: inputs ",
+                              excerpt)
+
+    def test_a_shape_whose_directory_is_refused_names_no_case_and_no_entry(self) -> None:
+        """A sweep shape that leaves a symbolic link among its captures (issue #764) fails, and
+        the host reads nothing in its directory: on a node whose runner the host renders its
+        row records that the case is not known (`case_known: false`) rather than reading the
+        store through the link, and the excerpt names neither a case nor the entry, whose path
+        the operator reads in `stderr.log`."""
+        shape = self.n.target.sweep_shapes[0]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                wc.Conductor, "_conductor_authors_runner", return_value=True):
+            n = _Node(tmp, site=Site(LOCAL_SITE, ("cpu",)))
+            self.assertEqual(n.execute(LINK_CAPTURE=f"threads={shape.threads_per_rank}")
+                             ["returncode"], 0)
+            quality = json.loads((n.node_dir / "quality_check.json").read_text())
+            record = {r["label"]: r for r in quality["shapes"]}[shape.label]["run_failure"]
+            self.assertIs(record["case_known"], False)
+            self.assertNotIn("case_id", record)
+            self.assertTrue(record["error"].startswith(wc.RUN_DIR_ENTRY_REFUSED), record)
+            excerpt = json.loads((n.node_dir / "trial_meta.json").read_text())[
+                "failure_excerpt"]
+            self.assertIn("    the first case with no final record is not known: the host did "
+                          "not read the run's directory", excerpt)
+            self.assertNotIn("linked.json", excerpt)
+            self.assertIn("linked.json", (n.node_dir / "stderr.log").read_text())
 
     def test_a_reference_that_exits_non_zero_fails_with_no_further_shape(self) -> None:
         """Issue #674: on a target with neither a sweep shape nor a checked row, a quality-check
@@ -958,6 +1052,8 @@ class CaseFilesAtExecuteTests(unittest.TestCase):
             trial = json.loads((n.node_dir / "trial_meta.json").read_text())
             self.assertEqual(trial["failure_category"], "runtime_error")
             self.assertIn(wc.RUN_DIR_ENTRY_REFUSED, trial["failure_excerpt"])
+            # The path the run chose is the operator's (its stderr), not the repair's.
+            self.assertNotIn("linked.json", trial["failure_excerpt"])
 
     def test_the_ir_directory_is_neither_written_nor_handed_to_a_run(self) -> None:
         """The IR holds the judging values (issue #816, C1): no run is given its path, and the
@@ -1278,9 +1374,30 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             b.write_text(_LOOP_RUNNER, encoding="utf-8")
         return n
 
-    def _execute(self, n: _Node, **knobs: str) -> dict:
-        with mock.patch.object(wc.Conductor, "_conductor_authors_runner", return_value=True):
+    def _execute(self, n: _Node, *, harness: bool = False, **knobs: str) -> dict:
+        with mock.patch.object(wc.Conductor, "_conductor_authors_runner",
+                               return_value=not harness):
             return n.execute(**knobs)
+
+    def _assert_second_pass_named(self, n: _Node, out: dict, where: str,
+                                  harness: bool) -> None:
+        """The repair excerpt names the continuation and the exit status of the second pass
+        that failed (round 2, Codex P2); its stderr is quoted on a harness-shape node alone
+        (round 3), and elsewhere the excerpt names the continuation the failed process ran, and
+        `stderr.log` keeps its stderr for the operator."""
+        excerpt = json.loads((n.node_dir / "trial_meta.json").read_text())["failure_excerpt"]
+        line = next(ln for ln in excerpt.splitlines()
+                    if where in ln and "[execute fail: quality_check]" in ln)
+        self.assertIn("continuation 'm0_cont'", line)
+        self.assertIn("rc=4", line)
+        if harness:
+            self.assertIn("bounds error at step 3", excerpt)
+            self.assertNotIn("first case with no final record", excerpt)
+            return
+        self.assertNotIn("bounds error", excerpt)
+        self.assertIn("    the failed process ran continuation m0_cont alone: ", excerpt)
+        # The operator keeps that process's stderr, in a file no repair is handed.
+        self.assertIn("bounds error at step 3", (n.node_dir / "stderr.log").read_text())
 
     def _assert_continued(self, n: _Node, out: dict) -> None:
         self.assertEqual(out["returncode"], 0, out)
@@ -1642,10 +1759,14 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             out = self._execute(n, FAIL_CASE="m0_cont")
             self.assertIn("[run_program failed: runtime_error]", out["stderr"])
             self.assertIn("second pass: continuation 'm0_cont' failed", out["stderr"])
-            # The case the repair is told is the continuation's.
+            # The case the repair is told is the continuation's, named as the one the failed
+            # process ran: it wrote its final record before it exited 3, so "no final record"
+            # would be false.
             trial = json.loads((n.node_dir / "trial_meta.json").read_text())
             self.assertEqual(trial["failure_category"], "runtime_error")
-            self.assertIn("  it ended in case m0_cont: ", trial["failure_excerpt"])
+            self.assertIn("  the failed process ran continuation m0_cont alone: ",
+                          trial["failure_excerpt"])
+            self.assertNotIn("no final record", trial["failure_excerpt"])
 
     def test_a_failing_continuation_in_the_quality_check_s_re_run_fails_the_run(self) -> None:
         """Round 1 (axis B, F2): the quality check's re-run is the reference, so its second pass
@@ -1660,9 +1781,34 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             out = self._execute(n)
             self.assertIn("[run_program failed: runtime_error]", out["stderr"])
             self.assertIn("second pass: continuation 'm0_cont' failed", out["stderr"])
+            # Its stderr is the operator's (the returned stderr), and not the repair's.
+            self.assertIn("bounds error at step 3", out["stderr"])
+            self.assertNotIn("bounds error", json.loads(
+                (n.node_dir / "trial_meta.json").read_text())["failure_excerpt"])
             runs = [e for e in n.log_entries(n.node_dir / "command_log.jsonl")
                     if e.get("tool_name") == "run_program"]
             self.assertTrue(runs and all(e["return_code"] == 0 for e in runs))
+
+    def test_every_failed_second_pass_s_stderr_is_kept_when_the_run_s_own_fails(self) -> None:
+        """Round 3 (correctness F1): the run's own second pass failing returns before the
+        quality check's failed runs are written to `stderr.log`, so the returned stderr keeps
+        every failed second-pass process's stderr, each under its label, and the excerpt none."""
+        with tempfile.TemporaryDirectory() as tmp:
+            n = self._node(tmp)
+            runner = _LOOP_RUNNER.replace(
+                'os.environ.get("FAIL_CONT_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS")',
+                'True').replace('print("bounds error at step "',
+                                'print("bounds error in " + os.getcwd() + " at step "')
+            n.binary.write_text(runner, encoding="utf-8")
+            out = self._execute(n)
+            self.assertIn("second pass: continuation 'm0_cont' failed", out["stderr"])
+            labels = re.findall(r"\n\[(\S+) second pass failed; its stderr follows\]\n"
+                                r"bounds error in ", out["stderr"])
+            self.assertIn("run", labels)
+            self.assertIn("qc_run", labels)
+            self.assertGreater(len(labels), 2, labels)
+            self.assertNotIn("bounds error", json.loads(
+                (n.node_dir / "trial_meta.json").read_text())["failure_excerpt"])
 
     def test_the_build_control_file_s_default_lists_the_base_cases(self) -> None:
         """The control file defaults `CASES` to the base cases: a hand-run quality check then runs."""
@@ -1677,42 +1823,38 @@ class ContinuationAtExecuteTests(unittest.TestCase):
         """The second pass of a sweep shape exits non-zero: that shape's row is not `ok`,
         records the second pass's failure, and the quality check fails; the run's own shape,
         whose continuation passed, is unaffected."""
-        with tempfile.TemporaryDirectory() as tmp:
-            n = self._node(tmp)
-            out = self._execute(n, FAIL_CONT_THREADS="2")
-            self.assertEqual(out["returncode"], 0, out)
-            quality = json.loads((n.node_dir / "quality_check.json").read_text())
-            rows = {s["label"]: s for s in quality["shapes"]}
-            self.assertFalse(rows["threads_2"]["run_ok"])
-            failure = rows["threads_2"]["run_failure"]
-            self.assertEqual((failure["continuation"], failure["return_code"]), ("m0_cont", 4))
-            self.assertTrue(rows["threads_3"]["run_ok"])
-            self.assertEqual(quality["status"], "fail")
-            # round 2 (Codex P2): the repair excerpt names the continuation and the exit status
-            line = next(ln for ln in out["stderr"].splitlines()
-                        if "shape threads_2" in ln and "[execute fail: quality_check]" in ln)
-            self.assertIn("continuation 'm0_cont'", line)
-            self.assertIn("rc=4", line)
-            self.assertIn("bounds error at step 3", out["stderr"])   # its stderr (round 3)
+        for harness in (False, True):
+            with self.subTest(harness=harness), tempfile.TemporaryDirectory() as tmp:
+                n = self._node(tmp)
+                out = self._execute(n, harness=harness, FAIL_CONT_THREADS="2")
+                self.assertEqual(out["returncode"], 0, out)
+                quality = json.loads((n.node_dir / "quality_check.json").read_text())
+                rows = {s["label"]: s for s in quality["shapes"]}
+                self.assertFalse(rows["threads_2"]["run_ok"])
+                failure = rows["threads_2"]["run_failure"]
+                self.assertEqual((failure["continuation"], failure["return_code"]),
+                                 ("m0_cont", 4))
+                self.assertEqual("stderr_head" in failure, harness)
+                self.assertEqual("case_id" in failure, not harness)
+                self.assertTrue(rows["threads_3"]["run_ok"])
+                self.assertEqual(quality["status"], "fail")
+                self._assert_second_pass_named(n, out, "shape threads_2", harness)
 
     def test_the_checked_binary_s_failing_continuation_fails_its_row(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            n = self._node(tmp)
-            n.checked_binary.write_text(_LOOP_RUNNER.replace(
-                'os.environ.get("FAIL_CONT_THREADS", "unset") == os.environ.get("OMP_NUM_THREADS")',
-                "True"), encoding="utf-8")
-            out = self._execute(n)
-            self.assertEqual(out["returncode"], 0, out)
-            quality = json.loads((n.node_dir / "quality_check.json").read_text())
-            row = {s["label"]: s for s in quality["shapes"]}["checked"]
-            self.assertFalse(row["run_ok"])
-            self.assertEqual(row["run_failure"]["continuation"], "m0_cont")
-            self.assertEqual(quality["status"], "fail")
-            line = next(ln for ln in out["stderr"].splitlines()
-                        if "the checked row" in ln and "[execute fail: quality_check]" in ln)
-            self.assertIn("continuation 'm0_cont'", line)
-            self.assertIn("rc=4", line)
-            self.assertIn("bounds error at step 3", out["stderr"])   # its stderr (round 3)
+        for harness in (False, True):
+            with self.subTest(harness=harness), tempfile.TemporaryDirectory() as tmp:
+                n = self._node(tmp)
+                n.checked_binary.write_text(_LOOP_RUNNER.replace(
+                    'os.environ.get("FAIL_CONT_THREADS", "unset") == '
+                    'os.environ.get("OMP_NUM_THREADS")', "True"), encoding="utf-8")
+                out = self._execute(n, harness=harness)
+                self.assertEqual(out["returncode"], 0, out)
+                quality = json.loads((n.node_dir / "quality_check.json").read_text())
+                row = {s["label"]: s for s in quality["shapes"]}["checked"]
+                self.assertFalse(row["run_ok"])
+                self.assertEqual(row["run_failure"]["continuation"], "m0_cont")
+                self.assertEqual(quality["status"], "fail")
+                self._assert_second_pass_named(n, out, "the checked row", harness)
 
 
 

@@ -1902,9 +1902,9 @@ class FakeLeafTests(unittest.TestCase):
     @_starts_after("test_contract")
     def test_a_crashed_candidate_s_repair_is_told_the_crash(self) -> None:
         """C4 (4.6), the design note's §Repair and routes: the repair of a crash is told it —
-        the case the run ended in with its inputs as a failed test's notice shows a case, that
-        no predicate was evaluated, and the exit — and no more of the contract than a test
-        finding discloses: no test, no predicate, no threshold (`_runtime_error_notice`; its
+        the first case with no final record, with its inputs as a failed test's notice shows a
+        case, that no predicate was evaluated, and the exit — and no more of the contract than a
+        test finding discloses: no test, no predicate, no threshold (`_runtime_error_notice`; its
         disclosure control is `test_workflow_conductor.RuntimeErrorNoticeTests`). Nor the run's
         own standard error: the crashing candidate prints another case's input there before it
         stops, and the repair is not handed it."""
@@ -1919,7 +1919,8 @@ class FakeLeafTests(unittest.TestCase):
             "evaluated.\n"), notice)
         # The model stops (`error stop 3`) on the first case it is given that it does not
         # refuse: the run is given the cases in id order, and it refuses `derived_ncomp1`.
-        self.assertIn('  it ended in case l0_general_f: inputs {"f_0": 0.0001, ', notice)
+        self.assertIn('  the first case with no final record was l0_general_f: inputs '
+                      '{"f_0": 0.0001, ', notice)
         self.assertTrue(notice.endswith("\n  exit status 3"), notice)
         self.assertNotIn("ERROR STOP", notice)
         self.assertNotIn("-0.00014", notice)
@@ -3059,7 +3060,7 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
             "fortran_cpu_netcdf", f"runs/*/{SAFE}/trial_meta.json").values()
             if json.loads(text)["status"] == "fail"]
         notice = trial["failure_excerpt"]
-        self.assertIn("\n  it ended in case l0_general_f: inputs ", notice)
+        self.assertIn("\n  the first case with no final record was l0_general_f: inputs ", notice)
         repairs = [json.loads(path.read_text(encoding="utf-8")) for path in
                    (self.project / "workspace").glob("orchestrations/*/launches/*.request.json")]
         self.assertEqual([r["repair_findings"] for r in repairs if r.get("repair_findings")],

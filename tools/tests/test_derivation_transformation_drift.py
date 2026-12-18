@@ -617,7 +617,10 @@ def execute_tuple() -> dict[str, str]:
         # The confinement every local run is under (issue #764), and the rule on what a run
         # directory may hold after the run.
         **{f"host run: {k}": v for k, v in host_run_members().items()},
-        "workflow_conductor._run_dir_entry_refusal": _source_digest(wc._run_dir_entry_refusal),
+        # The walk and the reason `_host_run` gives (`_run_dir_entry_refusal`, the wrapper's
+        # wording of the same walk, is not called by a host run since it split).
+        **{f"workflow_conductor.{name}": _source_digest(getattr(wc, name))
+           for name in ("_run_dir_entry_finding", "_run_dir_entry_reason")},
         "workflow_conductor._oracle_disagreement_report":
             _source_digest(wc._oracle_disagreement_report),
         "target_profile.ExecutionShape": _source_digest(tp.ExecutionShape),
@@ -2367,7 +2370,12 @@ PINNED_BUILD: dict[str, str] = {
     "build-7@6f341016": "5dc60a97b0e4864f78d10767179169717a25b901b1de87c6852b4d2cd354402c",
     # Re-pinned in place again (round 2, Cluster 2): `control_file.py`'s `library_values`,
     # which Build does not pass.
-    "build-7": "62c7d7416dc3b022f7a5f8022b65a6185ee249a764b241b1b98221635b147083",
+    "build-7@cd2a7462": "62c7d7416dc3b022f7a5f8022b65a6185ee249a764b241b1b98221635b147083",
+    # Re-pinned in place (the TODO "quality-check repair quotes run stderr"): `_host_run`'s
+    # refusal of a run-directory entry leaves the entry's path out of `error`. Build's calls
+    # are not judged (`judged=False`), so the walk does not run for them; nothing Build
+    # produces moves. The digest at cd2a7462 is kept above.
+    "build-7": "2e88efc2c2e4c6b2957a6b315be0d41b567fa12b005f2b4ebab9222a7f35f6ec",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -3063,7 +3071,16 @@ PINNED_EXECUTE: dict[str, str] = {
     # the result has, on a grid of extent 1. It refused that pairing, so a record can
     # only turn from an evaluation error into a value. The digest at 598123b7:
     "execute-29@598123b7": "e4e93d4f4d2fcf6f3fdae12c721aeaf432dae2159b2e252522f175e1e6b71fb9",
-    "execute-29": "ceaa2b30e27caf170760d95324af03b263545730ab903d88e9c3dd3eb98145de",
+    "execute-29@cd2a7462": "ceaa2b30e27caf170760d95324af03b263545730ab903d88e9c3dd3eb98145de",
+    # execute-29 re-pinned in place (the TODO "quality-check repair quotes run stderr", on
+    # stage D-1's ground): on a node whose runner the host renders, a failed sweep shape,
+    # checked row, second pass or serial reference re-run is described by its exit status and
+    # the first case with no final record, never its standard error, and a refused
+    # run-directory entry's path leaves `error`. `run_failure` exists only on a row whose
+    # status is fail, which fails the run, so no certified record carries it and no key
+    # selects one; what a passing run executes, captures and judges is unchanged. The digest at
+    # cd2a7462 is kept above.
+    "execute-29": "730812324c48af9f70e165ed1e62acd6319042973ae21fb0c443b62eba2ac5d5",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
