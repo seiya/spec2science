@@ -1235,6 +1235,35 @@ class PureRenderTests(unittest.TestCase):
             "derivation reads has moved and it is now scanning nothing")
         return found
 
+    def test_every_item_of_the_scope_sentence_is_a_heading_of_the_reviewers_part(self) -> None:
+        """Issue #750 PR-3: the compile contract is four files and `TestContract.verify` is seeded two
+        of them. Each verification item its scope sentence names has exactly one `#### V<n>. `
+        heading in the reviewer's own part, the rubric slices from that part, and the main file
+        (which the reviewer is not seeded) carries no `#### V` heading. An item moved to a part
+        the reviewer does not read is an item it no longer applies, so it passes an IR the item
+        would fail: this ties the host's seeding split to the text, which no digest does (a
+        digest re-pin accepts the move)."""
+        repo_root = Path(ort.__file__).resolve().parents[1]
+        reviewer_part = self._RUBRIC_DOC_BY_STEP["test_contract"]
+        text = (repo_root / reviewer_part).read_text(encoding="utf-8")
+        scope = re.findall(r"The scope is ((?:V\d+(?:, | and )?)+)", text)
+        self.assertEqual(len(scope), 1, "the scope sentence is not stated once in "
+                                        f"{reviewer_part}")
+        items = re.findall(r"V\d+", scope[0])
+        self.assertTrue(items)
+        lines = text.splitlines()
+        for item in items:
+            with self.subTest(item=item):
+                headings = [ln for ln in lines if ln.startswith(f"#### {item}. ")]
+                self.assertEqual(len(headings), 1,
+                                 f"{reviewer_part}: {item} has {len(headings)} `#### {item}. ` "
+                                 f"headings, not one")
+        self.assertTrue(self._rubric_slice(repo_root, "test_contract"))
+        main = (repo_root / ort.WORKFLOW_PHASE_DOC_BY_STEP["test_contract"]).read_text(encoding="utf-8")
+        self.assertEqual([ln for ln in main.splitlines() if ln.startswith("#### V")], [],
+                         "the compile main file carries a verification item; the reviewer is "
+                         "not seeded that file")
+
     def test_no_leaf_surface_hand_assigns_a_severity_outside_the_rubric(self) -> None:
         """A leaf-read surface may ROUTE on a severity; it may not assign one beside a checklist
         item. The rubric is the only place a value is chosen.
