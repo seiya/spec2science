@@ -1409,7 +1409,7 @@ class SandboxArgvPrefixTests(unittest.TestCase):
         # The grandchild outlives its parent unless the GROUP is killed. It holds none of the
         # run's pipes, so a kill of the direct child alone returns at once with it still alive.
         script.write_text(
-            f"#!/bin/sh\nsh -c 'echo $$ > {pid_file}; exec sleep 30' >/dev/null 2>&1 &\n"
+            f"#!/bin/sh\nsh -c 'echo $$ > {pid_file.name}; exec sleep 30' >/dev/null 2>&1 &\n"
             "exec sleep 30\n")
         script.chmod(0o755)
         result = self.mod.tool_run_program({
