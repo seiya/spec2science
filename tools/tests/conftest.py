@@ -235,8 +235,9 @@ def pytest_collection_modifyitems(config, items) -> None:
     4,926 aggregate test seconds. Pytest collects them together in one module.
 
     Tests marked `e2e` are deselected first unless `--e2e` is given (the default suite's time
-    budget is `docs/DEVELOPMENT.md` §Test suite budget). `--suite-shard I/N` then keeps every Nth test of the collection order, so each file's
-    expensive rows, which sit next to each other, are dealt across the shards. Every xdist
+    budget is `docs/DEVELOPMENT.md` §Test suite budget). `--suite-shard I/N` then keeps every
+    Nth test of the collection order, so each file's expensive rows, which sit next to each
+    other, are dealt across the shards. Every xdist
     worker collects the same items and keeps the same ones.
     """
     if not config.getoption("--e2e"):

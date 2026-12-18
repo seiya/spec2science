@@ -19,7 +19,8 @@ What this script reproduces:
 * Every `CLAUDE*` and `CODEX*` variable an agent session sets, and `PYTEST_ADDOPTS` /
   `PYTEST_PLUGINS`, are removed. The MPI oversubscription and OpenBLAS thread settings match
   CI's suite step.
-* CI's guard: a pristine collection (`-o addopts=`, nothing selecting) is counted first, and
+* CI's guard: a pristine collection (`-o addopts=`, `--e2e`, nothing selecting; less the
+  `e2e` tier's count when the run is without `--e2e`) is counted first, and
   the run fails unless the report holds exactly that many `<testcase>` elements and none of them
   carries a `<failure>` or `<error>` — so a subset selected by `pytest.ini`'s `addopts`, a
   plugin or anything else, and a failure whose exit status a hook rewrote, read red, as they do
@@ -37,7 +38,7 @@ operator's home", not "green in CI".
 
 Run from the checkout root:
 
-    python3 .claude/skills/spec2science-verification/scripts/ci_shape_suite.py [--jobs N] [--keep]
+    python3 .claude/skills/spec2science-verification/scripts/ci_shape_suite.py [--jobs N] [--e2e] [--keep]
 
 The temporary directory is removed at exit unless `--keep` is given.
 Exit status: 0 only when the suite exited 0, the report holds the pristine number of tests and
