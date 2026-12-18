@@ -11,7 +11,7 @@ This document defines the reference conventions for the `skills` used in the pro
 > until PR-J4-b the default was a `pure-function leaf`, which held no tools and received its whole
 > contract inlined in a `pure_*.txt` prompt.) The five core phase `SKILL`s are deleted with the
 > agentic leaf that read them. What is left under `skills/` is the procedures an OPERATOR runs — the
-> optional `Tune` / `Promote` flows, the audits, the spec input check, the timing audit — plus the
+> optional `Tune` / `Promote` flows, the audits, the spec input check, the timing audit, the two `Spec`-phase aids (spec from code, spec interface draft) — plus the
 > reserved `Tune` / `Promote` surface. This document maps those, and records where each core
 > phase's contract went.
 
