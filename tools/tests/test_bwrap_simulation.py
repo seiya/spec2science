@@ -49,6 +49,7 @@ from tools.orchestration_runtime import (
     build_lineage_bwrap_profile,
     render_bwrap_command,
 )
+from tools.tests.orchestration_fixtures import _bwrap_usable
 from tools.tests import skip_probes
 from tools.tests.http_stand_ins import ScriptedMessagesApi, start_serving
 from tools.tests.llm_samples import sample_config_with, workshop_yaml
@@ -117,23 +118,6 @@ def _bwrap_stdout(cmd: list[str], *, timeout: int = 90) -> str:
             f"stdout: {res.stdout.strip() or '(empty)'}\n"
             f"argv[0:6]: {cmd[:6]}")
     return res.stdout
-
-
-def _bwrap_usable() -> bool:
-    if shutil.which("bwrap") is None:
-        return False
-    binds: list[str] = []
-    for p in ("/usr", "/bin", "/lib", "/lib64"):
-        if Path(p).exists():
-            binds += ["--ro-bind", p, p]
-    try:
-        r = subprocess.run(
-            ["bwrap", *binds, "--dev", "/dev", "--", "/bin/true"],
-            capture_output=True, timeout=15,
-        )
-        return r.returncode == 0
-    except Exception:
-        return False
 
 
 def _prepared_lineage(test: unittest.TestCase, repo: Path, orch: str, backend: str,

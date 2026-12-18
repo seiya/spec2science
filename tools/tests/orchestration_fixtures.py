@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -603,3 +605,20 @@ def driver_or_stand_in():
             return f"! driver of {node_key}\n"
 
     return stand_in
+
+
+def _bwrap_usable() -> bool:
+    if shutil.which("bwrap") is None:
+        return False
+    binds: list[str] = []
+    for p in ("/usr", "/bin", "/lib", "/lib64"):
+        if Path(p).exists():
+            binds += ["--ro-bind", p, p]
+    try:
+        r = subprocess.run(
+            ["bwrap", *binds, "--dev", "/dev", "--", "/bin/true"],
+            capture_output=True, timeout=15,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
