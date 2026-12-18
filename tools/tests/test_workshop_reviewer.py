@@ -862,6 +862,9 @@ class _CodexCutReadRows:
         scope = ort.WORKSHOP_CUT_READ_SCOPE_PARAGRAPH
         self.assertIn(scope, prompt)
         self.assertLess(prompt.index(scope), prompt.index(request["repair_findings"]))
+        # The paragraph spells the helper's file name literally; this ties it to the constant
+        # the host seeds the helper under (rule 3-a: a code value stated in leaf-read text).
+        self.assertIn(f"python3 {leaf_contract.CODEX_READ_HELPER_NAME} <file>", scope)
 
     def test_a_rollout_only_cut_names_its_call_and_a_delegation_is_refused(self) -> None:
         call = {"type": "response_item", "payload": {
