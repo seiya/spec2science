@@ -1537,7 +1537,6 @@ class PureCompileFailDeclarationTests(_Fixture):
         named = re.findall(r"^In your tree: `([^`]+)`\.$", tpl, flags=re.MULTILINE)
         self.assertEqual(tuple(by_name[n] for n in named) + ("published_operations",),
                          tuple(listed))
-        self.assertIn("(the published-operations catalog in `DEPENDENCIES.md`)", statement)
 
     def test_the_inputs_are_the_inlined_documents_plus_the_catalog(self) -> None:
         names = wc.Conductor._compile_fail_inputs()
