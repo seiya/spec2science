@@ -769,10 +769,11 @@ def _cross_target_disagreement_report(cross: Mapping[str, Any]) -> list[str]:
 # judge table, issue #455, used to send to ("generate", "reuse")). It is routed warm (reuse) with the gate's own violation text threaded through as repair findings
 # (trial_meta.json#failure_excerpt), instead of a blind cold restart that discards the reason
 # the run failed. `_execute_inproc` records the category. `runtime_error` is a run that did not
-# exit 0 (a crash, a stop, a timeout): its excerpt is the host's notice of the case it ended in
-# and its exit (`_runtime_error_notice`), and it is repaired warm as a failed test is (issue
-# #816 stage D-1; the design note's §Repair and routes). An execute failure with no category
-# this table or the terminal set knows is a host defect, and `classify_failure` raises on it.
+# exit 0 (a crash, a stop, a timeout): its excerpt is the host's notice of the first case with
+# no final record and its exit (`_runtime_error_notice`), and it is repaired warm as a failed
+# test is (issue #816 stage D-1; the design note's §Repair and routes). An execute failure
+# with no category this table or the terminal set knows is a host defect, and
+# `classify_failure` raises on it.
 # The C2 counter / TestContract-reopen backstop runs first and is unaffected.
 VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     "runtime_error": ("generate", "reuse"),
@@ -15319,9 +15320,10 @@ class Conductor:
             # Runtime error is a CONTENT failure (buggy generated code): rc 0 so run_phase
             # routes it via the validate tables, not transport fail_closed. Its trial_meta
             # (`status: fail`, `runtime_error`) fails the substep, and its excerpt, the host's
-            # notice of the case the run ended in and of its exit (`_runtime_error_notice`), is
-            # what the warm Generate repair is told. The case: a continuation's that failed, or
-            # the first of the run's cases that wrote no final record (the run ends in it).
+            # notice of the first case with no final record and of its exit
+            # (`_runtime_error_notice`), is what the warm Generate repair is told. The case: a
+            # continuation's that failed, or the first of the run's cases that wrote no final
+            # record.
             why = f" ({res_run['error']})" if res_run.get("error") else ""
             ended = restart_failed.get("run") or restart_failed.get("qc_run")
             if ended is not None:
@@ -18247,8 +18249,9 @@ class Conductor:
                 # is a code defect the failing gate DESCRIBED, so repair it warm (reuse) with
                 # that description threaded through as findings (_read_repair_findings); a
                 # runner runtime error (`runtime_error`) is repaired so with the host's notice of
-                # the case it ended in. (`trial` / `category` were read above the C2 counter,
-                # which the terminal categories and the host-defect raise have to precede.)
+                # the first case with no final record. (`trial` / `category` were read above the
+                # C2 counter, which the terminal categories and the host-defect raise have to
+                # precede.)
                 route = VALIDATE_EXECUTE_FAILURE_ROUTING[str(category)]
                 # On an M3c node the runner is host-rendered, so a category the table sends to
                 # Generate may be structurally unrepairable there; attribute it to the IR and
