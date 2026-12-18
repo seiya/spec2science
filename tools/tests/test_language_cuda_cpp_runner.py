@@ -38,7 +38,7 @@ from tools.structured_signatures import load_structured_signatures
 from tools.tests import skip_probes
 from tools.tests import test_fortran_runner as ft_tests
 from tools.tests.object_cache import compile_cached
-from tools.tests.test_driver_render import call_ir, init_ir, loop_ir, procedure_ir, sampled
+from tools.tests.test_driver_render import call_ir, init_ir, list_ir, loop_ir, procedure_ir, sampled
 
 HARNESS = "harness_cpp_gpu"
 NVCC = shutil.which("nvcc")
@@ -633,16 +633,20 @@ class NvccSmokeTest(unittest.TestCase):
         promotions = tuple(registry.capability_module(
             "language", "cuda_cpp", "syntax_promotions").PROMOTED_WARNINGS)
         toy = (DRIVER_E2E / "drv_toy_model.cu").read_text()
-        for label, ir in (("loop", loop_ir(0)), ("init", init_ir(0)), ("call", call_ir(0)),
-                          ("procedure", procedure_ir())):
+        # `list` is the list form's entry dispatch; `ranks` renders the rank 2..4 views.
+        for label, ir, sid in (("loop", loop_ir(0), "drv_toy"), ("init", init_ir(0), "drv_toy"),
+                               ("call", call_ir(0), "drv_toy"),
+                               ("procedure", procedure_ir(), "drv_toy"),
+                               ("list", list_ir(0, 1), "drv_toy"),
+                               ("ranks", _smoke_ir(), RANK_SID)):
             with self.subTest(label), tempfile.TemporaryDirectory() as td:
                 d = Path(td)
-                self._tree(d, ir, "drv_toy", toy)
+                self._tree(d, ir, sid, toy if sid == "drv_toy" else None)
                 (d / ".m").mkdir()
                 r = subprocess.run(
                     nvcc_syntax.argv(standard="c++17", scratch_dir=".m", parallel_backend=None,
                                      promotions=promotions, architecture=None,
-                                     sources=["drv_toy_runner.cu"]),
+                                     sources=[f"{sid}_runner.cu"]),
                     cwd=d, capture_output=True, text=True, check=False)
                 self.assertEqual(0, r.returncode, r.stdout + r.stderr)
 
