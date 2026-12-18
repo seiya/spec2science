@@ -910,12 +910,11 @@ class WorkshopSpawnArgvTests(unittest.TestCase):
             c.leaf_command = lambda *a, **k: ["sleep", "60"]  # type: ignore[assignment]
             env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
             for kwargs, expected in (
-                    ({"timeout_seconds": 1, "timeout_name": "lineage_timeout_s"},
-                     "leaf exceeded lineage_timeout_s=1"),
-                    ({}, "leaf exceeded SPEC2SCIENCE_LEAF_TIMEOUT_SECONDS=1")):
-                with self.subTest(kwargs=kwargs), mock.patch.dict(
-                        os.environ, {"SPEC2SCIENCE_LEAF_TIMEOUT_SECONDS":
-                                     "1" if not kwargs else "3600"}):
+                    ({"timeout_seconds": 0.2, "timeout_name": "lineage_timeout_s"},
+                     "leaf exceeded lineage_timeout_s=0.2"),
+                    ({}, "leaf exceeded SPEC2SCIENCE_LEAF_TIMEOUT_SECONDS=0.2")):
+                with self.subTest(kwargs=kwargs), mock.patch.object(
+                        wc, "_leaf_timeout_seconds", lambda: 0.2 if not kwargs else 3600):
                     result = wc.Conductor.spawn_leaf(c, "", env, c.entry_for(None, None),
                                                      child_arid="child", **kwargs)
                     self.assertIn(expected, result.stderr)
