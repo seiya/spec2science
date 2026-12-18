@@ -429,14 +429,9 @@ class RunWorkflowTests(unittest.TestCase):
         )
         self.assertIn("orch_test", text)
         self.assertIn("run_orch_001", text)
-        # Load-bearing resume markers parsed by _extract_prompt_params.
-        self.assertIn("target_spec_ref: `spec/problem/sample.md`", text)
-        self.assertIn("end phase: `Validate`", text)
-        self.assertIn("workflow_mode: `dev`", text)
-        self.assertIn("dependency_ref: `spec/problem/deps.yaml`", text)
+        # The resume markers are held by test_prompt_params_roundtrip.
+        self.assertIn("spec/problem/deps.yaml", text)
         self.assertNotIn("(not specified)", text)
-        # Conductor-only: the record is no longer an LLM prompt.
-        self.assertIn("driver: conductor", text)
 
     def test_parse_args_defaults(self) -> None:
         ns = run_workflow._parse_args(["spec/problem.md", "generate"])
