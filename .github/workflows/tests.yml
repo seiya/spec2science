@@ -45,7 +45,9 @@ env:
   E2E_FLAG: ${{ ((github.event_name == 'workflow_dispatch' && inputs.e2e) || contains(github.event.pull_request.labels.*.name, 'e2e')) && '--e2e' || '' }}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A run started by a label other than `e2e` skips every job, so it takes a group of its own:
+  # in the branch's group it would cancel the run that is measuring the head.
+  group: ${{ github.workflow }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'e2e') && github.run_id || github.ref }}
   # Superseded pushes to a branch are cancelled; a run on `main` (only `workflow_dispatch` starts
   # one) is not, because it is the record for that commit and there is nothing later to read it
   # from.
@@ -154,13 +156,22 @@ jobs:
       - name: Collect the suite under a pristine configuration
         # The GUARD'S REFERENCE, taken before the suite runs and deliberately not through the same
         # configuration: `-o addopts=` discards `pytest.ini`'s, and `PYTEST_ADDOPTS` is unset for
-        # this command only. What it produces is the number of tests pytest would collect with
-        # nothing selecting a subset but the `e2e` tier (`tools/tests/conftest.py` deselects it
-        # unless `$E2E_FLAG` asks for it, on both this side and the run). Every shard takes it, on its own runner, and
-        # `suite-complete` requires the shards to agree on it.
+        # this command only. It collects with `--e2e`, so nothing may print `N/M … deselected`:
+        # a deselection there is something selecting a subset, and the step fails. Without
+        # `$E2E_FLAG` the reference is that total less the `e2e` tier's own count, which
+        # `tools/tests/conftest.py` deselects on the run's side. Every shard takes it, on its
+        # own runner, and `suite-complete` requires the shards to agree on it.
         run: |
-          count=$(env -u PYTEST_ADDOPTS python3 -m pytest tools/tests/ $E2E_FLAG \
-            --collect-only -q -o addopts= -p no:cacheprovider | tail -1 | cut -d' ' -f1 | cut -d/ -f1)
+          collect() { env -u PYTEST_ADDOPTS python3 -m pytest tools/tests/ --e2e "$@" \
+            --collect-only -q -o addopts= -p no:cacheprovider | tail -1 | cut -d' ' -f1; }
+          total=$(collect)
+          case "$total" in ''|*[!0-9]*)
+            echo "::error::the pristine collection selected a subset: $total" >&2; exit 1;; esac
+          count=$total
+          if [ -z "$E2E_FLAG" ]; then
+            e2e=$(collect -m e2e | cut -d/ -f1)
+            count=$((total - e2e))
+          fi
           mkdir -p "${{ runner.temp }}/shard"
           printf '{"shard": %s, "collected": %s}\n' "${{ matrix.shard }}" "$count" \
             > "${{ runner.temp }}/shard/reference.json"

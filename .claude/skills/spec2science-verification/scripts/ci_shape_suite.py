@@ -182,16 +182,26 @@ def _run(args: argparse.Namespace, hide: set[str], root: Path,
     print(f"hidden: {', '.join(sorted(hide))}; HOME={home}; jobs={args.jobs}")
 
     e2e = ["--e2e"] if getattr(args, "e2e", False) else []
-    pristine = runner([sys.executable, "-m", "pytest", "tools/tests", "--collect-only", "-q",
-                       "-o", "addopts=", "-p", "no:cacheprovider", *e2e],
+
+    def collected(*extra: str) -> str:
+        """The leading field of pytest's count line, `--e2e` always given: nothing deselects."""
+        proc = runner([sys.executable, "-m", "pytest", "tools/tests", "--collect-only", "-q",
+                       "-o", "addopts=", "-p", "no:cacheprovider", "--e2e", *extra],
                       env=env, capture_output=True, text=True, check=False)
-    tail = [line for line in pristine.stdout.splitlines() if line.strip()]
-    # `7232/7433 tests collected (201 deselected)` when the `e2e` tier is deselected.
-    first = tail[-1].split()[0].split("/")[0] if tail else ""
-    if pristine.returncode != 0 or not first.isdigit():
-        print("the pristine collection failed:\n" + pristine.stdout[-2000:], file=sys.stderr)
+        tail = [line for line in proc.stdout.splitlines() if line.strip()]
+        return (tail[-1].split()[0] if tail else "") if proc.returncode == 0 else ""
+
+    first = collected()
+    if not first.isdigit():
+        print(f"the pristine collection failed or selected a subset: {first!r}", file=sys.stderr)
         return 2
     expected = int(first)
+    if not e2e:
+        tier = collected("-m", "e2e").split("/")[0]
+        if not tier.isdigit():
+            print("the e2e tier's collection failed", file=sys.stderr)
+            return 2
+        expected -= int(tier)
 
     cmd = [sys.executable, "-m", "pytest", "tools/tests", "-q", "-p", "no:randomly", "-rfEs",
            f"--junitxml={report}", *e2e]
