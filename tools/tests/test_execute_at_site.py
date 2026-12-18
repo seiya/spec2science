@@ -1382,8 +1382,8 @@ class ContinuationAtExecuteTests(unittest.TestCase):
                                   harness: bool) -> None:
         """The repair excerpt names the continuation and the exit status of the second pass
         that failed (round 2, Codex P2); its stderr is quoted on a harness-shape node alone
-        (round 3), and elsewhere the excerpt names the continuation as the first case with no
-        final record instead."""
+        (round 3), and elsewhere the excerpt names the continuation the failed process ran, and
+        `stderr.log` keeps its stderr for the operator."""
         excerpt = json.loads((n.node_dir / "trial_meta.json").read_text())["failure_excerpt"]
         line = next(ln for ln in excerpt.splitlines()
                     if where in ln and "[execute fail: quality_check]" in ln)
@@ -1394,7 +1394,9 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             self.assertNotIn("first case with no final record", excerpt)
             return
         self.assertNotIn("bounds error", excerpt)
-        self.assertIn("    the first case with no final record was m0_cont: ", excerpt)
+        self.assertIn("    the failed process ran continuation m0_cont alone: ", excerpt)
+        # The operator keeps that process's stderr, in a file no repair is handed.
+        self.assertIn("bounds error at step 3", (n.node_dir / "stderr.log").read_text())
 
     def _assert_continued(self, n: _Node, out: dict) -> None:
         self.assertEqual(out["returncode"], 0, out)
@@ -1756,11 +1758,14 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             out = self._execute(n, FAIL_CASE="m0_cont")
             self.assertIn("[run_program failed: runtime_error]", out["stderr"])
             self.assertIn("second pass: continuation 'm0_cont' failed", out["stderr"])
-            # The case the repair is told is the continuation's.
+            # The case the repair is told is the continuation's, named as the one the failed
+            # process ran: it wrote its final record before it exited 3, so "no final record"
+            # would be false.
             trial = json.loads((n.node_dir / "trial_meta.json").read_text())
             self.assertEqual(trial["failure_category"], "runtime_error")
-            self.assertIn("  the first case with no final record was m0_cont: ",
+            self.assertIn("  the failed process ran continuation m0_cont alone: ",
                           trial["failure_excerpt"])
+            self.assertNotIn("no final record", trial["failure_excerpt"])
 
     def test_a_failing_continuation_in_the_quality_check_s_re_run_fails_the_run(self) -> None:
         """Round 1 (axis B, F2): the quality check's re-run is the reference, so its second pass
@@ -1775,6 +1780,10 @@ class ContinuationAtExecuteTests(unittest.TestCase):
             out = self._execute(n)
             self.assertIn("[run_program failed: runtime_error]", out["stderr"])
             self.assertIn("second pass: continuation 'm0_cont' failed", out["stderr"])
+            # Its stderr is the operator's (the returned stderr), and not the repair's.
+            self.assertIn("bounds error at step 3", out["stderr"])
+            self.assertNotIn("bounds error", json.loads(
+                (n.node_dir / "trial_meta.json").read_text())["failure_excerpt"])
             runs = [e for e in n.log_entries(n.node_dir / "command_log.jsonl")
                     if e.get("tool_name") == "run_program"]
             self.assertTrue(runs and all(e["return_code"] == 0 for e in runs))

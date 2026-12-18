@@ -1725,14 +1725,14 @@ class HostRunConfinementTests(unittest.TestCase):
 
     def _assert_refused(self, result: dict, entry: Path, reason: str) -> None:
         """The run failed on `entry` for `reason`. The host's reason leaves the path out (a run
-        chose it, and the reason reaches a Generate repair, `_run_dir_entry_refusal`'s
-        `name_entry`); the walk itself named that entry, as the wrapper's self-test reason
-        does."""
+        chose it, and the reason reaches a Generate repair, `_run_dir_entry_reason`); the run's
+        stderr, the operator's, names that entry, as the wrapper's self-test reason does."""
         from tools.workflow_conductor import RUN_DIR_ENTRY_REFUSED, _run_dir_entry_refusal
         self.assertFalse(result["ok"])
         self.assertIn(RUN_DIR_ENTRY_REFUSED, result["error"])
         self.assertIn(reason, result["error"])
         self.assertNotIn(str(self.run_dir), result["error"])
+        self.assertIn(f"{str(entry)} {reason}", result["stderr"])
         self.assertIn(str(entry), _run_dir_entry_refusal([self.run_dir]) or "")
 
     def test_a_symbolic_link_left_in_the_run_directory_fails_the_run(self) -> None:

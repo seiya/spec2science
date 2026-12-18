@@ -617,7 +617,10 @@ def execute_tuple() -> dict[str, str]:
         # The confinement every local run is under (issue #764), and the rule on what a run
         # directory may hold after the run.
         **{f"host run: {k}": v for k, v in host_run_members().items()},
-        "workflow_conductor._run_dir_entry_refusal": _source_digest(wc._run_dir_entry_refusal),
+        # The walk and the reason `_host_run` gives (`_run_dir_entry_refusal`, the wrapper's
+        # wording of the same walk, is not called by a host run since it split).
+        **{f"workflow_conductor.{name}": _source_digest(getattr(wc, name))
+           for name in ("_run_dir_entry_finding", "_run_dir_entry_reason")},
         "workflow_conductor._oracle_disagreement_report":
             _source_digest(wc._oracle_disagreement_report),
         "target_profile.ExecutionShape": _source_digest(tp.ExecutionShape),
@@ -2372,7 +2375,7 @@ PINNED_BUILD: dict[str, str] = {
     # refusal of a run-directory entry leaves the entry's path out of `error`. Build's calls
     # are not judged (`judged=False`), so the walk does not run for them; nothing Build
     # produces moves. The digest at cd2a7462 is kept above.
-    "build-7": "db7c05246033dfafd1791e5fff53a7672ce42e45ca2f6591315f7b8fa99a26f1",
+    "build-7": "2e88efc2c2e4c6b2957a6b315be0d41b567fa12b005f2b4ebab9222a7f35f6ec",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -3077,7 +3080,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # status is fail, which fails the run, so no certified record carries it and no key
     # selects one; what a passing run executes, captures and judges is unchanged. The digest at
     # cd2a7462 is kept above.
-    "execute-29": "5c1de232fc23e464006655ec591edcc0403ed2a400add27c3a3afb0409999aa0",
+    "execute-29": "853a15d59e710a490ea312013018432483ae960e400a80fd047b0871f6c2059e",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
