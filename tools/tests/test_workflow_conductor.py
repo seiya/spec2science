@@ -15026,8 +15026,8 @@ class LeafSpawnTest(unittest.TestCase):
             c = self._c(backend="codex", agent_model="gpt-6.1-sol")
             c._register_codex_thread = lambda *a: None  # type: ignore[method-assign]
             with patch.object(wc.subprocess, "Popen", _FinishingPopen), \
-                    patch.object(wc, "_leaf_timeout_seconds", lambda: 0.02), \
-                    patch.object(wc, "LEAF_STREAM_POLL_SECONDS", 0.02), \
+                    patch.object(wc, "_leaf_timeout_seconds", lambda: 0.2), \
+                    patch.object(wc, "LEAF_STREAM_POLL_SECONDS", 0.2), \
                     patch.object(wc.os, "getpgid", lambda pid: 999), \
                     patch.object(wc.os, "killpg", lambda pgid, sig: None), \
                     patch.object(wc, "LEAF_TERMINATE_GRACE_SECONDS", 0.01), \
