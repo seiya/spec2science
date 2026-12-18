@@ -11714,12 +11714,14 @@ def _probe_codex_backend(
             # stdin sentinel. A CLI that stopped honouring it would read the leaf's whole
             # prompt as an empty instruction set and answer nothing, so the sentinel is
             # certified like a flag — on BOTH subcommands, which document it separately.
+            # The phrase is "from stdin": codex-cli 0.179.0 reworded the resume help to
+            # "read the prompt from stdin", the sentinel unchanged.
             "name": "codex_prompt_stdin",
             "pass": (
                 exec_help_proc.returncode == 0
                 and resume_help_proc.returncode == 0
-                and "read from stdin" in exec_help_text
-                and "read from stdin" in resume_help_text
+                and "from stdin" in exec_help_text
+                and "from stdin" in resume_help_text
             ),
             # BOTH helps, because the predicate spans both: reporting only the `exec` one
             # would answer a resume-side failure with a help text that visibly documents

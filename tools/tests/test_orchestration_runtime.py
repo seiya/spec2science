@@ -1316,6 +1316,16 @@ class CodexOrchestrationRuntimeTests(unittest.TestCase):
         by_name = {check["name"]: check for check in checks}
         self.assertTrue(by_name["codex_prompt_stdin"]["pass"])
 
+        # codex-cli 0.179.0's resume help words the same sentinel differently.
+        def _runner_0179(cmd, **kwargs):  # type: ignore[no-untyped-def]
+            if cmd[-3:] == ["exec", "resume", "--help"]:
+                return _FakeCompletedProcess(0, stdout=_CODEX_EXEC_RESUME_HELP.replace(
+                    "Prompt to send after resuming the session. If `-` is used, read from stdin.",
+                    "Prompt to send after resuming. If omitted or `-`, read the prompt from stdin."))
+            return _runner_missing("neither")(cmd, **kwargs)
+        checks, _ = _probe_codex_backend("codex", "codex", _runner_0179)
+        self.assertTrue({c["name"]: c for c in checks}["codex_prompt_stdin"]["pass"])
+
     def test_probe_claude_backend_requires_the_cli_to_name_stdin_as_an_input(self) -> None:
         """The claude contract is the ABSENCE of a positional prompt, which `--help` does
         not document — so the probe asks the CLI to refuse an empty `-p` and reads the one
