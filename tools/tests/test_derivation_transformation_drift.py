@@ -715,7 +715,13 @@ PINNED_INTERFACE: dict[str, str] = {
     # `CONTRACT_SECTIONS`, a constant nothing read; what Compile composes is the same. The
     # digest at 7ddcd41b:
     "interface-1@7ddcd41b": "b648a864f3a09301d811965e6490f8a0b78a7d4e63dfeae17c7e47c4576bb2de",
-    "interface-1": "0bae65981cbb4d75a0458d24c781ad32413f5176d6ec8ab75e440b34d404435f",
+    # Re-pinned in place (the host reads YAML through `tools/yaml_cache.safe_load`, libyaml's
+    # parser when PyYAML has it): every YAML file of this repository and the SCALE Project
+    # parses to equal values under both parsers, so nothing produced from the corpus moves; a
+    # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
+    # 57d86e80:
+    "interface-1@57d86e80": "0bae65981cbb4d75a0458d24c781ad32413f5176d6ec8ab75e440b34d404435f",
+    "interface-1": "b7e40d4eb300500ab591f409ca789058683ae79affedecc950e28d1a04e0fcae",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {
@@ -752,7 +758,13 @@ PINNED_CALIBRATION: dict[str, str] = {
     # Re-pinned in place again (issue #816 W-3): the module docstring names the `review_`
     # refusal. The digest at 17d387fb:
     "calibration-1@17d387fb": "b7b6817836ad8da8d3db64696bfa5d9da2551145c5224ef6380827dcfa0a7fb8",
-    "calibration-1": "98a40d338a0cc0156d1e7a099f06fda02615c209703985a2ab0552ada017c23b",
+    # Re-pinned in place (the host reads YAML through `tools/yaml_cache.safe_load`, libyaml's
+    # parser when PyYAML has it): every YAML file of this repository and the SCALE Project
+    # parses to equal values under both parsers, so nothing produced from the corpus moves; a
+    # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
+    # 57d86e80:
+    "calibration-1@57d86e80": "98a40d338a0cc0156d1e7a099f06fda02615c209703985a2ab0552ada017c23b",
+    "calibration-1": "e9d96902d9cb2b4218f5963b597b35f7d87f12c884e8b56d30488bbf056fbbaa",
 }
 
 
@@ -782,7 +794,13 @@ PINNED_SELF_TEST: dict[str, str] = {
     # runner, so that branch could no longer be taken); what a self-test computes and accepts is
     # the same. The digest at 6f341016:
     "self-test-1@6f341016": "7cd170df2ffe2ecf629a8f7a987aab2c8374a1801e6356a94250d81da6b4b176",
-    "self-test-1": "22c7110d38f63fcd7d0b555749ef29b342ab6964f1515fb29deea32b8eacad8f",
+    # Re-pinned in place (the host reads YAML through `tools/yaml_cache.safe_load`, libyaml's
+    # parser when PyYAML has it): every YAML file of this repository and the SCALE Project
+    # parses to equal values under both parsers, so nothing produced from the corpus moves; a
+    # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
+    # 57d86e80:
+    "self-test-1@57d86e80": "22c7110d38f63fcd7d0b555749ef29b342ab6964f1515fb29deea32b8eacad8f",
+    "self-test-1": "30815b6d22888f52f11552cc55fbf8efebaf3d86728c7f9d0c41dd77338bbc21",
 }
 
 PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
@@ -1984,7 +2002,13 @@ PINNED_RENDER: dict[str, str] = {
     "render-24": "135a81bb9e1f2ed75e8a2371c1e854bdcee9e79247e0cd88fb670047e909bff2",
     # render-25 (issue #816): the driver's usage text calls the positional argument `<path>`, not
     # `<spec>`: no file need be there.
-    "render-25": "9e30f18ddd819b0012749b0531ad60b3d0c9e5224156e8a639ad039fd9b1f898",
+    # Re-pinned in place (the host reads YAML through `tools/yaml_cache.safe_load`, libyaml's
+    # parser when PyYAML has it): every YAML file of this repository and the SCALE Project
+    # parses to equal values under both parsers, so nothing produced from the corpus moves; a
+    # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
+    # 57d86e80:
+    "render-25@57d86e80": "9e30f18ddd819b0012749b0531ad60b3d0c9e5224156e8a639ad039fd9b1f898",
+    "render-25": "aac62cf84873284e54d0cd747e6b4d91a26da471fd89ba308d352e48e4ec9417",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2375,7 +2399,13 @@ PINNED_BUILD: dict[str, str] = {
     # refusal of a run-directory entry leaves the entry's path out of `error`. Build's calls
     # are not judged (`judged=False`), so the walk does not run for them; nothing Build
     # produces moves. The digest at cd2a7462 is kept above.
-    "build-7": "2e88efc2c2e4c6b2957a6b315be0d41b567fa12b005f2b4ebab9222a7f35f6ec",
+    # Re-pinned in place (the host reads YAML through `tools/yaml_cache.safe_load`, libyaml's
+    # parser when PyYAML has it): every YAML file of this repository and the SCALE Project
+    # parses to equal values under both parsers, so nothing produced from the corpus moves; a
+    # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
+    # 57d86e80:
+    "build-7@57d86e80": "2e88efc2c2e4c6b2957a6b315be0d41b567fa12b005f2b4ebab9222a7f35f6ec",
+    "build-7": "0f2101f2e5a60940dc26138b75a4a36c0cb643e37a228902ee0d38722b94d182",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -3080,7 +3110,13 @@ PINNED_EXECUTE: dict[str, str] = {
     # status is fail, which fails the run, so no certified record carries it and no key
     # selects one; what a passing run executes, captures and judges is unchanged. The digest at
     # cd2a7462 is kept above.
-    "execute-29": "730812324c48af9f70e165ed1e62acd6319042973ae21fb0c443b62eba2ac5d5",
+    # Re-pinned in place (the host reads YAML through `tools/yaml_cache.safe_load`, libyaml's
+    # parser when PyYAML has it): every YAML file of this repository and the SCALE Project
+    # parses to equal values under both parsers, so nothing produced from the corpus moves; a
+    # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
+    # 57d86e80:
+    "execute-29@57d86e80": "730812324c48af9f70e165ed1e62acd6319042973ae21fb0c443b62eba2ac5d5",
+    "execute-29": "523fab7d180a8f5638ed5e86e040d0ac99cb68e9a06d79badd3091c5630b32af",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
@@ -3486,7 +3522,13 @@ PINNED_VERDICT: dict[str, str] = {
     # the result has, on a grid of extent 1. It refused that pairing, so a record can
     # only turn from an evaluation error into a value. The digest at 598123b7:
     "verdict-25@598123b7": "2d7fb40ca5f21e44cc6f5a9df8da8d4dd7bf1cb99c8b873ceb6143408529c4ff",
-    "verdict-25": "ef57e8eeec86fd70f05aaf3fa84d8fcefc152b1f50d08d7b3b5e5352c865f16a",
+    # Re-pinned in place (the host reads YAML through `tools/yaml_cache.safe_load`, libyaml's
+    # parser when PyYAML has it): every YAML file of this repository and the SCALE Project
+    # parses to equal values under both parsers, so nothing produced from the corpus moves; a
+    # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
+    # 57d86e80:
+    "verdict-25@57d86e80": "ef57e8eeec86fd70f05aaf3fa84d8fcefc152b1f50d08d7b3b5e5352c865f16a",
+    "verdict-25": "3a20f2a35d258ff5dc87ebc2404a825ad4e77868f07da04c2867c348636dcbc3",
 }
 
 

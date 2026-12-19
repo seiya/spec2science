@@ -32,6 +32,8 @@ from typing import Any
 
 import yaml
 
+from tools import yaml_cache
+
 #: The version of the self-test contract: what the operation measures and what makes a
 #: submission acceptable. A member of every recorded row's inputs.
 SELF_TEST_VERSION = 1
@@ -170,7 +172,7 @@ def parse_dev_cases(text: str, public_ir: Mapping[str, Any], *,
     entry that runs it), `tests` (`io_contract.tests` entries) and `predicates`
     (`io_contract.predicates` entries)."""
     try:
-        loaded = yaml.safe_load(text)
+        loaded = yaml_cache.safe_load(text)
     except yaml.YAMLError as exc:
         return [f"{DEV_CASES_NAME} is not valid YAML: {exc}"]
     if not isinstance(loaded, dict) or not set(loaded) <= _DEV_KEYS:

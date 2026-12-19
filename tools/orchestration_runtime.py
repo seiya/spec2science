@@ -30,6 +30,7 @@ import yaml
 
 try:
     from tools import leaf_netns
+    from tools import yaml_cache
     from tools.yaml_cache import cached_safe_load
     from tools.framework_root import FRAMEWORK_ROOT
     from tools.backends import registry as backend_registry
@@ -81,6 +82,7 @@ except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CL
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
     from tools import leaf_netns
+    from tools import yaml_cache
     from tools.yaml_cache import cached_safe_load
     from tools.framework_root import FRAMEWORK_ROOT
     from tools.backends import registry as backend_registry
@@ -168,7 +170,7 @@ def _read_deps_yaml(repo_root: Path, spec_ref: Any) -> dict[str, Any] | None:
     if not deps_path.is_file():
         return None
     try:
-        return yaml.safe_load(deps_path.read_text(encoding="utf-8"))
+        return yaml_cache.safe_load(deps_path.read_text(encoding="utf-8"))
     except Exception:
         return None
 
@@ -217,7 +219,7 @@ def _spec_catalog_entries_from_bytes(content_bytes: bytes) -> tuple[dict[str, An
     # dependency miss). Distinct failure mode matches the treatment of
     # malformed deps.yaml (`deps_yaml_malformed_schema`).
     try:
-        doc = yaml.safe_load(content_bytes.decode("utf-8"))
+        doc = yaml_cache.safe_load(content_bytes.decode("utf-8"))
     except Exception as exc:
         raise SpecCatalogCorruption(
             f"spec_catalog.yaml could not be parsed as YAML: {exc}"

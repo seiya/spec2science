@@ -67,7 +67,7 @@ from typing import Any
 
 import yaml
 
-from tools import self_test
+from tools import self_test, yaml_cache
 
 #: The directory under a node's spec directory that holds the suite.
 SUITE_DIR = "verification"
@@ -265,7 +265,7 @@ def load(repo_root: str | Path, spec_ref: str, language: str) -> Suite:
     path = directory / SUITE_FILE
     try:
         digest = suite_digest(directory)
-        doc = yaml.safe_load(path.read_bytes().decode("utf-8"))
+        doc = yaml_cache.safe_load(path.read_bytes().decode("utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise PrivateSuiteError([f"{path}: cannot be read ({exc})"]) from exc
     if not isinstance(doc, dict) or not set(doc) <= _KEYS:

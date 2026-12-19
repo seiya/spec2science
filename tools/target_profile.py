@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tools import yaml_cache
 from tools.derivation import canonical_json_bytes, sha256_hex
 
 TARGET_PROFILE_VERSION = 1
@@ -545,7 +546,7 @@ def load_target_profile(repo_root: Path, target_id: str) -> TargetProfile:
     rel = f"{TARGETS_DIR}/{target_id}{TARGET_PROFILE_SUFFIX}"
     try:
         text = (Path(repo_root) / rel).read_text(encoding="utf-8")
-        doc = yaml.safe_load(text)
+        doc = yaml_cache.safe_load(text)
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise TargetProfileError("target_profile_invalid", f"{rel}: unreadable: {exc}") from exc
     violations = _shape_violations(doc)

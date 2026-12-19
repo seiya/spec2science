@@ -25,16 +25,16 @@ VALIDATOR = str(ROOT / "tools/validate_pipeline_semantics.py")
 
 def reuse_fixture_yaml():
     """Repeated gates read the same fixture text. Return a fresh document on each read."""
-    import yaml
+    from tools import yaml_cache
 
-    load_text = lru_cache(maxsize=128)(yaml.safe_load)
+    load_text = lru_cache(maxsize=128)(yaml_cache.safe_load)
 
     def read(stream):
         if hasattr(stream, "read"):
             stream = stream.read()
         return copy.deepcopy(load_text(stream))
 
-    return patch.object(yaml, "safe_load", read)
+    return patch.object(yaml_cache, "safe_load", read)
 
 
 def _unchanged_harness(compute):

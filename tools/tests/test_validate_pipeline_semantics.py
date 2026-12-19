@@ -17818,12 +17818,12 @@ class ReadYamlParsedOnceTests(unittest.TestCase):
 
     def _counting(self):
         calls: list[str] = []
-        real = yaml.safe_load
+        real = self.cache.safe_load
 
         def load(text):
             calls.append(text)
             return real(text)
-        return calls, unittest.mock.patch.object(self.vps.yaml, "safe_load", load)
+        return calls, unittest.mock.patch.object(self.cache, "safe_load", load)
 
     def test_a_second_read_of_the_same_text_does_not_parse(self) -> None:
         self.path.write_text("a: [1, {b: 2}]\n", encoding="utf-8")
@@ -17911,7 +17911,7 @@ class ReadYamlParsedOnceTests(unittest.TestCase):
         def recurse(*_a, **_k):
             raise RecursionError("too deep")
         with unittest.mock.patch.object(self.cache.copy, "deepcopy", recurse), \
-                unittest.mock.patch.object(self.vps.yaml, "safe_load", recurse):
+                unittest.mock.patch.object(self.cache, "safe_load", recurse):
             with self.assertRaises(yaml.YAMLError):  # not RecursionError
                 self.vps._read_yaml(self.path)
 
@@ -18340,14 +18340,20 @@ class IrFixtureShapeTests(unittest.TestCase):
                     _read_json(path)
 
     def test_deeply_nested_ir_is_a_violation_not_a_traceback(self) -> None:
-        """A pathologically nested document raises `RecursionError`, which `yaml.YAMLError` does not
-        cover, so it escaped the gates that guard the IR read."""
+        """A pathologically nested document raises `RecursionError` under PyYAML's own parser,
+        which `yaml.YAMLError` does not cover, so it escaped the gates that guard the IR read.
+        libyaml's parser, the host's when PyYAML has it, parses far deeper, so this row reads
+        with PyYAML's parser to reach the `RecursionError` branch rather than a libyaml
+        `ParserError` on the unclosed text."""
+        from tools import yaml_cache
         from tools.validate_pipeline_semantics import _read_yaml
 
         with tempfile.TemporaryDirectory() as tmp:
             bomb = Path(tmp) / "spec.ir.yaml"
             bomb.write_text("a: " + "[" * 50000, encoding="utf-8")
-            with self.assertRaises(yaml.YAMLError):  # not RecursionError
+            with unittest.mock.patch.object(yaml_cache, "SAFE_LOADER", yaml.SafeLoader), \
+                    unittest.mock.patch.dict(yaml_cache._PARSED_YAML, clear=True), \
+                    self.assertRaises(yaml.YAMLError):  # not RecursionError
                 _read_yaml(bomb)
 
     def test_malformed_ir_does_not_raise_out_of_the_document_reader(self) -> None:

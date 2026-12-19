@@ -28,6 +28,7 @@ try:
     # The neutral seam to whichever language backend host-renders a node's runner glue. Imported
     # for its dispatch functions only — the renderer itself is never named here.
     from tools import host_render
+    from tools import yaml_cache
     from tools.yaml_cache import cached_safe_load
     # The launch seam, for the launch prefix a target's binary runs under (issue #307).
     from tools import host_execution
@@ -62,6 +63,7 @@ except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CL
     # The neutral seam to whichever language backend host-renders a node's runner glue. Imported
     # for its dispatch functions only — the renderer itself is never named here.
     from tools import host_render
+    from tools import yaml_cache
     from tools.yaml_cache import cached_safe_load
     # The launch seam, for the launch prefix a target's binary runs under (issue #307).
     from tools import host_execution
@@ -2262,12 +2264,13 @@ def _read_yaml(path: Path) -> Any:
     #     DELETES the offending bytes, so an IR whose invalid byte sits in a comment sanitizes into
     #     a clean document and CERTIFIES. An artifact that is not valid UTF-8 must fail, not be
     #     silently rewritten.
-    #   - RecursionError (a pathologically nested document) is not a YAMLError either.
+    #   - RecursionError (a pathologically nested document, under PyYAML's own parser; libyaml's
+    #     parses far deeper) is not a YAMLError either.
     #
     # PARSED ONCE PER TEXT. One `validate_test_contract_ir_dir` reads the same `spec.ir.yaml` about 16
-    # times, one gate after another, and the pure-Python loader is the cost: measured 2026-11-11 on
-    # the 20263-line `shallow_water2d_channel` evidence IR, 1.4-1.8 s a parse, most of a ~27 s
-    # validation. The cache is keyed on the digest of the WHOLE text, never the path, so an edited
+    # times, one gate after another, and the parse is the cost: measured 2026-11-11 on the
+    # 20263-line `shallow_water2d_channel` evidence IR, 1.4-1.8 s a parse with PyYAML's
+    # pure-Python parser, most of a ~27 s validation. The cache is keyed on the digest of the WHOLE text, never the path, so an edited
     # file is parsed afresh. Each read gets a `copy.deepcopy` of the parse, never the stored
     # object, so a gate that mutates what it read changes no other gate's copy nor the cache; a
     # deep copy shares what a fresh parse shares (an alias's object, and the immutable scalars
@@ -2275,12 +2278,14 @@ def _read_yaml(path: Path) -> Any:
     # `!!set` is rebuilt by the copy, so its iteration order may differ from a fresh parse's (as
     # it already differs between processes; the tree holds no `!!set`). Should the copy raise
     # `RecursionError`, the text is parsed afresh instead, so a document that parses is never
-    # refused by the cache — a guard, not an observed case: on Python 3.10 a review swept call
-    # depth up to the parse limit and found no document that parsed and could not be copied.
+    # refused by the cache. Observed under libyaml's parser: with the default recursion limit
+    # (1000) a list nested about 500 levels or more parses and cannot be copied (490 is stored,
+    # 500 is not; measured 2026-12-19); PyYAML's own parser raises `RecursionError` from the same
+    # depth, so under it the parse failed first.
     # Only a successful parse is stored, so every error above and below is raised on
-    # every read. The loader is unchanged (not libyaml's): other readers of the same IR
-    # (`primary_evidence`, `workflow_conductor`) parse with this loader, and a gate must judge
-    # the document those readers see.
+    # every read. The loader is `yaml_cache.SAFE_LOADER`, the one every host reader of the same
+    # IR (`primary_evidence`, `workflow_conductor`) parses with, and a gate must judge the
+    # document those readers see.
     try:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
@@ -5350,7 +5355,7 @@ def _catalog_spec_kind(repo_root: Path, spec_id: str) -> tuple[str | None, str]:
     if not _is_readable_file(catalog):
         return None, f"{SPEC_CATALOG_REF} is absent or unreadable"
     try:
-        doc = yaml.safe_load(catalog.read_text(encoding="utf-8", errors="ignore"))
+        doc = yaml_cache.safe_load(catalog.read_text(encoding="utf-8", errors="ignore"))
     except Exception:
         return None, f"{SPEC_CATALOG_REF} does not parse"
     entries = doc.get("specs") if isinstance(doc, dict) else None
