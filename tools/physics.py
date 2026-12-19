@@ -27,8 +27,9 @@ from typing import Any, NamedTuple
 from tools import yaml_cache
 
 #: The heading of each part of an assembled seed and the host's sentences in front of them. They
-#: reach method nodes' seeds only, and `seed_text_digest` puts them in the `physics` key member,
-#: so a change to them moves method nodes' keys and no other.
+#: reach method nodes' seeds only, and `seed_text_digest` (over `assemble`, so its layout too)
+#: puts them in the `physics` key member, so a change to them moves method nodes' keys and no
+#: other.
 ASSEMBLED_PHYSICS_HEADING = "# Physics `{physics_id}` revision {revision}"
 ASSEMBLED_METHOD_HEADING = "# Method `{spec_id}`"
 ASSEMBLED_SPEC_PREAMBLE = (
@@ -40,13 +41,16 @@ ASSEMBLED_SPEC_PREAMBLE = (
 ASSEMBLED_TESTS_PREAMBLE = (
     "This document is assembled by the host from two files. The first part holds the "
     "experiments and comparisons every method of the physics revision shares; the second "
-    "part is this method's own test profile, the only one whose lines the host reads.")
+    "part is this method's own test profile, the only one whose lines the host reads. A host "
+    "finding that names a `tests.md` line counts the lines of the second part alone: its line "
+    "1 is the line right below the second heading.")
 
 def seed_text_digest() -> str:
-    """The sha256 of the host's text in an assembled seed (the headings and preambles above)."""
+    """The sha256 of the host's text in an assembled seed: both forms of `assemble` over empty
+    parts, so the headings, the preambles and the layout are all in it."""
     import hashlib
-    text = (f"{ASSEMBLED_PHYSICS_HEADING}\0{ASSEMBLED_METHOD_HEADING}\0"
-            f"{ASSEMBLED_SPEC_PREAMBLE}\0{ASSEMBLED_TESTS_PREAMBLE}")
+    empty = Pin("", 0, "", "")
+    text = "\0".join(assemble(empty, "", "", "", tests=t) for t in (False, True))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -146,4 +150,4 @@ def assemble(pin: Pin, spec_id: str, shared_text: str, method_text: str, *,
                                                        revision=pin.revision)
     method_heading = ASSEMBLED_METHOD_HEADING.format(spec_id=spec_id)
     return (f"{preamble}\n\n{physics_heading}\n\n{shared_text.rstrip()}\n\n"
-            f"{method_heading}\n\n{method_text}")
+            f"{method_heading}\n{method_text}")

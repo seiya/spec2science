@@ -219,7 +219,10 @@ class SeedTests(_Repo):
                 self.assertTrue(text.startswith(preamble), text)
                 self.assertLess(text.index("# Physics `p` revision 1"), text.index(shared))
                 self.assertLess(text.index(shared), text.index("# Method `m`"))
-                self.assertTrue(text.endswith("# Method `m`\n\n" + own), text)
+                self.assertTrue(text.endswith("# Method `m`\n" + own), text)
+                # A finding's line N of the method's file is line N below the heading.
+                below = text.split("# Method `m`\n", 1)[1].splitlines()
+                self.assertEqual(below[0], own.splitlines()[0])
 
     def test_a_node_that_pins_none_gets_its_file_unchanged(self) -> None:
         self.pin(None)
