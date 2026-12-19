@@ -550,8 +550,9 @@ _DEPS_YAML_REQUIRED_KEYS: frozenset[str] = frozenset({"components", "profiles"})
 # The deps.yaml keys that name no closure node (issue #644, Part 3 P1): `libraries` lists the
 # external libraries the node's sources reach (`spec/libraries/<id>.yaml`). `_parse_dep_entries`
 # admits the key and skips it, so no closure code sees a library; `_parse_library_entries`
-# reads it.
-_DEPS_NON_NODE_KEYS: frozenset[str] = frozenset({"libraries"})
+# reads it. `physics` (issue #865) pins the physics revision a method node solves
+# (`tools/physics.py`, `physics.parse_pin` reads it).
+_DEPS_NON_NODE_KEYS: frozenset[str] = frozenset({"libraries", "physics"})
 # (deps key, per-item id field). `kind = key.rstrip("s")` yields
 # component/problem/profile/infrastructure.
 # A `profile` entry is expanded into the components it selects by
@@ -2273,6 +2274,15 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #             `comparand[]` member): the cross-target comparison is `cross_target_agreement`,
 #             evaluated on demand beside this key, never stored in it.
 #
+# A method node (issue #865: its deps.yaml pins `dependencies.physics`, `tools/physics.py`) adds
+# `physics` — `{physics_id, revision, sha256, seed}`: the hash of the bytes of `physics.md` and
+# of the host's text the assembled seed puts around it (`physics.seed_text_digest`) — to the keys of
+# test_contract, generate and source_review, whose leaves are seeded it in front of the
+# method's controlled spec, and `physics_tests` — the hash of the shared `tests.md` — to the
+# keys of those that are seeded tests (test_contract, the harness generate, source_review).
+# Compile reads neither file and its `deps` hash holds the pin; build and validate read
+# neither. A node that pins none has neither member, so its key does not move.
+#
 # Generate, Source_review, Build and Validate are `node_key × target` facts (issue #284): their
 # outputs live
 # under `workspace/pipelines/<safe>/<target_id>/`, every closure member is selected for the
@@ -2718,6 +2728,34 @@ def _spec_file_hash(repo_root: Path, spec_ref: str, name: str) -> str:
         raise DerivationInputsUnresolvable(
             f"derivation_inputs_unresolvable: spec file {spec_ref}/{name} is missing")
     return digest
+
+
+def _physics_members(repo_root: Path, node_key: str, spec: str, *,
+                     tests: bool) -> dict[str, Any]:
+    """The `physics` member (and, with `tests`, `physics_tests`) of a key whose leaf is seeded
+    the physics revision a method node pins (issue #865, `tools/physics.py`): the pin and the
+    hash of the bytes of `physics.md`, and the hash of the shared `tests.md`. Empty for a node
+    that pins none, so no other node's key moves. A pin that does not resolve is
+    unresolvable: there is no file to hash."""
+    from tools import physics
+    try:
+        pin = physics.resolve(repo_root, spec)
+    except (physics.PhysicsPinError, SpecCatalogCorruption) as exc:
+        raise DerivationInputsUnresolvable(
+            f"derivation_inputs_unresolvable: physics of {node_key}: {exc}") from exc
+    if pin is None:
+        return {}
+    path = Path(pin.physics_path)
+    out: dict[str, Any] = {"physics": {
+        "physics_id": pin.physics_id, "revision": pin.revision,
+        "sha256": _spec_file_hash(repo_root, path.parent.as_posix(), path.name),
+        # The host's text the seeds put around the two parts (`physics.assemble`): the tests
+        # form only where tests are seeded.
+        "seed": physics.seed_text_digest(tests=tests)}}
+    if tests:
+        path = Path(pin.tests_path)
+        out["physics_tests"] = _spec_file_hash(repo_root, path.parent.as_posix(), path.name)
+    return out
 
 
 def _derived_closure_graph(repo_root: Path, node_key: str, spec_ref: str) -> dict[str, Any]:
@@ -3361,6 +3399,10 @@ def phase_derivation_inputs(
         own_libraries = _own_library_declarations(repo_root, node_key, spec)
         if own_libraries is not None:
             target_free_inputs["libraries"] = own_libraries
+        if step_token != "compile":
+            # The author and the verifier are seeded the physics revision (issue #865). Compile
+            # reads neither file, and the pin is in its `deps` hash.
+            target_free_inputs |= _physics_members(repo_root, node_key, spec, tests=True)
         return target_free_inputs
 
     target = resolver.target
@@ -3393,6 +3435,9 @@ def phase_derivation_inputs(
             repo_root, _derived_closure_graph(repo_root, node_key, spec))
         if profiles:
             default_inputs["profiles"] = profiles
+        # The physics revision the seed's controlled spec carries in front of the method
+        # (issue #865); tests are not seeded here.
+        default_inputs |= _physics_members(repo_root, node_key, spec, tests=False)
         return default_inputs
     ir = need("ir_ref", ir_ref)
     ir_hash = _certified_output_hash(
@@ -3414,6 +3459,7 @@ def phase_derivation_inputs(
         own_libraries = _own_library_declarations(repo_root, node_key, spec)
         if own_libraries is not None:
             generate_inputs["libraries"] = own_libraries
+        generate_inputs |= _physics_members(repo_root, node_key, spec, tests=True)
         return generate_inputs
 
     if step_token == "source_review":
@@ -3455,6 +3501,7 @@ def phase_derivation_inputs(
                 repo_root, _derived_closure_graph(repo_root, node_key, spec))
             if profiles:
                 review_inputs["profiles"] = profiles
+        review_inputs |= _physics_members(repo_root, node_key, spec, tests=True)
         return review_inputs
 
     if step_token == "build":

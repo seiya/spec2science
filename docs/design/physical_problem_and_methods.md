@@ -1,10 +1,10 @@
 # One physical problem with several numerical methods
 
-Status: **proposed**. The specification split, target-specific public interfaces and runtime method selection are unimplemented.
+Status: **proposed; Part 1 in progress** ([issue #865](https://github.com/seiya/spec2science/issues/865)). The specification split is implemented: a physics revision in the catalog, a `method` node that pins it, the two test profiles, the seeds and the keys (`docs/SPEC.md` requirement 19). Runtime method selection, target-specific public interfaces and the rest of this note are unimplemented; the issue holds the Parts and their order.
 
 ## Scope
 
-Split the [Controlled Spec of a problem](../CONTROLLED_SPEC.md#required-sections-of-a-problem-spec) into one immutable `physics.md` and one `method.md` per numerical method. Use the [target profile and lowering plan](../IMPL_PLAN_SPEC.md) for hardware choices. This lets a driver choose among methods of the same process at execution time ([SCALE migration R2](scale_migration.md)).
+Split the [Controlled Spec of a problem](../CONTROLLED_SPEC.md#required-sections-of-a-problem-spec) into one immutable `physics.md` and one method specification per numerical method. The method specification is the `controlled_spec.md` of the method's own directory (`method.md` below names it), so every reader of a node's files reads a method as it reads any `problem`. Use the [target profile and lowering plan](../IMPL_PLAN_SPEC.md) for hardware choices. This lets a driver choose among methods of the same process at execution time ([SCALE migration R2](scale_migration.md)).
 
 Prepare and certify a separate executable for each supported combination of method, target and implementation choices. At the start of each fresh run, the [configuration tool](../../tools/run_configuration.py) selects an existing executable. Switching requires no workflow invocation, generation or build. The selection stays fixed through integration and restart.
 
@@ -29,7 +29,7 @@ On target A, the driver can switch time integrators between runs. The HEVI build
 
 In [linear advection–diffusion](../../sample/spec/problem/dynamics/advection_diffusion/advdiff1d_linear/controlled_spec.md), periodicity and the meaning of concentration belong to the physics. Cell centers and one layer of ghost cells belong to the method. For an iterative solver, put the stopping tolerance in the method and the acceptable error against a reference in [tests](../TESTS.md#purpose).
 
-A physics revision is the physical problem identifier and the content hash of `physics.md`. Each revision number names one such pair. Retain the document while referenced. The host verifies the hash and supplies the same contents to every reader. Physics has no build of its own.
+A physics revision is the physical problem identifier and the content of `physics.md`. Each revision number names one such document. Retain the document while referenced. The host supplies the same contents to every reader and hashes the bytes it supplies into each key whose reader is supplied them; no stored hash is compared, because an edit under the same revision moves those keys and the resolver no longer selects a certification of those phases made before it. Physics has no build of its own.
 
 Each method is a versioned [`problem` node](../SPEC.md). Its `deps.yaml` pins the physics revision and lists numerical dependencies. A `profile` can still select components. Rebinding physics requires a new method version. Adding a method leaves existing certifications intact. Test profiles evolve independently. Every contract lookup, including at launch, uses the current shared profile for the pinned revision and the current method profile.
 
@@ -78,7 +78,7 @@ Extend the [existing derivation keys](../../tools/orchestration_runtime.py) as f
 | `Build` | Include the driver hash, public mappings and selected `Generate` output hashes of the node and all linked implementations. |
 | `Validate` | Bind the build, binary, driver, mappings, contract, resolved rules and decisions including expected refusals. Record the key in `trial_meta.json` for passes and failures. |
 
-From `Compile` through `SourceReview`, include the contents of both specifications and each direct dependency's logical interface in the key. Member bindings include role, method and version. A unit change can invalidate callers even when argument shapes agree. A dependency source change alone can leave caller generation reusable while requiring a new build and validation.
+From `TestContract` through `SourceReview`, include the contents of both specifications in the key, and from `Compile` each direct dependency's logical interface. `Compile` reads the method's files alone; the pin is part of its `deps.yaml`. Member bindings include role, method and version. A unit change can invalidate callers even when argument shapes agree. A dependency source change alone can leave caller generation reusable while requiring a new build and validation.
 
 Before `Generate` lookup, the host resolves one implementation per `spec_id` across the [build](../../tools/workflow_conductor.py). Supply the requested choices and mappings to producers and reviewers, and the mappings to callers and drivers. External interfaces may stay fixed. Key mappings by content and distinguish requested private layouts even with the same mapping. The model generator receives neither test profile nor the full contract.
 
@@ -130,6 +130,8 @@ The shared profile identifies each physical behavior, experiment, comparison, co
 | A complete set is feasible | Require all cases, mappings and bounds. Check resolved physical inputs, transformations, observables and times against the shared experiment. Correct an invalid mapping if another works. |
 | An individual request is unsupported | Include the request, expected reason and a supported control in the contract. Exercise the production input resolution with the candidate build. Check both rejection and control acceptance. |
 | Requests are individually feasible but no combination meets the relations | Record the incompatible relation. Keep individual requests valid. For example, grids of $64$ and $128$ cells cannot supply three levels at a ratio of two. |
+
+In Part 1 the shared profile is prose and the host resolves none of it: a method maps each experiment it runs to its cases (`experiment_cases:`, `docs/TESTS.md`), and the host-readable form and the coverage check below arrive with Part 2.
 
 Keep standalone comparisons on supported cases. A conditional comparison may be inapplicable with a recorded reason. Missing rules, an infeasible unconditional comparison or an untested physical behavior in the claimed scope block certification. The host checks [coverage](../../tools/validate_pipeline_semantics.py) against both profiles. [TestContract.verify](../workflow/phases/phase_01_test_contract_verify.md) reviews the scientific interpretation.
 
