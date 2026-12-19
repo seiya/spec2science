@@ -2234,7 +2234,9 @@ class WorkshopWrapperSandboxTests(unittest.TestCase):
         """A background descendant of a wrapper run dies with it. Under `--new-session` alone a
         kill of the launcher's process group reached the launcher only: the descendant kept the
         output pipe open (the call returned when it exited, not at the timeout) and went on
-        writing into the tree after the run was over (issue #534 round 1)."""
+        writing into the tree after the run was over (issue #534 round 1). Takes about 3 s and
+        stays in the default suite: the kill lands only inside the sandbox the wrapper renders,
+        so it cannot be driven directly, and the two margins below are what make it hold."""
         import time
 
         from tools.build_runtime import tool_run_program
