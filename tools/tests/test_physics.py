@@ -69,7 +69,7 @@ class PinTests(_Repo):
     def test_a_malformed_pin_is_refused(self) -> None:
         for value in ("p", "{physics_id: p}", "{physics_id: p, revision: 0}",
                       "{physics_id: p, revision: true}", "{physics_id: p, revision: '1'}",
-                      "{physics_id: ../p, revision: 1}",
+                      "{physics_id: '', revision: 1}",
                       "{physics_id: p, revision: 1, extra: 1}"):
             with self.subTest(value=value):
                 self.pin(value)
@@ -95,6 +95,12 @@ class PinTests(_Repo):
                              f"{path}, tests_path: spec/physics/d/f/p/r1/tests.md}}\n")
                 with self.assertRaisesRegex(physics.PhysicsPinError, "physics_path"):
                     physics.resolve(self.repo, _SPEC)
+
+    def test_a_catalog_that_does_not_parse_is_corruption(self) -> None:
+        from tools.orchestration_runtime import SpecCatalogCorruption
+        _write(self.repo / "spec/registry/spec_catalog.yaml", "specs: [\n")
+        with self.assertRaisesRegex(SpecCatalogCorruption, "could not be parsed"):
+            physics.resolve(self.repo, _SPEC)
 
     def test_a_catalog_list_of_another_shape_is_refused(self) -> None:
         entry = ("physics_id: p, revision: 1, physics_path: spec/physics/d/f/p/r1/physics.md,"

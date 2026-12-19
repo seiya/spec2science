@@ -24,6 +24,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import yaml
+
 from tools import yaml_cache
 
 #: The heading of each part of an assembled seed and the host's sentences in front of them. They
@@ -78,14 +80,14 @@ def _is_revision(value: Any) -> bool:
 def parse_pin(deps_doc: Any) -> tuple[str, int] | None:
     """`(physics_id, revision)` of a deps.yaml document's `dependencies.physics`, or None when
     the key is absent. Raises `PhysicsPinError` when it is not one mapping of exactly those two
-    keys, a safe token and a positive integer."""
-    from tools.orchestration_runtime import _is_safe_path_token
+    keys, a non-empty string and a positive integer. The id names no path: it is compared with
+    the catalog's entries, whose paths are their own."""
     deps = deps_doc.get("dependencies") if isinstance(deps_doc, dict) else None
     if not isinstance(deps, dict) or "physics" not in deps:
         return None
     item = deps["physics"]
     if not (isinstance(item, dict) and set(item) == _PIN_KEYS
-            and _is_safe_path_token(item.get("physics_id"))
+            and isinstance(item.get("physics_id"), str) and item["physics_id"]
             and _is_revision(item.get("revision"))):
         raise PhysicsPinError(
             "deps.yaml `dependencies.physics` must be one mapping "
@@ -95,9 +97,14 @@ def parse_pin(deps_doc: Any) -> tuple[str, int] | None:
 
 def catalog_entries(repo_root: Path) -> list[dict[str, Any]]:
     """The catalog's top-level `physics:` list (absent: empty). Raises `PhysicsPinError` when
-    the list or an entry is not of the closed shape; `SpecCatalogCorruption` propagates."""
-    from tools.orchestration_runtime import _spec_catalog_bytes
-    doc = yaml_cache.safe_load(_spec_catalog_bytes(str(repo_root)).decode("utf-8"))
+    the list or an entry is not of the closed shape, and `SpecCatalogCorruption` when the
+    catalog is missing or does not parse."""
+    from tools.orchestration_runtime import SpecCatalogCorruption, _spec_catalog_bytes
+    try:
+        doc = yaml_cache.safe_load(_spec_catalog_bytes(str(repo_root)).decode("utf-8"))
+    except (UnicodeError, ValueError, yaml.YAMLError) as exc:
+        raise SpecCatalogCorruption(
+            f"spec_catalog.yaml could not be parsed as YAML: {exc}") from exc
     items = doc.get("physics", []) if isinstance(doc, dict) else []
     if not isinstance(items, list):
         raise PhysicsPinError("spec_catalog.yaml `physics:` must be a list")
@@ -117,7 +124,7 @@ def resolve(repo_root: Path, spec_ref: str) -> Pin | None:
     """The pin of the node at `spec_ref`, resolved against the catalog; None when its deps.yaml
     declares none (or does not read: that is the deps.yaml gates' finding). Raises
     `PhysicsPinError` when the declaration is malformed, names no catalog entry or more than
-    one, or an entry's file is outside the repository or missing."""
+    one, or an entry's file is outside the Project root or missing."""
     from tools.orchestration_runtime import _read_deps_yaml
     pinned = parse_pin(_read_deps_yaml(repo_root, spec_ref))
     if pinned is None:
@@ -137,7 +144,7 @@ def resolve(repo_root: Path, spec_ref: str) -> Pin | None:
         if not full.is_relative_to(root) or not full.is_file():
             raise PhysicsPinError(
                 f"physics {physics_id!r} revision {revision}: {field} {rel!r} is not a file "
-                "under the repository")
+                "under the Project root")
         paths.append(rel)
     return Pin(physics_id, revision, paths[0], paths[1])
 
