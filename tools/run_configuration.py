@@ -426,7 +426,7 @@ def read_input_paths(ir: dict[str, Any], case: dict[str, Any], payload: dict[str
 # ----------------------------------------------------------------------------- selection
 
 def resolve_method(repo_root: Path, req: MethodRequest) -> tuple[str, str, dict[str, Any]]:
-    """(the method's spec_ref, the base case, the record's `method` member) of the method
+    """(the method's spec_id, as `select_certified` takes it, the base case, the record's `method` member) of the method
     form (module docstring, step 0)."""
     from tools import physics
     from tools.orchestration_runtime import SpecCatalogCorruption
@@ -478,7 +478,9 @@ def resolve_method(repo_root: Path, req: MethodRequest) -> tuple[str, str, dict[
               "physics_path": pin.physics_path,
               "physics_sha256": _sha256(Path(repo_root) / pin.physics_path),
               "method": req.method, "experiment": req.experiment, "case": case}
-    return spec_ref, case, record
+    # The method's spec_id, not its directory: the selection resolves the same catalog entry
+    # (a directory is resolved by its name, which need not be the spec_id).
+    return req.method, case, record
 
 
 class Selection:

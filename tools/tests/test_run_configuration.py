@@ -504,6 +504,22 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertIn("the method names the node",
                       self.refused_method(self.method_cfg(), "ref", spec_ref=SPEC_REF))
 
+    def test_the_method_is_selected_by_its_spec_id_not_its_directory_name(self) -> None:
+        """A catalog entry whose directory is not named after its spec_id: the selection is
+        the method's own node (resolving the directory would look up its name)."""
+        from tools.tests.orchestration_fixtures import ensure_spec_entry
+        catalog = self.repo / "spec" / "registry" / "spec_catalog.yaml"
+        catalog.parent.mkdir(parents=True)
+        ref = "spec/component/toy_dir"
+        catalog.write_text(yaml.safe_dump({"specs": [{
+            "spec_kind": "component", "spec_id": "drv_toy", "spec_version": "0.1.0",
+            "controlled_spec_path": f"{ref}/controlled_spec.md", "tests_path": f"{ref}/tests.md",
+            "deps_path": f"{ref}/deps.yaml"}]}))
+        self.assertEqual(ensure_spec_entry(self.repo, NODE), ref)
+        self.certify_method()
+        self.assertEqual(self.run_method(self.method_cfg()), 0)
+        self.assertEqual(self.record()["node_key"], NODE)
+
     def test_a_node_that_pins_no_physics_is_no_method(self) -> None:
         self.certify()
         self.assertIn("pins no physics revision", self.refused_method(self.method_cfg()))
