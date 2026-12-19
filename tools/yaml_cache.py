@@ -13,8 +13,10 @@ import yaml
 #: of YAML, in what they accept and in what they read: for example a tab after a value, a U+FEFF
 #: after the first line, a bare `!` tag (`''` here, `None` under PyYAML's), a flow mapping's
 #: empty value before its closing brace (`{v:}`), nesting past PyYAML's `RecursionError` depth,
-#: and the wording of a syntax error. Equality is measured over the corpus only: every YAML file
-#: of this repository and the SCALE Project (3921 at 57d86e80) parses to equal values under both.
+#: and the wording of a syntax error. Equality is measured over the corpus only, on 2026-12-19:
+#: every `.yaml` / `.yml` file under this checkout (untracked workspaces included) and the SCALE
+#: Project's (scale-spec 6526401), 3921 found by `os.walk` skipping `.git`, loaded with
+#: `yaml.load_all` under each parser, gave the same types and values and the same acceptance.
 SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
