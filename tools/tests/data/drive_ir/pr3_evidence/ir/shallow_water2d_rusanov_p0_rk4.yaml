@@ -2520,6 +2520,7 @@ io_contract:
     target_cases:
     - swe2d_dry_n032_sx000_sy000_dts500
     quantities:
+    - extrema.h.min
     - ok
     - run.state_moved
   - test_id: l0_boundary_refusal_xfail
@@ -6801,6 +6802,20 @@ io_contract:
     expr: maxabs(final.h - initial.h)
     op: gt
     value: 0.0
+  - test_id: l0_wet_domain_refusal_xfail
+    target_cases: *id001
+    per_case: true
+    quantity: extrema.h.min
+    expr: min(min(initial.h), min(final.h))
+    op: ge
+    value: 0.05
+  - test_id: l0_wet_domain_refusal_xfail
+    target_cases: *id001
+    per_case: true
+    quantity: extrema.h.min
+    expr: min(series.h_min)
+    op: ge
+    value: 0.05
   - test_id: l0_boundary_refusal_xfail
     quantity: ok
     target_cases:
