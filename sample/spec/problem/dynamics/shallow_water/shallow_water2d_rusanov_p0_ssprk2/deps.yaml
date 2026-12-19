@@ -1,0 +1,12 @@
+spec_id: shallow_water2d_rusanov_p0_ssprk2
+spec_kind: problem
+dependencies:
+  # A method of physics `shallow_water2d` revision 1 (issue #865): the pin names no node and
+  # adds no member to the closure; the revision's two files are seeded and keyed.
+  physics: {physics_id: shallow_water2d, revision: 1}
+  # Every component of the discretization is selected by the adopted `profile` below
+  # (issue #175: a component has exactly one source; declaring it here too is refused).
+  components: []
+  profiles:
+    - profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_ssprk2
+      version_constraint: ">=0.1.0 <1.0.0"

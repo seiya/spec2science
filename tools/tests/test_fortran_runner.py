@@ -1644,7 +1644,7 @@ class HarnessPinTest(unittest.TestCase):
                 self.assertEqual(named, set(_used_harness_ops(ir)))
 
     def test_the_distributed_form_calls_nothing_of_the_harness_the_pin_does_not_ask(self) -> None:
-        """The same for the distributed form (issue #610), over the toy shapes, the 21 bench IRs
+        """The same for the distributed form (issue #610), over the toy shapes, the 23 bench IRs
         and the end-to-end fixtures: the harness names its text holds are exactly
         `_used_harness_ops(ir, distributed=True)`."""
         from tools.tests.test_driver_render import MPI_FIXTURES
@@ -1653,7 +1653,7 @@ class HarnessPinTest(unittest.TestCase):
                   *((sid, builder(), sid) for sid, builder in MPI_FIXTURES.items()),
                   *((p.stem, load_yaml_fixture(p), p.stem)
                     for p in EVIDENCE_IRS)]
-        self.assertEqual(len(shapes), 4 + 5 + 21)
+        self.assertEqual(len(shapes), 4 + 5 + 23)
         for label, ir, sid in shapes:
             with self.subTest(label):
                 txt = render_runner(ir, sid, DIST_HARNESS, target=_MPI_TARGET_DOC,
