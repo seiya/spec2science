@@ -2589,10 +2589,12 @@ _EXPERIMENT_ID_RE = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]*$")
 def _experiment_cases_line_violations(tests_path: Path | None, ir: dict) -> list[str]:
     """Gate (t) (issue #865): each `experiment_cases:` line of `tests.md` is well formed, names
     each experiment once, and maps it to cases that exist in the IR, are no continuation case,
-    and are a target of a test whose `expected_outcome` is `pass`. A run selects a method's
-    case for an experiment by this line (`tools/run_configuration.py`); without the gate a
-    case the contract does not certify a run of would be found only when the run is refused,
-    after the node was certified. A ``tests_path`` of None is not this gate's finding."""
+    and are a target of a test whose `expected_outcome` is `pass`. Leaf gain without it: the
+    TestContract leaf drops the case an experiment maps to, or judges it only as an `xfail`,
+    and the node certifies with the experiment's case unrun or unjudged. The line is also what
+    a run of the method on an experiment will start from (issue #865 PR-2,
+    `tools/run_configuration.py`; nothing reads it there yet). A ``tests_path`` of None is not
+    this gate's finding."""
     from tools.primary_evidence import _cases_by_id, is_continuation
     from tools.spec_input_gates import CASE_ID_TOKEN_RE
 
