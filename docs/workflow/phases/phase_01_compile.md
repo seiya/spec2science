@@ -4,7 +4,7 @@
 The phase that composes a node's **interface** (`interface.yaml`) from its specification. It is deterministic: the conductor runs it in its own process (`workflow_conductor._compile_inproc`), launches no leaf, and spends no tokens. `TestContract` (`phase_01_test_contract.md`) merges the interface with the sections its author writes into the IR (`spec.ir.yaml`), which every later phase reads.
 
 ## I/O contract
-- execution input: `controlled_spec.md` §5 and §5.1, `deps.yaml`, `spec/registry/spec_catalog.yaml`, the `controlled_spec.md` §5 of each direct dependency, the certified interface of each direct dependency. NOT `tests.md`: a change to it re-derives no interface.
+- execution input: `controlled_spec.md` §5 and §5.1, `deps.yaml`, `spec/registry/spec_catalog.yaml`, the `controlled_spec.md` §5 of each direct dependency, the certified interface of each direct dependency. NOT `tests.md`: a change to it re-derives no interface. NOT a `method`'s physics revision (`docs/SPEC.md` requirement 19): Compile reads neither of its files, and the pin is part of `deps.yaml`, whose bytes the key hashes; a pin that does not resolve is refused before any phase runs (`physics_pin_invalid`).
 - output: `workspace/interface/<node_key_safe>/<interface_id>/`: `interface.yaml`, `dependency_graph.json`, `dependency_surface.json`, `interface_meta.json`
 
 The output is target-free: one Compile serves every target.

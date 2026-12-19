@@ -87,6 +87,21 @@ Place **0. Meta information** at the top. The subsequent sections are fixed per 
 10. **AD preparation information**
 - Required statement: state the value of `ad_readiness.enabled` and, when `true`, the required information, in prose.
 
+### A `method` of a physics revision
+A `problem spec` whose `deps.yaml` pins `dependencies.physics` is a `method` of that physics revision (`docs/SPEC.md` requirement 19, [issue #865](https://github.com/seiya/spec2science/issues/865)). Its `controlled_spec.md` carries every section above, §0 to §10, and states how the method solves the problem the revision states, not the problem itself: §1 states which equations of the revision this method discretizes and in which form, §2 the discrete variables (the grid, where each variable is placed and its unit as the revision defines it), and §3 the discrete domain and how each boundary condition of the revision is applied. The equations, the fields and their units, the domain, the physical parameters, the admissible initial and boundary data and the observables are the revision's, and the method does not restate them; a method parameter that is physical (a constant the revision names) is read from the revision's value. §5, §5.1 and every other section the host reads are the method's, as for any `problem`.
+
+### Physics revision
+A physics revision's `physics.md` states one physical problem apart from any method. It opens with the meta information `physics_id`, `revision`, `status`, `domain` and `family`, and then carries these headings, unnumbered and in this order:
+
+- **Equations and assumptions**: the equations solved and the physical assumptions, in prose.
+- **Fields and units**: each field, its meaning and its unit.
+- **Domain**: the domain's geometry and dimension, independent of any grid.
+- **Physical parameters**: each constant, its unit and its value or admissible range.
+- **Admissible initial and boundary data**: what initial and boundary data the problem admits.
+- **Observables**: the quantities an experiment reports, each defined over the fields.
+
+The host does not read these headings: it hashes the file and seeds it, whole, in front of a method's `controlled_spec.md`. A discretization, a time scheme or anything else a method chooses is not written here.
+
 ### Required sections of a `component spec`
 1. **Responsibility and scope**
 - Required statement: state the operation responsibility the `component` bears, the out-of-scope responsibilities, and the premise of the input state.
