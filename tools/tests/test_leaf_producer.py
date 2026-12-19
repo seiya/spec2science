@@ -2576,6 +2576,7 @@ class PureColdRepairPromptTests(unittest.TestCase):
                     if reason:
                         self.assertEqual(prompt.count(
                             ort.WORKSHOP_RUN_UNAVAILABLE_SENTENCE.format(reason=reason)), 1)
+                        self.assertEqual(prompt.count(reason), 1)
                     else:
                         self.assertNotIn(ort.WORKSHOP_RUN_UNAVAILABLE_SENTENCE.split("{")[0],
                                          prompt)
