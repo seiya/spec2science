@@ -2584,6 +2584,9 @@ class PureColdRepairPromptTests(unittest.TestCase):
                     self.assertNotIn("<own_tests_done>", prompt)
                     self.assertEqual(prompt.count(ort.WORKSHOP_OWN_TESTS_DONE[bool(reason)]), 1)
                     self.assertNotIn(ort.WORKSHOP_OWN_TESTS_DONE[not reason], prompt)
+                    # Which of the two is the runnable one: only it asks for tests that pass.
+                    self.assertEqual("pass" in ort.WORKSHOP_OWN_TESTS_DONE[bool(reason)].split(),
+                                     not reason)
 
     def test_cold_repair_leaks_no_document_placeholder(self) -> None:
         # No slot of the launch body the cold repair re-states may ship as a literal token.
