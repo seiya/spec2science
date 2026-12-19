@@ -2637,16 +2637,19 @@ def _experiment_cases_line_violations(tests_path: Path | None, ir: dict) -> list
         for cid in named:
             if cid not in cases:
                 v.append(f"(t) tests.md line {n}: experiment {experiment!r} maps case "
-                         f"{cid!r}, which is not a case of case.test_case_set; add the case "
-                         "the line names")
+                         f"{cid!r}, which no test of tests.md targets as a case of "
+                         "case.test_case_set; add the case, and a pass test of tests.md that "
+                         "targets it (a test the leaf adds, `derived` or `review`, does not "
+                         "count)")
             elif is_continuation(cases[cid]):
                 v.append(f"(t) tests.md line {n}: experiment {experiment!r} maps case "
                          f"{cid!r}, a continuation case; a run starts from a case that is "
                          "none")
             elif cid not in passing:
                 v.append(f"(t) tests.md line {n}: experiment {experiment!r} maps case "
-                         f"{cid!r}, which no test with expected_outcome pass targets; a "
-                         "pass test's target_cases must include it")
+                         f"{cid!r}, which no test of tests.md with expected_outcome pass "
+                         "targets; the target_cases of such a test must include it (a test "
+                         "the leaf adds, `derived` or `review`, does not count)")
     return v
 
 

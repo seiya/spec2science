@@ -314,9 +314,9 @@ class ExperimentCasesGateTests(unittest.TestCase):
 
     def test_each_refusal(self) -> None:
         for lines, needle in (
-                ("experiment_cases: e1 = z\n", "not a case of case.test_case_set"),
+                ("experiment_cases: e1 = z\n", "which no test of tests.md targets as a case"),
                 ("experiment_cases: e1 = c\n", "a continuation case"),
-                ("experiment_cases: e1 = x\n", "no test with expected_outcome pass"),
+                ("experiment_cases: e1 = x\n", "no test of tests.md with expected_outcome pass"),
                 ("experiment_cases: e1 = a\nexperiment_cases: e1 = b\n",
                  "has another `experiment_cases:` line"),
                 ("experiment_cases: e1 a\n", "is not `<experiment_id> ="),
@@ -338,7 +338,24 @@ class ExperimentCasesGateTests(unittest.TestCase):
             path = Path(td) / "tests.md"
             path.write_text("experiment_cases: e1 = a.\n", encoding="utf-8")
             (msg,) = _experiment_cases_line_violations(path, ir)
-        self.assertIn("'a.', which no test with expected_outcome pass", msg)
+        self.assertIn("'a.', which no test of tests.md with expected_outcome pass", msg)
+
+    def test_a_case_only_an_added_test_targets_is_named_as_such(self) -> None:
+        from tools.validate_pipeline_semantics import (
+            _authored_view,
+            _experiment_cases_line_violations,
+        )
+        ir = {"case": {"test_case_set": [{"case_id": "a"}, {"case_id": "exp"}]},
+              "io_contract": {"tests": [
+                  {"test_id": "t1", "expected_outcome": "pass", "target_cases": ["a"]},
+                  {"test_id": "d1", "origin": "derived", "expected_outcome": "pass",
+                   "target_cases": ["exp"]}]}}
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "tests.md"
+            path.write_text("experiment_cases: e1 = exp\n", encoding="utf-8")
+            (msg,) = _experiment_cases_line_violations(path, _authored_view(ir))
+        self.assertIn("which no test of tests.md targets as a case", msg)
+        self.assertIn("does not count", msg)
 
     def test_a_malformed_target_cases_is_not_this_gate_s_to_report(self) -> None:
         from tools.validate_pipeline_semantics import _experiment_cases_line_violations
@@ -368,7 +385,7 @@ class ExperimentCasesGateTests(unittest.TestCase):
                                          + "\nexperiment_cases: e1 = l0_nx0\n")
                  if f.startswith("<ir>:(t) ")]
         self.assertEqual(len(found), 1, found)
-        self.assertIn("no test with expected_outcome pass", found[0])
+        self.assertIn("no test of tests.md with expected_outcome pass", found[0])
 
     def test_the_test_contract_stage_runs_the_gate(self) -> None:
         """Through the stage over the coriolis fixture (`_drive_stage`): a pass test's case is
@@ -383,7 +400,7 @@ class ExperimentCasesGateTests(unittest.TestCase):
                              + "\nexperiment_cases: e1 = l0_nx0\n")
         self.assertEqual(len(found), 1, found)
         self.assertTrue(found[0].startswith("<ir>:(t) tests.md line "), found)
-        self.assertIn("no test with expected_outcome pass", found[0])
+        self.assertIn("no test of tests.md with expected_outcome pass", found[0])
 
 
 class SpecInputTests(_Repo):
