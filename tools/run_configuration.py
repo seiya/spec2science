@@ -261,8 +261,7 @@ def read_configuration(path: Path) -> Configuration:
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise ConfigurationRefused(f"--config {path}: unreadable: {exc}") from None
     keys = set(doc) if isinstance(doc, dict) else None
-    if keys is not None and _METHOD_KEYS <= keys \
-            and keys <= _METHOD_KEYS | {"case", "inputs"}:
+    if keys is not None and _METHOD_KEYS <= keys <= _METHOD_KEYS | {"case", "inputs"}:
         method: MethodRequest | None = _method_request(path, doc)
         base = None
     elif keys is not None and "base_case" in keys and keys <= {"base_case", "inputs"}:

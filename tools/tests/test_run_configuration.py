@@ -410,7 +410,10 @@ class RunConfigurationTest(unittest.TestCase):
     def certify_method(self) -> None:
         """The toy node as a method of physics `toy` revision 1, mapping experiment `still` to
         m0 and `pair` to m0 and m1, certified with the pin and the mapping in its keys."""
-        from tools.tests.orchestration_fixtures import EMPTY_DEPS_YAML, ensure_spec_entry
+        from tools.tests.orchestration_fixtures import (
+            EMPTY_DEPS_YAML,
+            ensure_spec_entry,
+        )
         physics = self.repo / "spec" / "physics" / "toy" / "r1"
         physics.mkdir(parents=True)
         (physics / "physics.md").write_text("# toy physics\n")
