@@ -492,6 +492,8 @@ class RunConfigurationTest(unittest.TestCase):
             (self.method_cfg(physics={"physics_id": "toy", "revision": True}),
              "physics must be"),
             (self.method_cfg(physics={**pin, "extra": 1}), "physics must be"),
+            (self.method_cfg(physics={**pin, "physics_id": "toy "}),
+             "not the requested 'toy ' revision 1"),
             (self.method_cfg(experiment=""), "experiment must be"),
             (self.method_cfg(case=3), "case must be"),
             (self.method_cfg(base_case="m0"), "is expected"),

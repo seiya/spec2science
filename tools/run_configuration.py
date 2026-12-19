@@ -234,7 +234,7 @@ def _method_request(path: Path, doc: dict[str, Any]) -> MethodRequest:
     """The method form's request; refuses a value of another shape."""
     pin = doc["physics"]
     if not (isinstance(pin, dict) and set(pin) == {"physics_id", "revision"}
-            and isinstance(pin["physics_id"], str) and pin["physics_id"].strip()
+            and isinstance(pin["physics_id"], str) and pin["physics_id"]
             and _is_int(pin["revision"]) and pin["revision"] >= 1):
         raise ConfigurationRefused(
             f"--config {path}: physics must be `{{physics_id: <id>, revision: <positive "
@@ -250,7 +250,8 @@ def _method_request(path: Path, doc: dict[str, Any]) -> MethodRequest:
     if "/" in names["method"]:
         raise ConfigurationRefused(
             f"--config {path}: method {names['method']!r} must be a spec_id, not a path")
-    return MethodRequest(pin["physics_id"].strip(), pin["revision"], names["experiment"],
+    # The id is compared with the pin as `physics.parse_pin` reads it: verbatim.
+    return MethodRequest(pin["physics_id"], pin["revision"], names["experiment"],
                          names["method"], names.get("case"))
 
 
