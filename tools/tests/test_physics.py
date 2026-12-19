@@ -107,14 +107,24 @@ class PinTests(_Repo):
                  " tests_path: spec/physics/d/f/p/r1/tests.md")
         for block, needle in (
                 ("physics: {}\n", "must be a list"),
-                ("physics:\n  - {physics_id: p, revision: 1}\n", "entries are mappings"),
-                (f"physics:\n  - {{{entry}, sha256: x}}\n", "entries are mappings"),
-                (f"physics:\n  - {{{entry.replace('revision: 1', 'revision: 0')}}}\n",
-                 "entries are mappings")):
+                ("physics:\n  - {physics_id: p, revision: 1}\n", "is not a mapping of exactly"),
+                (f"physics:\n  - {{{entry}, sha256: x}}\n", "is not a mapping of exactly"),
+                (f"physics:\n  - {{{entry.replace('physics_path: ', 'physics_path: [')}]}}\n",
+                 "with string paths"),
+                (f"physics:\n  - {{{entry.replace('tests_path: ', 'tests_path: [')}]}}\n",
+                 "with string paths"),
+                (f"physics:\n  - {{{entry.replace('revision: 1', 'revision: true')}}}\n",
+                 "is not a mapping of exactly")):
             with self.subTest(block=block):
                 self.catalog(block)
                 with self.assertRaisesRegex(physics.PhysicsPinError, needle):
                     physics.resolve(self.repo, _SPEC)
+
+    def test_another_revision_s_defect_does_not_stop_this_one(self) -> None:
+        entry = ("physics_id: p, revision: 1, physics_path: spec/physics/d/f/p/r1/physics.md,"
+                 " tests_path: spec/physics/d/f/p/r1/tests.md")
+        self.catalog(f"physics:\n  - {{{entry}}}\n  - {{physics_id: q, revision: 2}}\n  - 7\n")
+        self.assertEqual(physics.resolve(self.repo, _SPEC).physics_id, "p")
 
     def test_the_key_names_no_closure_node(self) -> None:
         from tools.orchestration_runtime import _parse_dep_entries, _read_deps_yaml

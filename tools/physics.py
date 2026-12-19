@@ -95,10 +95,11 @@ def parse_pin(deps_doc: Any) -> tuple[str, int] | None:
     return item["physics_id"], item["revision"]
 
 
-def catalog_entries(repo_root: Path) -> list[dict[str, Any]]:
-    """The catalog's top-level `physics:` list (absent: empty). Raises `PhysicsPinError` when
-    the list or an entry is not of the closed shape, and `SpecCatalogCorruption` when the
-    catalog is missing or does not parse."""
+def catalog_entries(repo_root: Path) -> list[Any]:
+    """The catalog's top-level `physics:` list (absent: empty), as written: `resolve` checks
+    the shape of the entry a pin names and of no other, so a defect in another revision's entry
+    stops no method of this one. Raises `PhysicsPinError` when it is not a list, and
+    `SpecCatalogCorruption` when the catalog is missing or does not parse."""
     from tools.orchestration_runtime import SpecCatalogCorruption, _spec_catalog_bytes
     try:
         doc = yaml_cache.safe_load(_spec_catalog_bytes(str(repo_root)).decode("utf-8"))
@@ -108,15 +109,6 @@ def catalog_entries(repo_root: Path) -> list[dict[str, Any]]:
     items = doc.get("physics", []) if isinstance(doc, dict) else []
     if not isinstance(items, list):
         raise PhysicsPinError("spec_catalog.yaml `physics:` must be a list")
-    for item in items:
-        if not (isinstance(item, dict) and set(item) == _CATALOG_KEYS
-                and isinstance(item.get("physics_id"), str)
-                and _is_revision(item.get("revision"))
-                and isinstance(item.get("physics_path"), str)
-                and isinstance(item.get("tests_path"), str)):
-            raise PhysicsPinError(
-                "spec_catalog.yaml `physics:` entries are mappings of exactly "
-                f"{sorted(_CATALOG_KEYS)}, with a positive integer revision")
     return items
 
 
@@ -124,22 +116,29 @@ def resolve(repo_root: Path, spec_ref: str) -> Pin | None:
     """The pin of the node at `spec_ref`, resolved against the catalog; None when its deps.yaml
     declares none (or does not read: that is the deps.yaml gates' finding). Raises
     `PhysicsPinError` when the declaration is malformed, names no catalog entry or more than
-    one, or an entry's file is outside the Project root or missing."""
+    one, or names one that is not of the closed shape or whose file is outside the Project root
+    or missing."""
     from tools.orchestration_runtime import _read_deps_yaml
     pinned = parse_pin(_read_deps_yaml(repo_root, spec_ref))
     if pinned is None:
         return None
     physics_id, revision = pinned
-    matches = [e for e in catalog_entries(repo_root)
-               if e["physics_id"] == physics_id and e["revision"] == revision]
+    matches = [e for e in catalog_entries(repo_root) if isinstance(e, dict)
+               and e.get("physics_id") == physics_id and e.get("revision") == revision]
     if len(matches) != 1:
         raise PhysicsPinError(
             f"{spec_ref}/deps.yaml pins physics {physics_id!r} revision {revision}, and "
             f"spec_catalog.yaml `physics:` lists {len(matches)} such entries (exactly one)")
+    (entry,) = matches
+    if not (set(entry) == _CATALOG_KEYS and not isinstance(entry["revision"], bool)
+            and isinstance(entry["physics_path"], str) and isinstance(entry["tests_path"], str)):
+        raise PhysicsPinError(
+            f"spec_catalog.yaml `physics:` entry for {physics_id!r} revision {revision} is not "
+            f"a mapping of exactly {sorted(_CATALOG_KEYS)} with string paths")
     root = Path(repo_root).resolve()
     paths = []
     for field in ("physics_path", "tests_path"):
-        rel = matches[0][field].strip().strip("/")
+        rel = entry[field]
         full = (root / rel).resolve()
         if not full.is_relative_to(root) or not full.is_file():
             raise PhysicsPinError(
