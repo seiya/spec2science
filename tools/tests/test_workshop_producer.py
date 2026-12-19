@@ -1356,21 +1356,23 @@ class DriverPromptTests(unittest.TestCase):
         """The target's language reaches the composer through `build_launch_request`: each
         rendered prompt carries its own language backend's fragment and not the other's."""
         from tools.backends import registry
-        own = {}
-        for target_id in self.TARGETS:
-            language = str(self._profile(target_id).toolchain["language"])
-            own[target_id] = registry.capability_module(
-                "language", language, "prompt_fragments").fragments(
-                    "generate_generate")["authoring_rules_1_to_4"].strip()
-        self.assertEqual(len(set(own.values())), len(self.TARGETS))
-        for target_id in self.TARGETS:
-            text = self._render("generate", "generate", "", target_id)
-            for other, fragment in own.items():
-                with self.subTest(target=target_id, fragment_of=other):
-                    if other == target_id:
-                        self.assertIn(fragment, text)
-                    else:
-                        self.assertNotIn(fragment, text)
+        for step, substep, template, key in (
+                ("generate", "generate", "generate_generate", "authoring_rules_1_to_4"),
+                ("source_review", "verify", "source_review_verify", "host_rendered_runner_file")):
+            own = {}
+            for target_id in self.TARGETS:
+                language = str(self._profile(target_id).toolchain["language"])
+                own[target_id] = registry.capability_module(
+                    "language", language, "prompt_fragments").fragments(template)[key].strip()
+            self.assertEqual(len(set(own.values())), len(self.TARGETS))
+            for target_id in self.TARGETS:
+                text = self._render(step, substep, "", target_id)
+                for other, fragment in own.items():
+                    with self.subTest(substep=substep, target=target_id, fragment_of=other):
+                        if other == target_id:
+                            self.assertIn(fragment, text)
+                        else:
+                            self.assertNotIn(fragment, text)
 
     # ---------------------------------------------------------------------- the driver's sentences
 
@@ -1390,7 +1392,7 @@ class DriverPromptTests(unittest.TestCase):
         from tools import workshop_wrapper as ww
         self.assertEqual(self._stated_roles(text), set(cb.FILE_ROLES))
         kind_clause = text.partition("`kind` (")[2].partition(")")[0]
-        self.assertEqual(set(re.findall(r"`([a-z_]+)`", kind_clause)),
+        self.assertEqual(set(re.findall(r"`([^`]+)`", kind_clause)),
                          set(cb.ROLE_FOR_ENTRYPOINT_KIND))
         # The default shape reads the node through its interface (issue #816 W-2c).
         self.assertIn("In your tree: `interface.yaml`.", text)
@@ -1410,7 +1412,8 @@ class DriverPromptTests(unittest.TestCase):
         for name, old, new in (
                 ("a checks role", "`model`, or `helper`", "`model`, `checks`, or `helper`"),
                 ("a role dropped", " / `internal_module` for a private file", " for a private file"),
-                ("another kind", "(the literal `operation`:", "(the literal `checks_interface`:"),
+                ("another kind", "`operation`", "`checks_interface`"),
+                ("a second kind", "`operation`", "`operation` or `operation-v2`"),
                 ("the IR seeded", "In your tree: `interface.yaml`.",
                  "In your tree: `spec.ir.yaml`."),
                 ("schema 1", "Output contract (CodegenBundle, schema 2.0.0)",
