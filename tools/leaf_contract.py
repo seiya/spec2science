@@ -141,6 +141,8 @@ from typing import Any, NamedTuple
 # stated expression, where the intermediate result comes from a real argument outside
 # 1e-100..1e100, and an index the source itself forms from an integer argument above 1e9; its
 # repair turn over a refused test names the test reviewer's fifth condition.
+# `leaf-137` re-pinned in place: the drift pin hashes the wrapper's tool definitions
+# (`workshop_mcp.TOOL_DEFINITIONS`) too; their text is unchanged, so no leaf reads anything new.
 LEAF_PROMPT_CONTRACT_VERSION = "leaf-137"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what

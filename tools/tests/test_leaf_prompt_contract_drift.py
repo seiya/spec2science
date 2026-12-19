@@ -23,7 +23,8 @@ historical pin. The assertions catch three drift directions:
 The pin set is deliberately NARROW (a churn magnet if widened): the launch template files and the
 fragment files composed into them, the two workshop system prompts (the `--system-prompt`
 strings), the leaf-read tables that sit in code (the `<tool_surface>` rows, the cut-read
-and schema-repair scope paragraphs, the repair prompt's document fence, the verdict-repair slots, the codex reading helper),
+and schema-repair scope paragraphs, the repair prompt's document fence, the verdict-repair slots, the codex reading helper,
+the wrapper's tool definitions),
 and — since issue #143 — the `#### Severity of a finding` slice of
 `docs/workflow/phases/phase_02_source_review.md`, which the reviewer is seeded verbatim. (The checks-ABI
 constants and the §1-4 slice of the checks-module contract were members until issue #589 deleted
@@ -104,6 +105,7 @@ from unittest import mock
 import tools.codegen_bundle as cb
 import tools.orchestration_runtime as ort
 import tools.workflow_conductor as wc
+import tools.workshop_mcp as workshop_mcp
 from tools.backends import registry as _registry
 from tools import leaf_contract
 from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
@@ -1372,7 +1374,12 @@ PINNED: dict[str, str] = {
     # leaf-137 (issue #816): the model source reviewer's range exemption covers another order of a
     # stated expression and an index the source itself forms; its repair turn over a refused test
     # names the test reviewer's fifth condition.
-    "leaf-137": "a617628594c54b383805f69761a80991d33ecb498e41fcadc54c48fde5094e21",
+    "leaf-137@aa67e12a": "a617628594c54b383805f69761a80991d33ecb498e41fcadc54c48fde5094e21",
+    # leaf-137 re-pinned in place: the tuple gained `wrapper_tool_definitions`, the operations'
+    # names, descriptions and input schemas the wrapper's `tools/list` answers. Their text did not
+    # change, so a leaf reads what it read at aa67e12a and the version stamped on a record still
+    # names it; the digest above is the one before the member joined.
+    "leaf-137": "15cbde367c84effe2506629151e5c1fc3b535e4cafb8e6990695139f64d7b5c8",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1688,6 +1695,10 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # `<repair_scope>` paragraph and its instruction slot.
         "proposal_repair": [ort.WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH,
                             ort.WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS],
+        # The operations the wrapper serves a producing lineage, as its `tools/list` answers them
+        # on either provider: each one's name, description and input schema are text the leaf
+        # reads to decide what to call and with what.
+        "wrapper_tool_definitions": workshop_mcp.TOOL_DEFINITIONS,
         # The codex reading helper, a seed every codex reading tree carries and the leaf runs.
         "codex_read_helper": [leaf_contract.CODEX_READ_HELPER_NAME,
                               leaf_contract.CODEX_READ_HELPER_TEXT],
@@ -1882,6 +1893,8 @@ ADVISORY_MEMBERS: frozenset[str] = frozenset({
     "gate_guards_section",
     "dependency_surface_render",
     "run_unavailable_sentence",
+    # A reading lineage is served no wrapper, so only a producer reads the operations' text.
+    "wrapper_tool_definitions",
 })
 _MEMBERS_READ_BY_KEY = ("templates", "system_prompts", "tool_surface_text")
 
