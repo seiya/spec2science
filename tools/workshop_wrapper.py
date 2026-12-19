@@ -45,9 +45,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-
-from tools import capture_store, workshop_tree
-from tools import yaml_cache
+from tools import capture_store, workshop_tree, yaml_cache
 from tools.workshop_tree import AssemblyFailure, LineagePaths
 
 #: The operations of a `harness`-shape bundle (`generate.generate`) lineage, in the order the

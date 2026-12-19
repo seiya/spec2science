@@ -51,8 +51,8 @@ except ModuleNotFoundError:  # pragma: no cover - direct CLI execution
     # Re-probe so the in-function imports later in main() succeed.
     from tools import validate_pipeline_semantics as _probe  # noqa: F401
 
-from tools.execution_sites import SitesConfig
 from tools import yaml_cache
+from tools.execution_sites import SitesConfig
 from tools.framework_root import FRAMEWORK_ROOT, framework_tool
 from tools.host_execution import LOCAL_SITE
 from tools.llm_config import (

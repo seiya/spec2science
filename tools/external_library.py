@@ -39,8 +39,8 @@ from typing import Any
 
 import yaml
 
-from tools.backends import registry
 from tools import yaml_cache
+from tools.backends import registry
 
 LIBRARY_DECLARATION_VERSION = 1
 #: Where the declarations live, relative to the repository root.

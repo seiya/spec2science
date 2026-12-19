@@ -31,6 +31,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
+
 from tools import yaml_cache
 
 #: The version of the self-test contract: what the operation measures and what makes a

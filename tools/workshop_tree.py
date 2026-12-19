@@ -48,6 +48,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
+
 from tools import yaml_cache
 
 #: The manifest the leaf writes at the tree root: the bundle document minus `files[].content`.

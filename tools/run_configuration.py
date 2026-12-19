@@ -109,8 +109,7 @@ if __package__ in (None, ""):
 import numpy as np
 import yaml
 
-from tools import capture_store
-from tools import yaml_cache
+from tools import capture_store, yaml_cache
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 

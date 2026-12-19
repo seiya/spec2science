@@ -720,7 +720,7 @@ PINNED_INTERFACE: dict[str, str] = {
     # YAML file of this repository and the SCALE Project parses to equal values under both
     # parsers, so nothing produced moves. The digest at 57d86e80:
     "interface-1@57d86e80": "0bae65981cbb4d75a0458d24c781ad32413f5176d6ec8ab75e440b34d404435f",
-    "interface-1": "6330d4a000190e2dd153785279155287486ddd01b3feb18d530127ac4979ab44",
+    "interface-1": "b7e40d4eb300500ab591f409ca789058683ae79affedecc950e28d1a04e0fcae",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {
@@ -762,7 +762,7 @@ PINNED_CALIBRATION: dict[str, str] = {
     # YAML file of this repository and the SCALE Project parses to equal values under both
     # parsers, so nothing produced moves. The digest at 57d86e80:
     "calibration-1@57d86e80": "98a40d338a0cc0156d1e7a099f06fda02615c209703985a2ab0552ada017c23b",
-    "calibration-1": "bbe6b515ed6baa0b792d926edf062753e053022844d4c00f6a689352d44fddc3",
+    "calibration-1": "e9d96902d9cb2b4218f5963b597b35f7d87f12c884e8b56d30488bbf056fbbaa",
 }
 
 
@@ -797,7 +797,7 @@ PINNED_SELF_TEST: dict[str, str] = {
     # YAML file of this repository and the SCALE Project parses to equal values under both
     # parsers, so nothing produced moves. The digest at 57d86e80:
     "self-test-1@57d86e80": "22c7110d38f63fcd7d0b555749ef29b342ab6964f1515fb29deea32b8eacad8f",
-    "self-test-1": "eab7bac2fb64910bb923a9200178619526330879706988a92c04a15b55967c0e",
+    "self-test-1": "30815b6d22888f52f11552cc55fbf8efebaf3d86728c7f9d0c41dd77338bbc21",
 }
 
 PINNED_TEST_CONTRACT_DOCUMENTS: dict[str, str] = {
@@ -2400,7 +2400,7 @@ PINNED_BUILD: dict[str, str] = {
     # YAML file of this repository and the SCALE Project parses to equal values under both
     # parsers, so nothing produced moves. The digest at 57d86e80:
     "build-7@57d86e80": "2e88efc2c2e4c6b2957a6b315be0d41b567fa12b005f2b4ebab9222a7f35f6ec",
-    "build-7": "3f1f388fad862d6afa54d620aef9455106e831b815168d3b54e4dd4c7a7aa878",
+    "build-7": "0f2101f2e5a60940dc26138b75a4a36c0cb643e37a228902ee0d38722b94d182",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -3110,7 +3110,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # YAML file of this repository and the SCALE Project parses to equal values under both
     # parsers, so nothing produced moves. The digest at 57d86e80:
     "execute-29@57d86e80": "730812324c48af9f70e165ed1e62acd6319042973ae21fb0c443b62eba2ac5d5",
-    "execute-29": "5b6b57f1ca9b431eac0d8e20a4903e992a5f587970edabd078e9ce1f649d40c1",
+    "execute-29": "523fab7d180a8f5638ed5e86e040d0ac99cb68e9a06d79badd3091c5630b32af",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

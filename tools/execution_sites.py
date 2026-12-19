@@ -43,11 +43,11 @@ from typing import Any
 
 import yaml
 
+from tools import yaml_cache
 from tools.backends import registry
 from tools.derivation import canonical_json_bytes, sha256_hex
 from tools.host_execution import LOCAL_SITE
 from tools.target_profile import NON_BUILDING_PHASES, TOKEN_PATTERN, list_target_ids
-from tools import yaml_cache
 
 SITES_VERSION = 1
 #: The file the driver reads, resolved against the repository root.

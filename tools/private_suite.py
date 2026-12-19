@@ -67,8 +67,7 @@ from typing import Any
 
 import yaml
 
-from tools import self_test
-from tools import yaml_cache
+from tools import self_test, yaml_cache
 
 #: The directory under a node's spec directory that holds the suite.
 SUITE_DIR = "verification"

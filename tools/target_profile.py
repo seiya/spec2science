@@ -33,8 +33,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tools.derivation import canonical_json_bytes, sha256_hex
 from tools import yaml_cache
+from tools.derivation import canonical_json_bytes, sha256_hex
 
 TARGET_PROFILE_VERSION = 1
 TARGETS_DIR = "spec/targets"
