@@ -8,6 +8,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 from tools import physics
@@ -254,7 +255,7 @@ class DisputeDigestTests(_Repo):
 
 class ExperimentCasesGateTests(unittest.TestCase):
 
-    IR = {"case": {"test_case_set": [
+    IR: ClassVar[dict] = {"case": {"test_case_set": [
         {"case_id": "a"}, {"case_id": "b"}, {"case_id": "x"},
         {"case_id": "c", "restart": {"from": "a", "step": 2}}]},
         "io_contract": {"tests": [
@@ -293,7 +294,9 @@ class ExperimentCasesGateTests(unittest.TestCase):
         """Through the stage over the coriolis fixture (`_drive_stage`): a pass test's case is
         admitted, an xfail test's case is refused, and nothing else moves."""
         from tools.tests.test_validate_pipeline_semantics import (
-            _coriolis_tests_md, _drive_stage)
+            _coriolis_tests_md,
+            _drive_stage,
+        )
         self.assertEqual(_drive_stage("coriolis", tests_md=_coriolis_tests_md()
                                       + "\nexperiment_cases: e1 = l0_general_f\n"), [])
         found = _drive_stage("coriolis", tests_md=_coriolis_tests_md()

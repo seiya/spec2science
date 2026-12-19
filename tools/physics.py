@@ -45,9 +45,9 @@ ASSEMBLED_TESTS_PREAMBLE = (
 def seed_text_digest() -> str:
     """The sha256 of the host's text in an assembled seed (the headings and preambles above)."""
     import hashlib
-    return hashlib.sha256("\0".join((
-        ASSEMBLED_PHYSICS_HEADING, ASSEMBLED_METHOD_HEADING, ASSEMBLED_SPEC_PREAMBLE,
-        ASSEMBLED_TESTS_PREAMBLE)).encode("utf-8")).hexdigest()
+    text = (f"{ASSEMBLED_PHYSICS_HEADING}\0{ASSEMBLED_METHOD_HEADING}\0"
+            f"{ASSEMBLED_SPEC_PREAMBLE}\0{ASSEMBLED_TESTS_PREAMBLE}")
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 _PIN_KEYS = frozenset({"physics_id", "revision"})
