@@ -2806,6 +2806,13 @@ class ToolAdapterTests(unittest.TestCase):
                                  set(prompts.fragments(template)))
         with self.assertRaises(ValueError):
             prompts.fragments("no_such_template")
+        # Each language serves its own runner-output binding, not a neighbouring document.
+        for language in ("cuda_cpp", "fortran"):
+            with self.subTest(runner_output=language):
+                served = registry.capability_module(
+                    "language", language, "prompt_fragments").runner_output_document()
+                self.assertEqual(served, (REPO_ROOT / "docs" / "backends" / "language" / language
+                                          / "RUNNER_OUTPUT.md").read_text(encoding="utf-8"))
         # The capability the checks module's contract was served through went with the module.
         for language in ("cuda_cpp", "fortran"):
             with self.subTest(language=language), self.assertRaises(registry.UnsupportedBackend):
