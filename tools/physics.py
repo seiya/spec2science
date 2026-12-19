@@ -14,7 +14,8 @@ _leaf_node_document`). Everything the host reads by section or by line stays in 
 own `controlled_spec.md` and `tests.md`.
 
 The catalog carries no hash of either file: the keys hash the bytes read, so an edit under the
-same revision moves them and the resolver no longer selects a certification made before it.
+same revision moves them and the resolver no longer selects a certification of those phases
+(TestContract, Generate, SourceReview) made before it.
 
 `orchestration_runtime`'s deps.yaml and catalog readers are imported inside the functions.
 """
