@@ -276,7 +276,8 @@ def read_configuration(path: Path) -> Configuration:
     else:
         raise ConfigurationRefused(
             f"--config {path}: a mapping of `base_case` and, optionally, `inputs` is expected, "
-            "or one of `physics`, `experiment`, `method` and, optionally, `case` and `inputs`; "
+            "or a mapping of `physics`, `experiment`, `method` and, optionally, `case` and "
+            "`inputs`; "
             f"got {sorted(doc) if isinstance(doc, dict) else type(doc).__name__}")
     overrides = doc.get("inputs")
     if overrides is None:
