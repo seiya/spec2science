@@ -2,8 +2,8 @@
 
 `docs/design/producer_workshop_leaf.md` §Tool surface: a `workshop leaf` reaches the wrapper's
 operations (`tools/workshop_wrapper.py`) as MCP tools — the operations its lineage serves
-(`WrapperContext.ops`): five on a `generate.generate` lineage, `check_ir` on
-a `test_contract.generate` one. This module serves them over MCP's
+(`WrapperContext.ops`): five on a harness-shape `generate.generate` lineage, three on a
+default-shape one, `check_ir` on a `test_contract.generate` one. This module serves them over MCP's
 streamable-HTTP transport from the conductor's own process — a `ThreadingHTTPServer` on
 `127.0.0.1:<ephemeral port>`, started for ONE launch and stopped when that launch's leaf exits.
 The leaf's CLI is told the URL by `--mcp-config` (`leaf_contract.workshop_mcp_config_json`).

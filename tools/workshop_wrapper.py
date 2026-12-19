@@ -119,8 +119,8 @@ class WrapperContext:
     """Everything an operation reads, frozen before the launch.
 
     One class for both producing substeps (issue #534 step 2): `ops` names the operations the
-    lineage serves — `WRAPPER_OPS` on a `generate.generate` lineage, `IR_OPS` on a
-    `test_contract.generate` one — and each operation reads only the fields of its own kind. The
+    lineage serves — `WRAPPER_OPS` on a harness-shape `generate.generate` lineage, `SOURCE_OPS`
+    on a default-shape one, `IR_OPS` on a `test_contract.generate` one — and each operation reads only the fields of its own kind. The
     fields below the common block default to "absent", and an operation whose fields are absent
     is refused by `run_wrapper_op` before it is counted, because `ops` does not name it."""
 

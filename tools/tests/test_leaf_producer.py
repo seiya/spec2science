@@ -2891,6 +2891,24 @@ class PureHarnessShapeTests(unittest.TestCase):
         self.assertTrue(self.c._leaf_substep(self.refs, "generate", "generate"))
         self.assertTrue(self.c._leaf_substep(self.refs, "source_review", "verify"))
 
+    def test_the_wrapper_serves_the_harness_operations(self) -> None:
+        """The conductor names the op set a harness-shape generator is served, which the leaf
+        contract pin hashes by name (`test_leaf_prompt_contract_drift`,
+        `wrapper_tool_definitions`)."""
+        import time
+
+        from tools import workshop_tree as wt
+        from tools.workshop_wrapper import WRAPPER_OPS
+        paths = wt.LineagePaths(self.repo / "homes", "o", "child-1",
+                                self.repo / "workspace" / "orchestrations" / "o")
+        paths.home.mkdir(parents=True)
+        paths.make_work_dirs()
+        ctx = self.c._freeze_wrapper_context(
+            self.refs, paths, agent_run_id="child-1", seed_names=(),
+            reserved_names=frozenset({"Makefile"}), closure_file_names=(),
+            max_wrapper_calls=7, lineage_deadline=time.time() + 60)
+        self.assertEqual(ctx.ops, WRAPPER_OPS)
+
     def test_the_producer_context_carries_the_output_contract_not_a_runner(self) -> None:
         ctx = self.c._build_leaf_harness_context(self.refs)
         self.assertEqual(

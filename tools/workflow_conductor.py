@@ -12156,6 +12156,7 @@ class Conductor:
         from tools.workshop_tree import DEPENDENCY_ARTIFACTS_DIR
         from tools.workshop_wrapper import (
             SOURCE_OPS,
+            WRAPPER_OPS,
             WrapperContext,
             place_dependency_artifacts,
             wrapper_base_env,
@@ -12221,7 +12222,7 @@ class Conductor:
         ]
         if harness:
             shape_fields: dict[str, Any] = {
-                **self._self_test_facts(refs, libraries, run_unavailable),
+                "ops": WRAPPER_OPS, **self._self_test_facts(refs, libraries, run_unavailable),
                 "run_unavailable": run_unavailable}
         else:
             objects = self._control_file_module(tc["build_system"]).OBJECTS_TARGET
