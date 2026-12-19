@@ -849,11 +849,21 @@ python3 tools/run_configuration.py <spec_ref> --target <target_id> --config conf
 # the run was killed from outside: continue it from its last restart point, to the same end
 python3 tools/run_configuration.py <spec_ref> --target <target_id> --config config.yaml \
   --out <dir2> --restart-from <dir>/raw/state_snapshots/restart_point/<base_case>__<K>.json
+
+# a method of a physics revision on one experiment (no spec_ref: the method names the node)
+# method.yaml
+#   physics: {physics_id: <id>, revision: <N>}
+#   experiment: <experiment_id>
+#   method: <spec_id of the method>
+#   case: <case_id>        # only when the method maps the experiment to more than one case
+#   inputs: ...            # as above
+python3 tools/run_configuration.py --target <target_id> --config method.yaml --out <dir>
 ```
 
 Operations rules:
 - The tool reads the node, the target profile, `sites.yaml` and the certified output of the Project `--repo-root` names, the working directory when absent (`docs/GLOSSARY.md` §14).
 - The node must have a certified `Validate` output on the target, as the workflow's own resolver selects it. A node whose certification moved (a `spec_version` bump, a contract change that moved a derivation key) is refused until it is re-certified; the tool never falls back to an older pipeline.
+- The method form ([issue #865](https://github.com/seiya/spec2science/issues/865), `docs/SPEC.md` requirement 19) selects a method of a physics revision for an experiment: the method's `deps.yaml` must pin the requested revision, and the base case is the case its `tests.md` maps the experiment to (`experiment_cases:`, `docs/TESTS.md`), or the `case` named among them. Switching to another method of the same revision and experiment is another configuration naming that method: nothing is generated or built. The record's `method` holds the pin, the sha256 of `physics.md` (the revision number does not bind its content), the method, the experiment and the case. A method whose `deps.yaml`, `tests.md` or physics files were edited after its certification has no certified output until it is re-certified, as above. Whether the method's certification agrees with other targets is not asked (issue #865 Part 4).
 - The evaluator that writes a certified case's file evaluates the configuration, so a configuration whose `n_step`, `dt` and `t_end` disagree is refused as a certified case is. An override of an input the case reads by no name, and whose removal leaves the case file the same, is refused. YAML reads `1e-3` as a string: write `1.0e-3`.
 - `--out` is a new or empty directory outside `workspace/`. It receives `case_inputs/<base_case>.json`, what the binary writes (the captures under `raw/`, `perf.json`), `stdout.txt`, `stderr.txt` and `run_record.json`, the record of what ran (node, target, selected ids, the binary's sha256, the configuration verbatim, the restart source, the command and the launch environment the tool set, the exit status, the final step and the kernel's outcome, the start check). Nothing under the certified IR's `case_inputs/` is written.
 - A run is `ok` only when the binary exits 0 and its final capture holds, true, every state the drive binds an operation's result to in the case. A kernel that refuses the configuration exits 0 and stops before `n_step`; the record then says `failed`, with the step it stopped at.
