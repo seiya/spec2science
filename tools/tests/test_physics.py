@@ -313,6 +313,48 @@ class ExperimentCasesGateTests(unittest.TestCase):
                 self.assertEqual(len(got), 1, got)
                 self.assertIn(needle, got[0])
 
+    def test_a_case_id_ending_in_a_period_is_taken_whole(self) -> None:
+        ir = {"case": {"test_case_set": [{"case_id": "a"}, {"case_id": "a."}]},
+              "io_contract": {"tests": [
+                  {"test_id": "t1", "expected_outcome": "pass", "target_cases": ["a"]},
+                  {"test_id": "t2", "expected_outcome": "xfail", "target_cases": ["a."]}]}}
+        from tools.validate_pipeline_semantics import _experiment_cases_line_violations
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "tests.md"
+            path.write_text("experiment_cases: e1 = a.\n", encoding="utf-8")
+            (msg,) = _experiment_cases_line_violations(path, ir)
+        self.assertIn("'a.', which no test with expected_outcome pass", msg)
+
+    def test_a_malformed_target_cases_is_not_this_gate_s_to_report(self) -> None:
+        from tools.validate_pipeline_semantics import _experiment_cases_line_violations
+        ir = {"case": {"test_case_set": [{"case_id": "a"}]}, "io_contract": {"tests": [
+            {"test_id": "t1", "expected_outcome": "pass", "target_cases": 7}]}}
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "tests.md"
+            path.write_text("nothing\n", encoding="utf-8")
+            self.assertEqual(_experiment_cases_line_violations(path, ir), [])
+
+    def test_a_test_the_leaf_adds_does_not_satisfy_the_gate(self) -> None:
+        """Through the stage: the mapped case is targeted only by an xfail test of tests.md and
+        by a `derived` pass test the leaf added; the authored view leaves the latter out."""
+        import copy
+
+        from tools.tests.test_validate_pipeline_semantics import (
+            _coriolis_tests_md,
+            _drive_stage,
+        )
+
+        def add_derived(ir: dict) -> None:
+            tests = ir["io_contract"]["tests"]
+            src = copy.deepcopy(next(t for t in tests if t["test_id"] == "l0_zero_f_gives_zero_source_pass"))
+            src.update(test_id="derived_nx0_pass", origin="derived", target_cases=["l0_nx0"])
+            tests.append(src)
+        found = [f for f in _drive_stage("coriolis", add_derived, tests_md=_coriolis_tests_md()
+                                         + "\nexperiment_cases: e1 = l0_nx0\n")
+                 if f.startswith("<ir>:(t) ")]
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("no test with expected_outcome pass", found[0])
+
     def test_the_test_contract_stage_runs_the_gate(self) -> None:
         """Through the stage over the coriolis fixture (`_drive_stage`): a pass test's case is
         admitted, an xfail test's case is refused, and nothing else moves."""

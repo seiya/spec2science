@@ -2589,7 +2589,8 @@ _EXPERIMENT_ID_RE = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]*$")
 def _experiment_cases_line_violations(tests_path: Path | None, ir: dict) -> list[str]:
     """Gate (t) (issue #865): each `experiment_cases:` line of `tests.md` is well formed, names
     each experiment once, and maps it to cases that exist in the IR, are no continuation case,
-    and are a target of a test whose `expected_outcome` is `pass`. Leaf gain without it: the
+    and are a target of a test whose `expected_outcome` is `pass`. ``ir`` is the authored view
+    (`_authored_view`): a test the leaf adds (`derived`, `review`) does not satisfy it. Leaf gain without it: the
     TestContract leaf drops the case an experiment maps to, or judges it only as an `xfail`,
     and the node certifies with the experiment's case unrun or unjudged. The line is also what
     a run of the method on an experiment will start from (issue #865 PR-2,
@@ -2609,15 +2610,16 @@ def _experiment_cases_line_violations(tests_path: Path | None, ir: dict) -> list
     tests = io.get("tests") if isinstance(io, dict) else None
     passing = {c.strip() for t in (tests if isinstance(tests, list) else [])
                if isinstance(t, dict) and str(t.get("expected_outcome") or "").strip().lower()
-               == "pass"
-               for c in (t.get("target_cases") or []) if isinstance(c, str)}
+               == "pass" and isinstance(t.get("target_cases"), list)
+               for c in t["target_cases"] if isinstance(c, str)}
     v: list[str] = []
     seen: set[str] = set()
     for n, raw in enumerate(text.splitlines(), start=1):
         m = TEST_EXPERIMENT_CASES_LINE.match(raw.strip())
         if not m:
             continue
-        experiment, _eq, rhs = m.group(1).replace("`", "").strip().rstrip(".").partition("=")
+        # No trailing period is stripped: a case id may end with one (`CASE_ID_TOKEN_RE`).
+        experiment, _eq, rhs = m.group(1).replace("`", "").strip().partition("=")
         experiment = experiment.strip()
         named = [c.strip() for c in rhs.split(",")]
         if not (_EXPERIMENT_ID_RE.match(experiment) and all(
@@ -6050,7 +6052,7 @@ def _validate_tests_and_predicates(
     for msg in _zero_extent_line_violations(tests_path, ir):
         violations.append(f"{derived_path}:{msg}")
     # Gate (t): the `experiment_cases:` lines against the cases (issue #865).
-    for msg in _experiment_cases_line_violations(tests_path, ir):
+    for msg in _experiment_cases_line_violations(tests_path, authored):
         violations.append(f"{derived_path}:{msg}")
     # Gate (o): the `distribute:` line against `drive.distribute` (issue #610).
     for msg in _distribute_line_violations(tests_path, ir, kind=kind):
