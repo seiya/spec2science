@@ -6925,8 +6925,32 @@ class Conductor:
         anyway — spec-input gates all three before any phase runs — so for those this is the
         fail-closed disposition for a corrupted checkout, not a live route. `spec.ir.yaml` and
         `codegen_bundle.json` are RUN OUTPUTS, and a corrupted or half-written run directory is a
-        live route to them; that is why the generate builders read them here too, issue #467.)"""
-        return self._leaf_repo_document(rel, name)
+        live route to them; that is why the generate builders read them here too, issue #467.)
+
+        A method node's `controlled_spec.md` and `tests.md` (issue #865: its deps.yaml pins a
+        physics revision, `tools/physics.py`) are returned ASSEMBLED: the revision's
+        `physics.md`, or its shared `tests.md`, in front of the method's own file
+        (`physics.assemble`). Every route of the spec to a leaf comes through here, so this is
+        the one place; a node that pins none gets the file's text unchanged. A pin that does
+        not resolve raises as a missing document does."""
+        text = self._leaf_repo_document(rel, name)
+        file_name = Path(rel).name
+        if file_name not in ("controlled_spec.md", "tests.md"):
+            return text
+        from tools import physics
+        from tools.orchestration_runtime import SpecCatalogCorruption
+        spec_dir = Path(rel).parent
+        try:
+            pin = physics.resolve(self.repo_root, spec_dir.as_posix())
+        except (physics.PhysicsPinError, SpecCatalogCorruption) as exc:
+            raise RuntimeError(
+                f"pure_{name}_document_missing: {file_name} (under {spec_dir}/): the physics "
+                f"pin does not resolve: {exc}") from exc
+        if pin is None:
+            return text
+        tests = file_name == "tests.md"
+        shared = self._leaf_repo_document(pin.tests_path if tests else pin.physics_path, name)
+        return physics.assemble(pin, spec_dir.name, shared, text, tests=tests)
 
     def _leaf_framework_document(self, rel: str, name: str) -> str:
         """A FRAMEWORK document (a phase contract) inlined
@@ -10383,6 +10407,18 @@ class Conductor:
         graph = _read_json(self.repo_root / refs.interface_ref / "dependency_graph.json")
         profiles = (_adopted_profiles_member(self.repo_root, graph)
                     if isinstance(graph, dict) else [])
+        # A method node's physics revision (issue #865), the part of the seeded specification
+        # in front of the method's: an edit of either file asks again.
+        from tools import physics
+        from tools.orchestration_runtime import SpecCatalogCorruption
+        physics_digests: dict[str, Any]
+        try:
+            pin = physics.resolve(self.repo_root, refs.spec_path)
+        except (physics.PhysicsPinError, SpecCatalogCorruption):
+            physics_digests = {"physics": None, "physics_tests": None}
+        else:
+            physics_digests = ({"physics": digest(pin.physics_path),
+                                "physics_tests": digest(pin.tests_path)} if pin else {})
         return {
             "test": tests, "predicates": predicates, "cases": cases,
             # What gives a predicate's names their meaning: how the cases are driven, and the
@@ -10400,6 +10436,7 @@ class Conductor:
             # seeded: a profile edit asks again. Present only when the node adopts one, so no
             # other node's record moves.
             **({"profiles": profiles} if profiles else {}),
+            **physics_digests,
         }
 
     def _dispute_decision_path(self, refs: NodeRefs, key: str) -> Path:

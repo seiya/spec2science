@@ -4512,7 +4512,8 @@ def _resolve_dependency_closure(
         publishes exactly `<member>__step`, or `<member>__step` and `<member>__init`) and
         `problem_dependency_init_not_published` (a member that publishes `__init` needs a
         composite that publishes `__init`), the last two raised before the member is visited, so its
-        closure is not certified first.
+        closure is not certified first. A `dependencies.physics` pin (issue #865) that does not
+        resolve is `physics_pin_invalid`.
 
     Edges come from `<spec_ref>/deps.yaml` resolved against `spec_catalog.yaml`
     via the canonical runtime helpers (`_parse_dep_entries`,
@@ -4531,6 +4532,7 @@ def _resolve_dependency_closure(
         expand_profile_dependencies,
         resolve_spec_ref_for,
     )
+    from tools import physics
     from tools.external_library import declaration_violation as library_declaration_violation
     from tools.spec_input_gates import (
         infra_dep_declared_violation,
@@ -4695,6 +4697,14 @@ def _resolve_dependency_closure(
         if _library_violation:
             error = {"reason": "library_declaration_invalid",
                      "detail": f"{spec_ref}: {_library_violation}"}
+            return
+        # The physics revision a method node pins (issue #865): one catalog entry whose two
+        # files exist, on every visited spec for the reason above. Without it the keys of the
+        # phases its leaves are seeded the revision in have nothing to hash.
+        try:
+            physics.resolve(repo_root, spec_ref)
+        except (physics.PhysicsPinError, SpecCatalogCorruption) as exc:
+            error = {"reason": "physics_pin_invalid", "detail": f"{spec_ref}: {exc}"}
             return
         # The system tier, Part 1: a `problems:` entry is admitted on a `problem` only, by the
         # CATALOG's kind. On every visited spec, an already-ready member included, for the
@@ -4882,7 +4892,8 @@ def _library_verdict(repo_root: Path, spec_ref: str, target_profile: TargetProfi
     `library_language_mismatch`, or the site does not list it, `library_not_at_site`), or
     `status: "fail"` for a spec-input or configuration defect the run is refused on (exit 2):
     a declaration that is missing or malformed (`library_declaration_invalid`, on every run,
-    a TestContract-only one included), a
+    a TestContract-only one included), a physics pin that does not resolve to one catalog
+    entry whose files exist (`physics_pin_invalid`, issue #865, on every run likewise), a
     remote site (`library_at_remote_site`), a compiler without the library capabilities
     (`library_capability_missing`), a site entry whose files do not resolve
     (`site_library_unresolved`), an unreadable `sites.yaml`, or a host without the programs
@@ -4901,7 +4912,7 @@ def _library_verdict(repo_root: Path, spec_ref: str, target_profile: TargetProfi
     if error is not None:
         # The declarations are a spec-input bound, refused on every run, a TestContract-only one
         # included; any other closure defect is left to the gates that report it.
-        if error.get("reason") == "library_declaration_invalid":
+        if error.get("reason") in ("library_declaration_invalid", "physics_pin_invalid"):
             return {"status": "fail", **error, "spec_ref": spec_ref}
         return None
     from tools.derivation import TARGET_FREE_STEPS

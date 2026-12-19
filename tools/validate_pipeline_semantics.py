@@ -2579,6 +2579,73 @@ def _stride_input_violations(cases: dict[str, Any], name: str, stated: dict[str,
 TEST_ZERO_EXTENT_LINE = re.compile(r"^[-*]?\s*`?zero_extent`?\s*:\s*(.*)$")
 
 
+#: The `experiment_cases` line of a method node's `tests.md` (issue #865, `docs/TESTS.md`
+#: §Description format): `experiment_cases: <experiment_id> = <case_id>[, <case_id>...]`, the
+#: cases of this method that realise one experiment of its physics revision's shared profile.
+TEST_EXPERIMENT_CASES_LINE = re.compile(r"^[-*]?\s*`?experiment_cases`?\s*:\s*(.*)$")
+_EXPERIMENT_ID_RE = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]*$")
+
+
+def _experiment_cases_line_violations(tests_path: Path | None, ir: dict) -> list[str]:
+    """Gate (t) (issue #865): each `experiment_cases:` line of `tests.md` is well formed, names
+    each experiment once, and maps it to cases that exist in the IR, are no continuation case,
+    and are a target of a test whose `expected_outcome` is `pass`. A run selects a method's
+    case for an experiment by this line (`tools/run_configuration.py`); without the gate a
+    case the contract does not certify a run of would be found only when the run is refused,
+    after the node was certified. A ``tests_path`` of None is not this gate's finding."""
+    from tools.primary_evidence import _cases_by_id, is_continuation
+    from tools.spec_input_gates import CASE_ID_TOKEN_RE
+
+    if tests_path is None:
+        return []
+    try:
+        text = tests_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return []
+    cases = _cases_by_id(ir)
+    io = ir.get("io_contract") if isinstance(ir, dict) else None
+    tests = io.get("tests") if isinstance(io, dict) else None
+    passing = {c.strip() for t in (tests if isinstance(tests, list) else [])
+               if isinstance(t, dict) and str(t.get("expected_outcome") or "").strip().lower()
+               == "pass"
+               for c in (t.get("target_cases") or []) if isinstance(c, str)}
+    v: list[str] = []
+    seen: set[str] = set()
+    for n, raw in enumerate(text.splitlines(), start=1):
+        m = TEST_EXPERIMENT_CASES_LINE.match(raw.strip())
+        if not m:
+            continue
+        experiment, eq, rhs = m.group(1).replace("`", "").strip().rstrip(".").partition("=")
+        experiment = experiment.strip()
+        named = [c.strip() for c in rhs.split(",")]
+        if not (eq and _EXPERIMENT_ID_RE.match(experiment) and all(
+                CASE_ID_TOKEN_RE.match(c) for c in named) and len(set(named)) == len(named)):
+            v.append(f"(t) tests.md line {n}: `experiment_cases:` {m.group(1)!r} is not "
+                     "`<experiment_id> = <case_id>[, <case_id>...]` with distinct case ids "
+                     "(docs/TESTS.md §Description format; the line is the operator's to "
+                     "correct)")
+            continue
+        if experiment in seen:
+            v.append(f"(t) tests.md line {n}: experiment {experiment!r} has another "
+                     "`experiment_cases:` line; each experiment is mapped once")
+            continue
+        seen.add(experiment)
+        for cid in named:
+            if cid not in cases:
+                v.append(f"(t) tests.md line {n}: experiment {experiment!r} maps case "
+                         f"{cid!r}, which is not a case of case.test_case_set; add the case "
+                         "the line names")
+            elif is_continuation(cases[cid]):
+                v.append(f"(t) tests.md line {n}: experiment {experiment!r} maps case "
+                         f"{cid!r}, a continuation case; a run starts from a case that is "
+                         "none")
+            elif cid not in passing:
+                v.append(f"(t) tests.md line {n}: experiment {experiment!r} maps case "
+                         f"{cid!r}, which no test with expected_outcome pass targets; a "
+                         "pass test's target_cases must include it")
+    return v
+
+
 def _zero_extent_line_violations(tests_path: Path | None, ir: dict) -> list[str]:
     """Gate (s) (issue #644 O16): the `tests.md` `zero_extent:` line against the snapshot
     schema, an identity both ways. The variables whose `shape_expr` carries a zero token
@@ -5979,6 +6046,9 @@ def _validate_tests_and_predicates(
         violations.append(f"{derived_path}:{msg}")
     # Gate (s): the `zero_extent:` line against the snapshot schema (issue #644 O16).
     for msg in _zero_extent_line_violations(tests_path, ir):
+        violations.append(f"{derived_path}:{msg}")
+    # Gate (t): the `experiment_cases:` lines against the cases (issue #865).
+    for msg in _experiment_cases_line_violations(tests_path, ir):
         violations.append(f"{derived_path}:{msg}")
     # Gate (o): the `distribute:` line against `drive.distribute` (issue #610).
     for msg in _distribute_line_violations(tests_path, ir, kind=kind):

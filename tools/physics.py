@@ -1,0 +1,149 @@
+"""Physics revisions (issue #865, Part 1): the physical problem a method node solves.
+
+A `problem` node whose `deps.yaml` carries `dependencies.physics: {physics_id, revision}` is a
+METHOD of that physics revision (`docs/design/physical_problem_and_methods.md`). The physics
+revision is two files a person writes, listed in the catalog's top-level `physics:` list:
+`physics.md` (the physical problem, immutable within a revision) and a shared `tests.md` (the
+experiments and comparisons every method of the revision shares). A node without the key is
+not split and nothing here reads anything of it.
+
+The host never parses either file. It hashes their bytes into the keys of the phases whose
+leaves are seeded them (`orchestration_runtime.phase_derivation_inputs`) and puts their text
+in front of the method's own files in those seeds (`workflow_conductor.Conductor.
+_leaf_node_document`). Everything the host reads by section or by line stays in the method's
+own `controlled_spec.md` and `tests.md`.
+
+The catalog carries no hash of either file: the keys hash the bytes read, so an edit under the
+same revision moves them and the resolver no longer selects a certification made before it.
+
+`orchestration_runtime`'s deps.yaml and catalog readers are imported inside the functions.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, NamedTuple
+
+from tools import yaml_cache
+
+#: The heading of each part of an assembled seed and the host's sentences in front of them. They
+#: reach method nodes' seeds only, and `seed_text_digest` puts them in the `physics` key member,
+#: so a change to them moves method nodes' keys and no other.
+ASSEMBLED_PHYSICS_HEADING = "# Physics `{physics_id}` revision {revision}"
+ASSEMBLED_METHOD_HEADING = "# Method `{spec_id}`"
+ASSEMBLED_SPEC_PREAMBLE = (
+    "This document is assembled by the host from two files. The first part, the physics "
+    "revision, states the physical problem: equations, fields, domain, parameters and "
+    "admissible data. The second part, the method, states how this node solves it. Where the "
+    "two disagree, the physics part governs; report the disagreement as a defect of the "
+    "specification rather than resolving it.")
+ASSEMBLED_TESTS_PREAMBLE = (
+    "This document is assembled by the host from two files. The first part holds the "
+    "experiments and comparisons every method of the physics revision shares; the second "
+    "part is this method's own test profile, the only one whose lines the host reads.")
+
+def seed_text_digest() -> str:
+    """The sha256 of the host's text in an assembled seed (the headings and preambles above)."""
+    import hashlib
+    return hashlib.sha256("\0".join((
+        ASSEMBLED_PHYSICS_HEADING, ASSEMBLED_METHOD_HEADING, ASSEMBLED_SPEC_PREAMBLE,
+        ASSEMBLED_TESTS_PREAMBLE)).encode("utf-8")).hexdigest()
+
+
+_PIN_KEYS = frozenset({"physics_id", "revision"})
+_CATALOG_KEYS = frozenset({"physics_id", "revision", "physics_path", "tests_path"})
+
+
+class PhysicsPinError(ValueError):
+    """A `dependencies.physics` declaration that is malformed or names no catalog entry whose
+    two files exist."""
+
+
+class Pin(NamedTuple):
+    """A resolved pin: the revision and the repo-relative paths of its two files."""
+    physics_id: str
+    revision: int
+    physics_path: str
+    tests_path: str
+
+
+def _is_revision(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def parse_pin(deps_doc: Any) -> tuple[str, int] | None:
+    """`(physics_id, revision)` of a deps.yaml document's `dependencies.physics`, or None when
+    the key is absent. Raises `PhysicsPinError` when it is not one mapping of exactly those two
+    keys, a safe token and a positive integer."""
+    from tools.orchestration_runtime import _is_safe_path_token
+    deps = deps_doc.get("dependencies") if isinstance(deps_doc, dict) else None
+    if not isinstance(deps, dict) or "physics" not in deps:
+        return None
+    item = deps["physics"]
+    if not (isinstance(item, dict) and set(item) == _PIN_KEYS
+            and _is_safe_path_token(item.get("physics_id"))
+            and _is_revision(item.get("revision"))):
+        raise PhysicsPinError(
+            "deps.yaml `dependencies.physics` must be one mapping "
+            "`{physics_id: <id>, revision: <positive integer>}`")
+    return item["physics_id"], item["revision"]
+
+
+def catalog_entries(repo_root: Path) -> list[dict[str, Any]]:
+    """The catalog's top-level `physics:` list (absent: empty). Raises `PhysicsPinError` when
+    the list or an entry is not of the closed shape; `SpecCatalogCorruption` propagates."""
+    from tools.orchestration_runtime import _spec_catalog_bytes
+    doc = yaml_cache.safe_load(_spec_catalog_bytes(str(repo_root)).decode("utf-8"))
+    items = doc.get("physics", []) if isinstance(doc, dict) else []
+    if not isinstance(items, list):
+        raise PhysicsPinError("spec_catalog.yaml `physics:` must be a list")
+    for item in items:
+        if not (isinstance(item, dict) and set(item) == _CATALOG_KEYS
+                and isinstance(item.get("physics_id"), str)
+                and _is_revision(item.get("revision"))
+                and isinstance(item.get("physics_path"), str)
+                and isinstance(item.get("tests_path"), str)):
+            raise PhysicsPinError(
+                "spec_catalog.yaml `physics:` entries are mappings of exactly "
+                f"{sorted(_CATALOG_KEYS)}, with a positive integer revision")
+    return items
+
+
+def resolve(repo_root: Path, spec_ref: str) -> Pin | None:
+    """The pin of the node at `spec_ref`, resolved against the catalog; None when its deps.yaml
+    declares none (or does not read: that is the deps.yaml gates' finding). Raises
+    `PhysicsPinError` when the declaration is malformed, names no catalog entry or more than
+    one, or an entry's file is outside the repository or missing."""
+    from tools.orchestration_runtime import _read_deps_yaml
+    pinned = parse_pin(_read_deps_yaml(repo_root, spec_ref))
+    if pinned is None:
+        return None
+    physics_id, revision = pinned
+    matches = [e for e in catalog_entries(repo_root)
+               if e["physics_id"] == physics_id and e["revision"] == revision]
+    if len(matches) != 1:
+        raise PhysicsPinError(
+            f"{spec_ref}/deps.yaml pins physics {physics_id!r} revision {revision}, and "
+            f"spec_catalog.yaml `physics:` lists {len(matches)} such entries (exactly one)")
+    root = Path(repo_root).resolve()
+    paths = []
+    for field in ("physics_path", "tests_path"):
+        rel = matches[0][field].strip().strip("/")
+        full = (root / rel).resolve()
+        if not full.is_relative_to(root) or not full.is_file():
+            raise PhysicsPinError(
+                f"physics {physics_id!r} revision {revision}: {field} {rel!r} is not a file "
+                "under the repository")
+        paths.append(rel)
+    return Pin(physics_id, revision, paths[0], paths[1])
+
+
+def assemble(pin: Pin, spec_id: str, shared_text: str, method_text: str, *,
+             tests: bool) -> str:
+    """The seed of a split node: the host's preamble, the shared part, then the method's."""
+    preamble = ASSEMBLED_TESTS_PREAMBLE if tests else ASSEMBLED_SPEC_PREAMBLE
+    physics_heading = ASSEMBLED_PHYSICS_HEADING.format(physics_id=pin.physics_id,
+                                                       revision=pin.revision)
+    method_heading = ASSEMBLED_METHOD_HEADING.format(spec_id=spec_id)
+    return (f"{preamble}\n\n{physics_heading}\n\n{shared_text.rstrip()}\n\n"
+            f"{method_heading}\n\n{method_text}")

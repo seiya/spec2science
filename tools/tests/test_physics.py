@@ -1,0 +1,330 @@
+"""Physics revisions and method nodes (issue #865, Part 1): the pin, the catalog list, the key
+members, the assembled seeds, the dispute digests, the `experiment_cases:` gate and the
+spec-input refusal."""
+
+from __future__ import annotations
+
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tools import physics
+from tools.tests.target_fixtures import FORTRAN_CPU
+
+_NK = "problem/m@0.1.0"
+_SPEC = "spec/problem/d/f/m"
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+class _Repo(unittest.TestCase):
+    """A repository with physics `p` revision 1 in the catalog and a method node `m` that pins
+    it (`pin=None` writes a node that pins none)."""
+
+    def setUp(self) -> None:
+        from tools.orchestration_runtime import _load_spec_catalog
+        self._td = tempfile.TemporaryDirectory()
+        self.addCleanup(self._td.cleanup)
+        self.repo = Path(self._td.name)
+        _write(self.repo / "spec/physics/d/f/p/r1/physics.md", "# P\n\nThe equations.\n")
+        _write(self.repo / "spec/physics/d/f/p/r1/tests.md", "# Shared\n\nexperiment e1.\n")
+        self.catalog(
+            "physics:\n  - {physics_id: p, revision: 1,"
+            " physics_path: spec/physics/d/f/p/r1/physics.md,"
+            " tests_path: spec/physics/d/f/p/r1/tests.md}\n")
+        _write(self.repo / _SPEC / "controlled_spec.md", "## §0 Method\n")
+        _write(self.repo / _SPEC / "tests.md", "## §4 Method tests\n")
+        self.pin("{physics_id: p, revision: 1}")
+        _load_spec_catalog.cache_clear()
+
+    def catalog(self, physics_block: str) -> None:
+        from tools.orchestration_runtime import _load_spec_catalog
+        _write(self.repo / "spec/registry/spec_catalog.yaml",
+               "specs:\n  - {spec_kind: problem, spec_id: m, spec_version: 0.1.0,"
+               f" deps_path: {_SPEC}/deps.yaml}}\n" + physics_block)
+        _load_spec_catalog.cache_clear()
+
+    def pin(self, value: str | None) -> None:
+        _write(self.repo / _SPEC / "deps.yaml",
+               "dependencies:\n  components: []\n  profiles: []\n"
+               + (f"  physics: {value}\n" if value is not None else ""))
+
+
+class PinTests(_Repo):
+
+    def test_a_node_without_the_key_is_not_split(self) -> None:
+        self.pin(None)
+        self.assertIsNone(physics.resolve(self.repo, _SPEC))
+
+    def test_a_pin_resolves_to_the_catalog_entry_s_files(self) -> None:
+        self.assertEqual(physics.resolve(self.repo, _SPEC), physics.Pin(
+            "p", 1, "spec/physics/d/f/p/r1/physics.md", "spec/physics/d/f/p/r1/tests.md"))
+
+    def test_a_malformed_pin_is_refused(self) -> None:
+        for value in ("p", "{physics_id: p}", "{physics_id: p, revision: 0}",
+                      "{physics_id: p, revision: true}", "{physics_id: p, revision: '1'}",
+                      "{physics_id: ../p, revision: 1}",
+                      "{physics_id: p, revision: 1, extra: 1}"):
+            with self.subTest(value=value):
+                self.pin(value)
+                with self.assertRaisesRegex(physics.PhysicsPinError, "dependencies.physics"):
+                    physics.resolve(self.repo, _SPEC)
+
+    def test_a_pin_the_catalog_does_not_list_once_is_refused(self) -> None:
+        self.pin("{physics_id: p, revision: 2}")
+        with self.assertRaisesRegex(physics.PhysicsPinError, "lists 0 such entries"):
+            physics.resolve(self.repo, _SPEC)
+        self.pin("{physics_id: p, revision: 1}")
+        entry = ("  - {physics_id: p, revision: 1, physics_path: spec/physics/d/f/p/r1/"
+                 "physics.md, tests_path: spec/physics/d/f/p/r1/tests.md}\n")
+        self.catalog("physics:\n" + entry + entry)
+        with self.assertRaisesRegex(physics.PhysicsPinError, "lists 2 such entries"):
+            physics.resolve(self.repo, _SPEC)
+
+    def test_a_catalog_entry_whose_file_is_missing_or_outside_is_refused(self) -> None:
+        for path in ("spec/physics/d/f/p/r1/absent.md", "../outside.md"):
+            with self.subTest(path=path):
+                _write(self.repo.parent / "outside.md", "x\n")
+                self.catalog(f"physics:\n  - {{physics_id: p, revision: 1, physics_path: "
+                             f"{path}, tests_path: spec/physics/d/f/p/r1/tests.md}}\n")
+                with self.assertRaisesRegex(physics.PhysicsPinError, "physics_path"):
+                    physics.resolve(self.repo, _SPEC)
+
+    def test_a_catalog_list_of_another_shape_is_refused(self) -> None:
+        for block in ("physics: {}\n", "physics:\n  - {physics_id: p, revision: 1}\n"):
+            with self.subTest(block=block):
+                self.catalog(block)
+                with self.assertRaises(physics.PhysicsPinError):
+                    physics.resolve(self.repo, _SPEC)
+
+    def test_the_key_names_no_closure_node(self) -> None:
+        from tools.orchestration_runtime import _parse_dep_entries, _read_deps_yaml
+        entries, well_formed = _parse_dep_entries(_read_deps_yaml(self.repo, _SPEC))
+        self.assertEqual((entries, well_formed), ([], True))
+
+
+class KeyMemberTests(_Repo):
+    """`phase_derivation_inputs` adds `physics` / `physics_tests` where the leaf is seeded
+    them, and only for a node that pins a revision."""
+
+    def _inputs(self, step: str, node_key: str = _NK) -> dict:
+        import tools.orchestration_runtime as ort
+        _write(self.repo / "workspace/s/codegen_bundle.json", "{}\n")
+        resolver = ort.DerivationResolver(self.repo, target=FORTRAN_CPU,
+                                          spec_refs={node_key: _SPEC})
+        with mock.patch.object(ort, "_derived_closure_graph", return_value={}), \
+                mock.patch.object(ort, "_closure_signature", return_value=[]), \
+                mock.patch.object(ort, "_component_direct_deps", return_value=[]), \
+                mock.patch.object(ort, "_certified_output_hash", return_value="h"), \
+                mock.patch.object(ort, "_pipeline_closure_for_key", return_value=[]), \
+                mock.patch.object(ort, "_contract_cases_digest", return_value="c"), \
+                mock.patch.object(ort, "_generate_target_members", return_value={}):
+            return ort.phase_derivation_inputs(
+                self.repo, node_key=node_key, step=step, spec_ref=_SPEC,
+                interface_ref="workspace/f", ir_ref="workspace/i", source_ref="workspace/s",
+                resolver=resolver)
+
+    def test_each_phase_carries_what_its_leaf_is_seeded(self) -> None:
+        from tools.orchestration_runtime import _compute_sha256
+        sha_p = _compute_sha256(self.repo / "spec/physics/d/f/p/r1/physics.md")
+        sha_t = _compute_sha256(self.repo / "spec/physics/d/f/p/r1/tests.md")
+        member = {"physics_id": "p", "revision": 1, "sha256": sha_p,
+                  "seed": physics.seed_text_digest()}
+        want = {"compile": {}, "test_contract": {"physics": member, "physics_tests": sha_t},
+                "generate": {"physics": member},
+                "source_review": {"physics": member, "physics_tests": sha_t}}
+        for step, expected in want.items():
+            with self.subTest(step=step):
+                got = self._inputs(step)
+                self.assertEqual({k: got[k] for k in ("physics", "physics_tests") if k in got},
+                                 expected)
+
+    def test_the_harness_generate_is_seeded_tests_too(self) -> None:
+        got = self._inputs("generate", "infrastructure/m@0.1.0")
+        self.assertIn("physics", got)
+        self.assertIn("physics_tests", got)
+
+    def test_a_node_that_pins_none_has_neither_member(self) -> None:
+        self.pin(None)
+        for step in ("compile", "test_contract", "generate", "source_review"):
+            with self.subTest(step=step):
+                got = self._inputs(step)
+                self.assertNotIn("physics", got)
+                self.assertNotIn("physics_tests", got)
+
+    def test_an_edit_of_either_file_under_the_same_revision_moves_the_key(self) -> None:
+        from tools.derivation import derivation_key
+        before = derivation_key("test_contract", self._inputs("test_contract"))
+        for name in ("physics.md", "tests.md"):
+            with self.subTest(name=name):
+                path = self.repo / "spec/physics/d/f/p/r1" / name
+                path.write_text(path.read_text() + "edited\n")
+                after = derivation_key("test_contract", self._inputs("test_contract"))
+                self.assertNotEqual(before, after)
+                before = after
+
+    def test_the_host_s_seed_text_moves_the_key(self) -> None:
+        from tools.derivation import derivation_key
+        before = derivation_key("test_contract", self._inputs("test_contract"))
+        for name in ("ASSEMBLED_PHYSICS_HEADING", "ASSEMBLED_METHOD_HEADING",
+                     "ASSEMBLED_SPEC_PREAMBLE", "ASSEMBLED_TESTS_PREAMBLE"):
+            with self.subTest(name=name), \
+                    mock.patch.object(physics, name, getattr(physics, name) + " x"):
+                self.assertNotEqual(derivation_key("test_contract", self._inputs("test_contract")),
+                                    before)
+
+    def test_a_pin_that_does_not_resolve_is_unresolvable(self) -> None:
+        from tools.orchestration_runtime import DerivationInputsUnresolvable
+        self.pin("{physics_id: p, revision: 9}")
+        with self.assertRaisesRegex(DerivationInputsUnresolvable, "physics of problem/m"):
+            self._inputs("test_contract")
+
+
+def _fake_conductor(repo: Path) -> types.SimpleNamespace:
+    from tools.workflow_conductor import Conductor
+    fake = types.SimpleNamespace(repo_root=repo)
+    fake._leaf_repo_document = lambda rel, name, **kw: Conductor._leaf_repo_document(
+        fake, rel, name, **kw)
+    fake._review_finding = lambda *a: None
+    return fake
+
+
+class SeedTests(_Repo):
+
+    def _doc(self, file_name: str) -> str:
+        from tools.workflow_conductor import Conductor
+        return Conductor._leaf_node_document(_fake_conductor(self.repo), f"{_SPEC}/{file_name}",
+                                             file_name.split(".")[0])
+
+    def test_a_method_s_seed_puts_the_physics_part_first(self) -> None:
+        for file_name, shared, preamble in (
+                ("controlled_spec.md", "The equations.", physics.ASSEMBLED_SPEC_PREAMBLE),
+                ("tests.md", "experiment e1.", physics.ASSEMBLED_TESTS_PREAMBLE)):
+            with self.subTest(file_name=file_name):
+                text = self._doc(file_name)
+                own = (self.repo / _SPEC / file_name).read_text()
+                self.assertTrue(text.startswith(preamble), text)
+                self.assertLess(text.index("# Physics `p` revision 1"), text.index(shared))
+                self.assertLess(text.index(shared), text.index("# Method `m`"))
+                self.assertTrue(text.endswith("# Method `m`\n\n" + own), text)
+
+    def test_a_node_that_pins_none_gets_its_file_unchanged(self) -> None:
+        self.pin(None)
+        for file_name in ("controlled_spec.md", "tests.md", "deps.yaml"):
+            with self.subTest(file_name=file_name):
+                self.assertEqual(self._doc(file_name),
+                                 (self.repo / _SPEC / file_name).read_text())
+
+    def test_another_document_of_a_method_is_not_assembled(self) -> None:
+        self.assertEqual(self._doc("deps.yaml"), (self.repo / _SPEC / "deps.yaml").read_text())
+
+    def test_a_pin_that_does_not_resolve_is_a_missing_document(self) -> None:
+        self.pin("{physics_id: p, revision: 9}")
+        with self.assertRaisesRegex(RuntimeError, "pure_controlled_spec_document_missing"):
+            self._doc("controlled_spec.md")
+
+
+class DisputeDigestTests(_Repo):
+
+    def _item(self) -> dict:
+        from tools.workflow_conductor import Conductor
+        refs = types.SimpleNamespace(spec_path=_SPEC, interface_ref="workspace/f")
+        return Conductor._dispute_item(_fake_conductor(self.repo), refs, {}, "workspace/i",
+                                       "t1")
+
+    def test_a_method_s_item_digests_both_physics_files(self) -> None:
+        import hashlib
+        item = self._item()
+        for key, rel in (("physics", "physics.md"), ("physics_tests", "tests.md")):
+            with self.subTest(key=key):
+                self.assertEqual(item[key], hashlib.sha256(
+                    (self.repo / "spec/physics/d/f/p/r1" / rel).read_bytes()).hexdigest())
+
+    def test_a_node_that_pins_none_has_no_such_item(self) -> None:
+        self.pin(None)
+        item = self._item()
+        self.assertNotIn("physics", item)
+        self.assertNotIn("physics_tests", item)
+
+
+class ExperimentCasesGateTests(unittest.TestCase):
+
+    IR = {"case": {"test_case_set": [
+        {"case_id": "a"}, {"case_id": "b"}, {"case_id": "x"},
+        {"case_id": "c", "restart": {"from": "a", "step": 2}}]},
+        "io_contract": {"tests": [
+            {"test_id": "t1", "expected_outcome": "pass", "target_cases": ["a", "b", "c"]},
+            {"test_id": "t2", "expected_outcome": "xfail", "target_cases": ["x"]}]}}
+
+    def _violations(self, lines: str) -> list[str]:
+        from tools.validate_pipeline_semantics import _experiment_cases_line_violations
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "tests.md"
+            path.write_text(lines, encoding="utf-8")
+            return _experiment_cases_line_violations(path, self.IR)
+
+    def test_a_line_mapping_pass_cases_is_admitted(self) -> None:
+        self.assertEqual(self._violations(
+            "- `experiment_cases: e1 = a, b`\nexperiment_cases: e2 = b\n"), [])
+        self.assertEqual(self._violations("no such line\n"), [])
+
+    def test_each_refusal(self) -> None:
+        for lines, needle in (
+                ("experiment_cases: e1 = z\n", "not a case of case.test_case_set"),
+                ("experiment_cases: e1 = c\n", "a continuation case"),
+                ("experiment_cases: e1 = x\n", "no test with expected_outcome pass"),
+                ("experiment_cases: e1 = a\nexperiment_cases: e1 = b\n",
+                 "has another `experiment_cases:` line"),
+                ("experiment_cases: e1 a\n", "is not `<experiment_id> ="),
+                ("experiment_cases: e1 = a, a\n", "is not `<experiment_id> ="),
+                ("experiment_cases: e1 = \n", "is not `<experiment_id> ="),
+                ("experiment_cases: = a\n", "is not `<experiment_id> =")):
+            with self.subTest(lines=lines):
+                got = self._violations(lines)
+                self.assertEqual(len(got), 1, got)
+                self.assertIn(needle, got[0])
+
+    def test_the_test_contract_stage_runs_the_gate(self) -> None:
+        """Through the stage over the coriolis fixture (`_drive_stage`): a pass test's case is
+        admitted, an xfail test's case is refused, and nothing else moves."""
+        from tools.tests.test_validate_pipeline_semantics import (
+            _coriolis_tests_md, _drive_stage)
+        self.assertEqual(_drive_stage("coriolis", tests_md=_coriolis_tests_md()
+                                      + "\nexperiment_cases: e1 = l0_general_f\n"), [])
+        found = _drive_stage("coriolis", tests_md=_coriolis_tests_md()
+                             + "\nexperiment_cases: e1 = l0_nx0\n")
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith("<ir>:(t) tests.md line "), found)
+        self.assertIn("no test with expected_outcome pass", found[0])
+
+
+class SpecInputTests(_Repo):
+
+    def test_a_pin_that_does_not_resolve_is_refused_before_any_phase(self) -> None:
+        from tools import run_workflow
+        self.pin("{physics_id: p, revision: 9}")
+        _ordered, error = run_workflow._resolve_dependency_closure(self.repo, _SPEC, None)
+        self.assertEqual(error["reason"], "physics_pin_invalid", error)
+        self.pin("{physics_id: p, revision: 1}")
+        _ordered, error = run_workflow._resolve_dependency_closure(self.repo, _SPEC, None)
+        self.assertIsNone(error)
+
+    def test_the_refusal_stops_every_run(self) -> None:
+        from tools import run_workflow
+        with mock.patch.object(run_workflow, "_resolve_dependency_closure", return_value=(
+                [], {"reason": "physics_pin_invalid", "detail": "d"})):
+            for until in ("Test_contract", "Validate"):
+                with self.subTest(until=until):
+                    verdict = run_workflow._library_verdict(self.repo, _SPEC, FORTRAN_CPU,
+                                                            until)
+                    self.assertEqual((verdict["status"], verdict["reason"]),
+                                     ("fail", "physics_pin_invalid"))
+
+
+if __name__ == "__main__":
+    unittest.main()
