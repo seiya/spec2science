@@ -1465,11 +1465,6 @@ class RenderTests(unittest.TestCase):
     PAIRS = (("test_contract", "verify", ""), ("source_review", "verify", ""),
              ("source_review", "verify", "harness"))
 
-    #: The claude paging rule, which the reading templates do not carry since `workshop-5`:
-    #: true of claude's `Read`, false of codex's shell (its output cut keeps the last line).
-    PAGING = ("A read of a file may stop before the end of the file and say so; continue "
-              "from the last line it returned until you reach the end.")
-
     def test_each_pair_renders_its_reading_template_and_passes_the_validator(self) -> None:
         rows = leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT
         for provider, other in (("claude_cli", "codex_cli"), ("codex_cli", "claude_cli")):
@@ -1482,11 +1477,8 @@ class RenderTests(unittest.TestCase):
                     self.assertTrue(text.startswith(leaf_contract.WORKSHOP_PROMPT_SENTINEL))
                     self.assertNotIn("DOCUMENT-", text)
                     self.assertNotIn("mcp__wrapper", text)
-                    self.assertIn(rows[provider], text)
+                    self.assertEqual(text.count(rows[provider]), 1)
                     self.assertNotIn(rows[other], text)
-                    # Case-folded: the templates carried it as "…judge: a read of a file…".
-                    self.assertEqual(text.lower().count(self.PAGING.lower()),
-                                     1 if provider == "claude_cli" else 0)
                     self.assertIn(f"prompt_contract_version: "
                                   f"{leaf_contract.LEAF_PROMPT_CONTRACT_VERSION}", text)
         for step, substep, shape in self.PAIRS:
@@ -1546,21 +1538,22 @@ class RenderTests(unittest.TestCase):
                                  "workshop verdict repair")
                 text = ort._render_leaf_repair_prompt(req)
                 self.assertIn(ort.PURE_REPAIR_SCOPE_PARAGRAPH, text)
-                self.assertNotIn("Your prior document under repair", text)
                 # The cold repair re-states the whole launch body, seeds included.
                 self.assertIn("Work tree contract", text)
-                self.assertEqual(text.count(self.PAGING), 1)
+                claude_row = leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT["claude_cli"]
+                self.assertEqual(text.count(claude_row), 1)
                 codex = ort._render_leaf_repair_prompt(
                     self._request(step, substep, shape, repair_strategy="reuse",
                                   repair_findings="bad shape", warm_resume=False,
                                   workshop_provider="codex_cli"))
                 self.assertIn(leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT["codex_cli"], codex)
-                self.assertNotIn(self.PAGING, codex)
+                self.assertNotIn(claude_row, codex)
                 # A warm repair's session holds the launch prompt: neither is re-stated.
-                warm = ort._render_leaf_repair_prompt(
-                    self._request(step, substep, shape, repair_strategy="reuse",
-                                  repair_findings="bad shape", warm_resume=True))
-                self.assertNotIn(self.PAGING, warm)
+                warm_req = self._request(step, substep, shape, repair_strategy="reuse",
+                                         repair_findings="bad shape", warm_resume=True)
+                warm = ort._render_leaf_repair_prompt(warm_req)
+                self.assertNotIn(ort._leaf_launch_body(warm_req), warm)
+                self.assertNotIn(claude_row, warm)
                 self.assertNotIn("<tool_surface>", warm)
 
 
@@ -1585,7 +1578,8 @@ class RenderTests(unittest.TestCase):
                     self.assertIn("cat host_verdict.json", text)
                     for slot, value in ort.WORKSHOP_VERDICT_REPAIR_CUT_READ_SLOTS.items():
                         self.assertIn(value, text, slot)
-                    self.assertNotIn("Correct EXACTLY", text)
+                    for slot, value in ort.WORKSHOP_VERDICT_REPAIR_SHAPE_SLOTS.items():
+                        self.assertNotIn(value, text, slot)
                     other = ort.render_launch_prompt_text(ort.prepare_launch_request_payload(
                         self._request(step, substep, shape, workshop_provider="codex_cli",
                                       repair_reason="verify_verdict_schema_repair", **repair)))

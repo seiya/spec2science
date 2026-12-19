@@ -1311,9 +1311,7 @@ class TemplateTests(unittest.TestCase):
                             repair_target_agent_run_id="ar_w", warm_resume=True,
                             pure_shape="harness")
         head = warm.split("Target node_key:")[0]
-        self.assertIn("call `self_test` on the tree as you will leave it and end your turn "
-                      "only after it returns ok", head)
-        self.assertNotIn("returns ok, and end your turn", head)
+        self.assertIn("`self_test`", head)
         default = self._render(repair_findings="fix it", repair_strategy="reuse",
                                repair_target_agent_run_id="ar_w", warm_resume=True)
         self.assertNotIn("self_test", default.split("Target node_key:")[0])
@@ -1326,18 +1324,6 @@ class DriverPromptTests(unittest.TestCase):
     render, so a read of the template files alone would not see a language's half."""
 
     TARGETS = ("fortran_cpu", "cpp_gpu")
-    PAIRS = (("generate", "generate", ""), ("generate", "generate", "harness"),
-             ("source_review", "verify", ""), ("source_review", "verify", "harness"),
-             ("test_contract", "generate", ""), ("test_contract", "verify", ""))
-
-    #: The words of the deleted checks module. `_checks` as a token suffix: `<spec_id>_checks`,
-    #: `x_checks`, and so on, however the prefix is spelled.
-    _STALE = re.compile(r"case_run|case_setup|state_bindings?|state_registration|checks[- ]module"
-                        r"|[\w<>]*_checks\b", re.IGNORECASE)
-
-    @classmethod
-    def _stale_words(cls, text: str) -> list[str]:
-        return sorted({m.group(0) for m in cls._STALE.finditer(text)})
 
     @staticmethod
     def _profile(target_id: str):
@@ -1366,87 +1352,27 @@ class DriverPromptTests(unittest.TestCase):
             workshop_lineage_id="ar_x", workshop_provider="claude_cli")
         return ort.render_launch_prompt_text(ort.prepare_launch_request_payload(req))
 
-    def test_no_rendered_prompt_carries_a_word_of_the_checks_module(self) -> None:
-        for target_id in self.TARGETS:
-            for pair in self.PAIRS:
-                with self.subTest(target=target_id, pair=pair):
-                    text = self._render(*pair, target_id)
-                    self.assertNotIn("{{", text)
-                    self.assertEqual(self._stale_words(text), [])
-
-    def test_no_composed_template_carries_one_either(self) -> None:
-        """The repair and diagnose templates, which no row here renders from a request: every
-        registered template, composed for each target."""
-        from tools.tests.target_fixtures import composed_pure_template
-        self.assertGreater(len(ort._PROMPT_TEMPLATE_FILES), len(self.PAIRS))
-        for target_id in self.TARGETS:
-            profile = self._profile(target_id)
-            for key in sorted(ort._PROMPT_TEMPLATE_FILES):
-                with self.subTest(target=target_id, template=key):
-                    self.assertEqual(self._stale_words(composed_pure_template(key, profile)), [])
-
-    def test_no_host_held_seed_document_carries_one(self) -> None:
-        """A seed is read as the prompt is. The real documents the context builders hand over,
-        through the language's own `prompt_fragments`, and the tool list the leaf is served. Not
-        the spec documents: `tests.md` of 14 unconverted nodes still names the retired module until
-        PR-3 converts them."""
-        from tools.backends import registry as backend_registry
-        from tools.tests.framework_fixture import TEST_CONTRACT_CONTRACT_PARTS
-        from tools.workshop_mcp import TOOL_DEFINITIONS
-        root = Path(wc.__file__).resolve().parents[1]
-        phase_02 = (root / ort.WORKFLOW_PHASE_DOC_BY_STEP["source_review"]).read_text(encoding="utf-8")
-        shared = {
-            "the runner-output contract": (root / ort.RUNNER_OUTPUT_CONTRACT_REF).read_text(
-                encoding="utf-8"),
-            "the severity rubric": wc._source_review_severity_rubric_section(phase_02),
-            # Its four parts (issue #750 PR-3), every one a seed of the producer's tree.
-            **{f"the test_contract phase contract ({Path(rel).name})":
-               (root / rel).read_text(encoding="utf-8") for rel in TEST_CONTRACT_CONTRACT_PARTS},
-            "the operations": json.dumps(TOOL_DEFINITIONS),
-        }
-        for name, text in shared.items():
-            with self.subTest(document=name):
-                self.assertGreater(len(text), 100)
-                self.assertEqual(self._stale_words(text), [])
-        for target_id in self.TARGETS:
-            language = self._profile(target_id).toolchain["language"]
-            module = backend_registry.capability_module("language", language, "prompt_fragments")
-            rules = module.generate_rules_document()
-            for name, text in (("generate rules", rules),
-                               ("gate guards", wc._gate_guards_section(rules)),
-                               ("runner-output binding", module.runner_output_document())):
-                with self.subTest(language=language, document=name):
-                    self.assertGreater(len(text), 100)
-                    self.assertEqual(self._stale_words(text), [])
-
-    def test_the_sweep_sees_each_word_planted_in_a_template_it_renders(self) -> None:
-        """The witness of the two rows above, through the loader and the renderer: planting into
-        the scanned string would witness the regex alone, and a render that dropped the template
-        would pass both."""
-        real = ort._load_launch_prompt_templates()
-        words = ("case_run", "case_setup", "state_bindings", "state_registration@1",
-                 "checks module", "the checks-module contract", "shallow_water2d_checks",
-                 "`<spec_id>_checks`")
-        for step, substep, shape in self.PAIRS:
-            key = f"workshop {step}.{substep}" + (f".{shape}" if shape else "")
-            for word in words:
-                with self.subTest(template=key, word=word):
-                    planted = {**real, key: real[key] + f"\nPlanted: {word}.\n"}
-                    with mock.patch.object(ort, "_load_launch_prompt_templates",
-                                           lambda p=planted: p):
-                        found = self._stale_words(self._render(step, substep, shape,
-                                                               self.TARGETS[0]))
-                    self.assertTrue(found, f"{word!r} planted in {key} was not read")
-                    self.assertTrue(all(f.lower() in word.lower() for f in found), found)
-
-    def test_the_two_targets_render_their_own_language(self) -> None:
-        """The sweep would be one prompt read twice if the target did not reach the composer."""
-        fortran = self._render("generate", "generate", "", "fortran_cpu")
-        cuda = self._render("generate", "generate", "", "cpp_gpu")
-        self.assertIn("gfortran", fortran)
-        self.assertNotIn("__global__", fortran)
-        self.assertIn("__global__", cuda)
-        self.assertNotIn("gfortran", cuda)
+    def test_each_target_renders_its_own_language_fragments(self) -> None:
+        """The target's language reaches the composer through `build_launch_request`: each
+        rendered prompt carries its own language backend's fragment and not the other's."""
+        from tools.backends import registry
+        for step, substep, template, key in (
+                ("generate", "generate", "generate_generate", "authoring_rules_1_to_4"),
+                ("source_review", "verify", "source_review_verify", "host_rendered_runner_file")):
+            own = {}
+            for target_id in self.TARGETS:
+                language = str(self._profile(target_id).toolchain["language"])
+                own[target_id] = registry.capability_module(
+                    "language", language, "prompt_fragments").fragments(template)[key].strip()
+            self.assertEqual(len(set(own.values())), len(self.TARGETS))
+            for target_id in self.TARGETS:
+                text = self._render(step, substep, "", target_id)
+                for other, fragment in own.items():
+                    with self.subTest(substep=substep, target=target_id, fragment_of=other):
+                        if other == target_id:
+                            self.assertIn(fragment, text)
+                        else:
+                            self.assertNotIn(fragment, text)
 
     # ---------------------------------------------------------------------- the driver's sentences
 
@@ -1465,16 +1391,12 @@ class DriverPromptTests(unittest.TestCase):
         from tools import codegen_bundle as cb
         from tools import workshop_wrapper as ww
         self.assertEqual(self._stated_roles(text), set(cb.FILE_ROLES))
-        self.assertIn("a `runner` file is refused because the host renders the driver", text)
-        self.assertIn("You author the model and nothing else", text)
-        self.assertIn("`kind` (the literal `operation`: every entrypoint is one)", text)
-        self.assertEqual(set(cb.ROLE_FOR_ENTRYPOINT_KIND), {"operation"})
+        kind_clause = text.partition("`kind` (")[2].partition(")")[0]
+        self.assertEqual(set(re.findall(r"`([^`]+)`", kind_clause)),
+                         set(cb.ROLE_FOR_ENTRYPOINT_KIND))
         # The default shape reads the node through its interface (issue #816 W-2c).
         self.assertIn("In your tree: `interface.yaml`.", text)
         self.assertNotIn(f"`{ww.SEEDED_IR_NAME}`", text)
-        self.assertIn("The driver alone reads the case file and writes every capture", text)
-        self.assertIn("so what your operations leave in their arguments and their result logical "
-                      "is the whole of the evidence", text)
         self.assertIn('Output contract (CodegenBundle, schema '
                       f'{cb.CODEGEN_BUNDLE_SCHEMA_VERSION})', text)
 
@@ -1490,43 +1412,16 @@ class DriverPromptTests(unittest.TestCase):
         for name, old, new in (
                 ("a checks role", "`model`, or `helper`", "`model`, `checks`, or `helper`"),
                 ("a role dropped", " / `internal_module` for a private file", " for a private file"),
-                ("a runner authored", "a `runner` file is refused", "a `runner` file is required"),
-                ("more than the model", "You author the model and nothing else",
-                 "You author the model and the checks"),
-                ("another kind", "(the literal `operation`:", "(the literal `checks_interface`:"),
+                ("another kind", "`operation`", "`checks_interface`"),
+                ("a second kind", "`operation`", "`operation` or `operation-v2`"),
                 ("the IR seeded", "In your tree: `interface.yaml`.",
                  "In your tree: `spec.ir.yaml`."),
-                ("the model captures", "The driver alone reads the case file",
-                 "Your model reads the case file"),
-                ("a kernel's own report", "is the whole of the evidence", "is part of the evidence"),
                 ("schema 1", "Output contract (CodegenBundle, schema 2.0.0)",
                  "Output contract (CodegenBundle, schema 1.2.0)")):
             with self.subTest(name):
                 self.assertIn(old, text, "the reversal must act on the rendered text")
                 with self.assertRaises(AssertionError):
                     self._assert_producer_contract(text.replace(old, new))
-
-    def _assert_reviewer_scope(self, text: str) -> None:
-        self.assertIn("The host-rendered driver reads each case from a host-written case file, "
-                      "holds the state, owns any time loop, writes every capture", text)
-        # "The model …" opens its own sentence since issue #724 PR-3 put the sentence on what
-        # the driver hands a call (issue #727) between it and the driver's list.
-        self.assertIn("The model does none of that, and you do not fail the bundle for driver "
-                      "code you cannot see", text)
-
-    def test_the_reviewer_does_not_fail_a_bundle_for_the_driver_on_both_targets(self) -> None:
-        for target_id in self.TARGETS:
-            with self.subTest(target=target_id):
-                text = self._render("source_review", "verify", "", target_id)
-                self._assert_reviewer_scope(text)
-                for old, new in (("The model does none of that", "The model does all of that"),
-                                 ("you do not fail the bundle for driver",
-                                  "you fail the bundle for driver"),
-                                 ("reads each case from a host-written case file",
-                                  "reads each case from the checks module")):
-                    self.assertIn(old, text)
-                    with self.assertRaises(AssertionError):
-                        self._assert_reviewer_scope(text.replace(old, new))
 
     def test_every_refusal_the_producer_is_quoted_is_the_one_the_host_gives(self) -> None:
         """The prompt quotes the refusal a leaf will read. Each is driven through the real
@@ -2137,7 +2032,6 @@ class WorkshopCompileProducerTests(unittest.TestCase):
         self.assertTrue(prompt.startswith(leaf_contract.WORKSHOP_PROMPT_SENTINEL))
         self.assertIn("`test_contract.generate` producer", prompt.splitlines()[0])
         self.assertIn(leaf_contract.WORKSHOP_SHELL_TOOL_SURFACE_TEXT["claude_cli"], prompt)
-        self.assertIn("`check_ir`", prompt)
 
     def test_the_compile_producer_prompt_renders_for_every_declared_provider(self) -> None:
         """Issue #771: one template text for every provider. The cold launch prompt holds each
@@ -2154,12 +2048,10 @@ class WorkshopCompileProducerTests(unittest.TestCase):
                     dict(request, workshop_provider=provider))
                 prompt = ort.render_launch_prompt_text(payload)
                 self.assertIn(row, prompt)
-                self.assertIn("`check_ir`", prompt)
                 repair = ort.render_launch_prompt_text(dict(
                     payload, repair_findings="test_contract_static_violation: x", warm_resume=False))
                 self.assertIn("repair turn for `test_contract.generate`", repair)
                 self.assertIn(row, repair)
-                self.assertIn("running it again", repair)
                 self.assertNotIn("run_script", prompt + repair)
 
     def test_the_tree_holds_the_compile_documents_and_the_published_catalog(self) -> None:

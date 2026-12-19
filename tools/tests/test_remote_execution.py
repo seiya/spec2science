@@ -950,6 +950,9 @@ class RefusalTests(unittest.TestCase):
         self._refused("remove the collected job directory", SHIM_SSH_FAIL="rm -rf")
 
     def test_a_job_that_outlives_its_local_bound_is_refused(self) -> None:
+        """Takes about 2 s and stays in the default suite: the bound is the command's
+        `timeout_sec`, which the request refuses below 1, plus `TRANSPORT_GRACE_SEC`. A grace
+        of 0.5 s made this row fail under load (PR #859, review round 1), so 1 + 1 is the floor."""
         cmd = self.h.command("run", ("true",), timeout=1)
         with mock.patch.object(rx, "TRANSPORT_GRACE_SEC", 1), \
                 mock.patch.object(rx, "KILL_AFTER_SEC", 0):

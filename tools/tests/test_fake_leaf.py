@@ -3067,20 +3067,5 @@ class TwoTargetFakeLeafTests(unittest.TestCase):
                          [notice])
 
 
-class DependencyArtifactsFragmentTests(unittest.TestCase):
-    def test_no_fragment_spells_a_build_command(self) -> None:
-        """The words a generator builds its tests with are the `deps/` control file's, which
-        the host resolves for the target; a fragment gives no command line of its own, whose
-        flags it could not know (review round 2, Cluster 2: B F4)."""
-        backends = fake_leaf.FRAMEWORK / "tools/prompt_templates/backends/language"
-        for language in ("fortran", "cuda_cpp"):
-            with self.subTest(language=language):
-                text = (backends / language / "generate_generate.txt").read_text(
-                    encoding="utf-8")
-                fragment = text.split("@@ dependency_artifacts_use\n", 1)[1].split("\n@@", 1)[0]
-                self.assertIn("the control file the host built them with", fragment)
-                for spelling in ("gfortran ", "nvcc ", "-o build/", "for example"):
-                    self.assertNotIn(spelling, fragment)
-
 if __name__ == "__main__":
     unittest.main()

@@ -431,10 +431,9 @@ class WorkshopRecordLaunchTests(_Env):
         self.assertIn("workshop generate.gate", str(ctx.exception))
         with self.assertRaises(ValueError) as ctx:
             ort._validate_launch_request_payload(req)
-        self.assertIn("leaf_mode=workshop is only valid for (build, diagnose), "
-                      "(generate, diagnose), (generate, generate), "
-                      "(source_review, confirm), (source_review, diagnose), (source_review, verify), (test_contract, diagnose), (test_contract, dispute), (test_contract, generate), (test_contract, verify), "
-                      "(validate, diagnose);", str(ctx.exception))
+        # The pair list it names is derived from `WORKSHOP_LAUNCH_PAIRS` and pinned by
+        # `test_leaf_wiring.test_the_pair_refusal_names_the_pairs_that_are_admissible_now`.
+        self.assertIn("leaf_mode=workshop is only valid for", str(ctx.exception))
 
     def test_a_workshop_diagnose_request_is_a_reading_launch(self) -> None:
         """The pair this row's predecessor refused (issue #534 PR-J4-a): a workshop diagnose

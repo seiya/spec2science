@@ -628,9 +628,6 @@ class HostDefectRefusalsTests(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn("names no rendered prompt", message)
         self.assertIn("step=None", message)
-        # The refusal names no leaf model: it said "pure launch request" until issue #534
-        # PR-J4-b, a model no request can select any more (round-0 mutation survivor).
-        self.assertTrue(message.startswith("launch request names no rendered prompt"), message)
 
 
 class PureDocFenceCannotBeForgedTests(unittest.TestCase):

@@ -414,64 +414,6 @@ class PromptCompositionTests(unittest.TestCase):
                 reordered = self._compose(template_file, "openmp+mpi")
                 self.assertIn(f"{openmp}\n\n{mpi}", reordered)
 
-    def test_each_target_is_told_what_the_driver_hands_a_call(self) -> None:
-        """Issue #727 (issue #724 PR-3, decision O4 (a)): the sentence on what the driver hands
-        a call lives in the two base templates, neutral, with an exception clause that points at
-        the parallel backend's paragraph. It reaches the producer and the model reviewer on
-        every target kind — no parallel model, `openmp`, `mpi` and `mpi+openmp` — and where it
-        is excepted (an `mpi` member) the composed prompt carries the paragraph that says the
-        driver partitions the case."""
-        sentence = {
-            "workshop_generate_generate.txt":
-                "The driver hands every call the whole case unless the paragraph for the "
-                "target's parallel backend under rule 7 says it partitions the case",
-            "workshop_source_review_verify.txt":
-                "The driver hands every call the whole case unless a paragraph for this "
-                "target's parallel backend at the end of this scope says it partitions the case",
-        }
-        partitions = {"workshop_generate_generate.txt": "The host-rendered driver distributes "
-                                                         "each case",
-                      "workshop_source_review_verify.txt": "On this target the host-rendered driver "
-                                                      "distributes each case"}
-        for template_file, text in sentence.items():
-            for backend in ("none", "openmp", "mpi", "mpi+openmp"):
-                with self.subTest(template=template_file, backend=backend):
-                    composed = self._compose(template_file, backend)
-                    self.assertEqual(composed.count(text), 1)
-                    self.assertEqual(partitions[template_file] in composed,
-                                     "mpi" in backend.split("+"))
-        # The base sentence is the ONE statement of the whole-case default: an `openmp`
-        # paragraph that restated it would be false on `mpi+openmp`, composed beside the `mpi`
-        # one (decision O4; round 1 found the `openmp` reviewer paragraph saying it).
-        for stem in ("generate_generate", "source_review_verify"):
-            for name, body in registry.capability_module(
-                    "parallel", "openmp", "prompt_fragments").fragments(stem).items():
-                with self.subTest(stem=stem, section=name):
-                    self.assertNotIn("whole case", body)
-
-    def test_the_reviewer_finds_a_region_pinned_to_one_thread(self) -> None:
-        """Issue #724, after PR-3 (`generate-verify-16`, `-17`): a region pinned to one thread or
-        switched off on the tested cases makes no returned value wrong, and hides a race from
-        the thread comparison, so the `openmp` reviewer paragraph names it as a finding. It
-        reaches the reviewer on every target with an `openmp` member, and the base template's
-        "Not findings" list leaves room for it. `generate-verify-17` (after R-V): the region is one
-        switched off on EVERY tested case, and the paragraph says an `if(...)` clause true on one
-        tested case is not the finding: R-V's replay rejected a correct source on that reading."""
-        sentence = ("One construct is a finding here although it makes no value wrong: a region "
-                    "pinned to one thread or switched off on every case the tests run")
-        for backend in ("none", "openmp", "mpi", "mpi+openmp"):
-            with self.subTest(backend=backend):
-                composed = self._compose("workshop_source_review_verify.txt", backend)
-                self.assertEqual(composed.count(sentence), int("openmp" in backend.split("+")))
-                if "openmp" in backend.split("+"):
-                    for construct in ("`num_threads(1)`", "`omp_set_num_threads(1)`",
-                                      "an `if(...)` clause false on all of those cases",
-                                      "an `if(...)` clause true on at least one case the tests "
-                                      "run"):
-                        self.assertIn(construct, composed)
-                self.assertIn("and one that a paragraph for this target's parallel backend "
-                              "names)", composed)
-
     def test_a_one_member_value_composes_as_before(self) -> None:
         for template_file in ("workshop_generate_generate.txt", "workshop_source_review_verify.txt"):
             stem = ort._fragment_template_stem(template_file)

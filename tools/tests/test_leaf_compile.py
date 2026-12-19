@@ -1524,11 +1524,9 @@ class PureCompileFailDeclarationTests(_Fixture):
         of which is the seed of the context key the name stands for."""
         tpl = (Path(ort.__file__).resolve().parent / "prompt_templates"
                / "workshop_test_contract_generate.txt").read_text(encoding="utf-8")
-        head = ("the input at fault, which is one of these names and nothing else (they name "
-                "the seed documents whose labels follow below, in the order the labels appear, "
-                "then the catalog): ")
-        self.assertEqual(tpl.count(head), 1)
-        statement = tpl.split(head, 1)[1].split(";", 1)[0]
+        heads = re.findall(r"the input at fault[^:]*: ", tpl)
+        self.assertEqual(len(heads), 1)
+        statement = tpl.split(heads[0], 1)[1].split(";", 1)[0]
         self.assertLess(len(statement), 400, "the reader ran past the enumeration")
         listed = re.findall(r"`([a-z0-9_]+)`", statement)
         self.assertEqual(tuple(listed), wc.Conductor._compile_fail_inputs())
@@ -1537,7 +1535,6 @@ class PureCompileFailDeclarationTests(_Fixture):
         named = re.findall(r"^In your tree: `([^`]+)`\.$", tpl, flags=re.MULTILINE)
         self.assertEqual(tuple(by_name[n] for n in named) + ("published_operations",),
                          tuple(listed))
-        self.assertIn("(the published-operations catalog in `DEPENDENCIES.md`)", statement)
 
     def test_the_inputs_are_the_inlined_documents_plus_the_catalog(self) -> None:
         names = wc.Conductor._compile_fail_inputs()
