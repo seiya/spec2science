@@ -26196,10 +26196,10 @@ class ProblemsDependencyKeyTests(unittest.TestCase):
         the tables."""
         import tools.orchestration_runtime as ort
         # The allowed keys are the paired ones plus the non-node ones (issue #644:
-        # `libraries`), disjoint.
+        # `libraries`; issue #865: `physics`), disjoint.
         self.assertEqual({k for k, _f in ort._DEPS_KEY_KIND_FIELDS} | ort._DEPS_NON_NODE_KEYS,
                          set(ort._DEPS_YAML_ALLOWED_KEYS))
-        self.assertEqual(ort._DEPS_NON_NODE_KEYS, {"libraries"})
+        self.assertEqual(ort._DEPS_NON_NODE_KEYS, {"libraries", "physics"})
         self.assertFalse({k for k, _f in ort._DEPS_KEY_KIND_FIELDS} & ort._DEPS_NON_NODE_KEYS)
         self.assertIn(("problems", "problem_id"), ort._DEPS_KEY_KIND_FIELDS)
         self.assertNotIn("problems", ort._DEPS_YAML_REQUIRED_KEYS)
