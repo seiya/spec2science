@@ -2264,7 +2264,8 @@ def _read_yaml(path: Path) -> Any:
     #     DELETES the offending bytes, so an IR whose invalid byte sits in a comment sanitizes into
     #     a clean document and CERTIFIES. An artifact that is not valid UTF-8 must fail, not be
     #     silently rewritten.
-    #   - RecursionError (a pathologically nested document) is not a YAMLError either.
+    #   - RecursionError (a pathologically nested document, under PyYAML's own parser; libyaml's
+    #     parses far deeper) is not a YAMLError either.
     #
     # PARSED ONCE PER TEXT. One `validate_test_contract_ir_dir` reads the same `spec.ir.yaml` about 16
     # times, one gate after another, and the parse is the cost: measured 2026-11-11 on the
@@ -2277,9 +2278,10 @@ def _read_yaml(path: Path) -> Any:
     # `!!set` is rebuilt by the copy, so its iteration order may differ from a fresh parse's (as
     # it already differs between processes; the tree holds no `!!set`). Should the copy raise
     # `RecursionError`, the text is parsed afresh instead, so a document that parses is never
-    # refused by the cache. Observed under libyaml's parser: a list nested about 600 levels or
-    # more parses and cannot be copied (measured 2026-12-19); under PyYAML's own the parse
-    # raised `RecursionError` first, and a review on Python 3.10 found no such document.
+    # refused by the cache. Observed under libyaml's parser: with the default recursion limit
+    # (1000) a list nested about 500 levels or more parses and cannot be copied (490 is stored,
+    # 500 is not; measured 2026-12-19); PyYAML's own parser raises `RecursionError` from the same
+    # depth, so under it the parse failed first.
     # Only a successful parse is stored, so every error above and below is raised on
     # every read. The loader is `yaml_cache.SAFE_LOADER`, the one every host reader of the same
     # IR (`primary_evidence`, `workflow_conductor`) parses with, and a gate must judge the
