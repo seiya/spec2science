@@ -1389,8 +1389,9 @@ class DriverPromptTests(unittest.TestCase):
         from tools import codegen_bundle as cb
         from tools import workshop_wrapper as ww
         self.assertEqual(self._stated_roles(text), set(cb.FILE_ROLES))
-        self.assertIn("`kind` (the literal `operation`: every entrypoint is one)", text)
-        self.assertEqual(set(cb.ROLE_FOR_ENTRYPOINT_KIND), {"operation"})
+        kind_clause = text.partition("`kind` (")[2].partition(")")[0]
+        self.assertEqual(set(re.findall(r"`([a-z_]+)`", kind_clause)),
+                         set(cb.ROLE_FOR_ENTRYPOINT_KIND))
         # The default shape reads the node through its interface (issue #816 W-2c).
         self.assertIn("In your tree: `interface.yaml`.", text)
         self.assertNotIn(f"`{ww.SEEDED_IR_NAME}`", text)
