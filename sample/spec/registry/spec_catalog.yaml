@@ -56,6 +56,28 @@ specs:
     deps_path: spec/problem/dynamics/shallow_water/shallow_water2d_channel_subcycled/deps.yaml
     official_releases: []
 
+  - spec_kind: problem
+    spec_id: shallow_water2d_rusanov_p0_ssprk2
+    spec_version: 0.1.0
+    status: controlled_draft
+    domain: dynamics
+    family: shallow_water
+    controlled_spec_path: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_ssprk2/controlled_spec.md
+    tests_path: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_ssprk2/tests.md
+    deps_path: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_ssprk2/deps.yaml
+    official_releases: []
+
+  - spec_kind: problem
+    spec_id: shallow_water2d_rusanov_p0_rk4
+    spec_version: 0.1.0
+    status: controlled_draft
+    domain: dynamics
+    family: shallow_water
+    controlled_spec_path: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/controlled_spec.md
+    tests_path: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/tests.md
+    deps_path: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/deps.yaml
+    official_releases: []
+
   - spec_kind: component
     spec_id: dynamics_advdiff_flux_1d_upwind_center2
     spec_version: 0.5.0
@@ -220,6 +242,16 @@ specs:
     official_releases: []
 
   - spec_kind: profile
+    spec_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
+    spec_version: 0.1.0
+    status: controlled_draft
+    domain: dynamics
+    family: shallow_water
+    controlled_spec_path: spec/profile/dynamics/shallow_water/dynamics_shallow_water_profile_2d_rusanov_p0_rk4/controlled_spec.md
+    deps_path: spec/profile/dynamics/shallow_water/dynamics_shallow_water_profile_2d_rusanov_p0_rk4/deps.yaml
+    official_releases: []
+
+  - spec_kind: profile
     spec_id: dynamics_shallow_water_profile_2d_channel_p0_rk4
     spec_version: 0.3.0
     status: controlled_draft
@@ -282,3 +314,11 @@ specs:
     tests_path: spec/infrastructure/infra/harness/harness_fortran_cpu_netcdf/tests.md
     deps_path: spec/infrastructure/infra/harness/harness_fortran_cpu_netcdf/deps.yaml
     official_releases: []
+
+# Physics revisions (docs/SPEC.md requirement 19, issue #865): not nodes; a method pins one in
+# its deps.yaml `dependencies.physics`.
+physics:
+  - physics_id: shallow_water2d
+    revision: 1
+    physics_path: spec/physics/dynamics/shallow_water/shallow_water2d/r1/physics.md
+    tests_path: spec/physics/dynamics/shallow_water/shallow_water2d/r1/tests.md
