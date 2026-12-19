@@ -97,10 +97,17 @@ class PinTests(_Repo):
                     physics.resolve(self.repo, _SPEC)
 
     def test_a_catalog_list_of_another_shape_is_refused(self) -> None:
-        for block in ("physics: {}\n", "physics:\n  - {physics_id: p, revision: 1}\n"):
+        entry = ("physics_id: p, revision: 1, physics_path: spec/physics/d/f/p/r1/physics.md,"
+                 " tests_path: spec/physics/d/f/p/r1/tests.md")
+        for block, needle in (
+                ("physics: {}\n", "must be a list"),
+                ("physics:\n  - {physics_id: p, revision: 1}\n", "entries are mappings"),
+                (f"physics:\n  - {{{entry}, sha256: x}}\n", "entries are mappings"),
+                (f"physics:\n  - {{{entry.replace('revision: 1', 'revision: 0')}}}\n",
+                 "entries are mappings")):
             with self.subTest(block=block):
                 self.catalog(block)
-                with self.assertRaises(physics.PhysicsPinError):
+                with self.assertRaisesRegex(physics.PhysicsPinError, needle):
                     physics.resolve(self.repo, _SPEC)
 
     def test_the_key_names_no_closure_node(self) -> None:

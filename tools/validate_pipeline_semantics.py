@@ -2615,10 +2615,10 @@ def _experiment_cases_line_violations(tests_path: Path | None, ir: dict) -> list
         m = TEST_EXPERIMENT_CASES_LINE.match(raw.strip())
         if not m:
             continue
-        experiment, eq, rhs = m.group(1).replace("`", "").strip().rstrip(".").partition("=")
+        experiment, _eq, rhs = m.group(1).replace("`", "").strip().rstrip(".").partition("=")
         experiment = experiment.strip()
         named = [c.strip() for c in rhs.split(",")]
-        if not (eq and _EXPERIMENT_ID_RE.match(experiment) and all(
+        if not (_EXPERIMENT_ID_RE.match(experiment) and all(
                 CASE_ID_TOKEN_RE.match(c) for c in named) and len(set(named)) == len(named)):
             v.append(f"(t) tests.md line {n}: `experiment_cases:` {m.group(1)!r} is not "
                      "`<experiment_id> = <case_id>[, <case_id>...]` with distinct case ids "
