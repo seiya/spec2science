@@ -10409,16 +10409,14 @@ class Conductor:
                     if isinstance(graph, dict) else [])
         # A method node's physics revision (issue #865), the part of the seeded specification
         # in front of the method's: an edit of either file asks again.
+        # The host's text around the two parts is part of what the decider reads (the rule
+        # that the physics part governs among it), so its digest is a member too. A pin that
+        # does not resolve does not reach here: the dispute context's assembly raises first.
         from tools import physics
-        from tools.orchestration_runtime import SpecCatalogCorruption
-        physics_digests: dict[str, Any]
-        try:
-            pin = physics.resolve(self.repo_root, refs.spec_path)
-        except (physics.PhysicsPinError, SpecCatalogCorruption):
-            physics_digests = {"physics": None, "physics_tests": None}
-        else:
-            physics_digests = ({"physics": digest(pin.physics_path),
-                                "physics_tests": digest(pin.tests_path)} if pin else {})
+        pin = physics.resolve(self.repo_root, refs.spec_path)
+        physics_digests = ({"physics": digest(pin.physics_path),
+                            "physics_tests": digest(pin.tests_path),
+                            "physics_seed": physics.seed_text_digest()} if pin else {})
         return {
             "test": tests, "predicates": predicates, "cases": cases,
             # What gives a predicate's names their meaning: how the cases are driven, and the

@@ -253,11 +253,18 @@ class DisputeDigestTests(_Repo):
                 self.assertEqual(item[key], hashlib.sha256(
                     (self.repo / "spec/physics/d/f/p/r1" / rel).read_bytes()).hexdigest())
 
+    def test_the_host_s_seed_text_moves_the_item(self) -> None:
+        before = self._item()
+        self.assertEqual(before["physics_seed"], physics.seed_text_digest())
+        with mock.patch.object(physics, "ASSEMBLED_SPEC_PREAMBLE", "other"):
+            self.assertNotEqual(self._item()["physics_seed"], before["physics_seed"])
+
     def test_a_node_that_pins_none_has_no_such_item(self) -> None:
         self.pin(None)
         item = self._item()
         self.assertNotIn("physics", item)
         self.assertNotIn("physics_tests", item)
+        self.assertNotIn("physics_seed", item)
 
 
 class ExperimentCasesGateTests(unittest.TestCase):
