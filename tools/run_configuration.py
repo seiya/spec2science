@@ -2,7 +2,7 @@
 """Run a person-written configuration on a node's certified binary (issue #632, system tier
 Part 2): a certified case as the base, with some of its numeric `inputs` overridden.
 
-  python3 tools/run_configuration.py <spec_ref> --target <target_id> --config <file>
+  python3 tools/run_configuration.py [<spec_ref>] --target <target_id> --config <file>
       --out <dir> [--restart-from <capture>] [--timeout-sec <N>]
 
 Operator-only. The workflow never invokes it, no leaf runs, and no verdict is reached: a run
@@ -15,8 +15,28 @@ The configuration file (YAML)::
       grid.nx: 64
       physics.nu: 2.0e-3
 
+or, for a method of a physics revision (issue #865, `docs/SPEC.md` requirement 19), the
+method form, which takes no `spec_ref` (the method names the node) and no `base_case`::
+
+    physics: {physics_id: <id>, revision: <N>}
+    experiment: <experiment_id of the revision's shared profile>
+    method: <spec_id of a method node>
+    case: <case_id>              # required only when the experiment maps more than one case
+    inputs: ...                  # as above
+
 What it does, in order (each refusal exits 2 before anything runs):
 
+0. On the method form, resolves the base case: the method's `deps.yaml` must pin the requested
+   physics revision (`dependencies.physics`, resolved against the catalog as a run of the
+   workflow resolves it), and the base case is the case its `tests.md` maps the experiment to
+   (`experiment_cases:`), or the named `case` among the cases it maps. Refused: a method
+   that pins no revision or another one, an experiment it maps no case to, a `case` it does
+   not map the experiment to, and no `case` where it maps more than one. The pin, the
+   method's `tests.md` and `physics.md` are what the certification selected in step 1 was
+   keyed on (`deps.yaml` and `tests.md` are in TestContract's key, `physics.md` in
+   TestContract's, Generate's and SourceReview's, and selecting a Validate output selects each
+   phase above it under its current key), so a file edited since leaves the method with no
+   certified output, refused there.
 1. Resolves the node's certified `Validate` output on the target with the workflow's own
    resolver (`DerivationResolver.select(node_key, "validate")`) and refuses when there is none,
    naming the resolver's reason. It does not fall back to "the latest passed pipeline". The
@@ -54,8 +74,9 @@ What it does, in order (each refusal exits 2 before anything runs):
    point of the base case, or its final capture, as the target's capture store lays them out
    under `<prev>/raw/state_snapshots/`) must sit in an output directory of
    this tool whose `run_record.json` names the same node, target, IR, binary and
-   configuration, and whose case file, its `restart.*` keys aside, is this run's evaluated case
-   file. The IR's own continuation cases play no part.
+   configuration (on the method form the same selection, its `method` but `physics_path`: a
+   run of one form does not continue a run of the other), and whose case file, its
+   `restart.*` keys aside, is this run's evaluated case file. The IR's own continuation cases play no part.
    The capture is refused by the continuation writer's own refusals (`write_continuation_
    inputs`: its `step`, every restart variable present with the evaluated extents and finite,
    a finite time); `K` must be at least 1 and, where `n_step` is host data, below it; where
@@ -65,7 +86,10 @@ What it does, in order (each refusal exits 2 before anything runs):
    time and every restart variable equal to the capture's) must hold, or the run fails.
 5. `<out>` must be new or empty and outside `workspace/`. `<out>/run_record.json` is written
    before the run (status `running`) and again after it: the node key, the target, the
-   selected ids, the binary's sha256, the configuration verbatim, the restart source with its
+   selected ids, the binary's sha256, the configuration verbatim with the base case run, on
+   the method form the selection (`method`: the physics pin, the path and sha256 of
+   `physics.md` — the revision number does not bind its content —, the method, the
+   experiment and the case; null on the other form), the restart source with its
    sha256 and step, the command, the launch environment the tool set over its own, the exit
    status, the final capture's step and the kernel's outcome, the start check, and the
    statement that the run certifies nothing. A run that did not reach its end (a non-zero
@@ -127,6 +151,25 @@ class ConfigurationRefused(Exception):
     """A refusal before anything ran; the message names what and why."""
 
 
+class MethodRequest(NamedTuple):
+    """The method form of a configuration: a method of a physics revision run on one
+    experiment."""
+    physics_id: str
+    revision: int
+    experiment: str
+    method: str
+    case: str | None
+
+
+class Configuration(NamedTuple):
+    """A configuration file read: `base_case` (None on the method form until it is resolved),
+    the overrides, the file's text and the method form (None on the other)."""
+    base_case: str | None
+    overrides: dict[str, Any]
+    text: str
+    method: MethodRequest | None
+
+
 class Terminated(BaseException):
     """The tool received SIGTERM or SIGHUP while the binary ran (`_run`): the binary's process
     group was killed and the record says so."""
@@ -184,22 +227,58 @@ def _is_real(value: Any) -> bool:
 
 # ----------------------------------------------------------------------------- configuration
 
-def read_configuration(path: Path) -> tuple[str, dict[str, Any], str]:
-    """(base_case, overrides, the file's text) of a configuration file; refuses any other
-    shape. Each override value must be an integer or a finite real (YAML spelling)."""
+_METHOD_KEYS = frozenset({"physics", "experiment", "method"})
+
+
+def _method_request(path: Path, doc: dict[str, Any]) -> MethodRequest:
+    """The method form's request; refuses a value of another shape."""
+    pin = doc["physics"]
+    if not (isinstance(pin, dict) and set(pin) == {"physics_id", "revision"}
+            and isinstance(pin["physics_id"], str) and pin["physics_id"]
+            and _is_int(pin["revision"]) and pin["revision"] >= 1):
+        raise ConfigurationRefused(
+            f"--config {path}: physics must be `{{physics_id: <id>, revision: <positive "
+            f"integer>}}`, as a method's deps.yaml pins it; got {pin!r}")
+    names = {}
+    for key in ("experiment", "method", "case"):
+        value = doc.get(key)
+        if key == "case" and value is None:
+            continue
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigurationRefused(f"--config {path}: {key} must be a non-empty string")
+        names[key] = value.strip()
+    if "/" in names["method"]:
+        raise ConfigurationRefused(
+            f"--config {path}: method {names['method']!r} must be a spec_id, not a path")
+    # The id is compared with the pin as `physics.parse_pin` reads it: verbatim.
+    return MethodRequest(pin["physics_id"], pin["revision"], names["experiment"],
+                         names["method"], names.get("case"))
+
+
+def read_configuration(path: Path) -> Configuration:
+    """A configuration file read; refuses any other shape. Each override value must be an
+    integer or a finite real (YAML spelling)."""
     try:
         text = path.read_text(encoding="utf-8")
         doc = yaml_cache.safe_load(text)
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise ConfigurationRefused(f"--config {path}: unreadable: {exc}") from None
-    if not isinstance(doc, dict) or not set(doc) <= {"base_case", "inputs"} \
-            or "base_case" not in doc:
+    keys = set(doc) if isinstance(doc, dict) else None
+    if keys is not None and _METHOD_KEYS <= keys <= _METHOD_KEYS | {"case", "inputs"}:
+        method: MethodRequest | None = _method_request(path, doc)
+        base = None
+    elif keys is not None and "base_case" in keys and keys <= {"base_case", "inputs"}:
+        method = None
+        base = doc["base_case"]
+        if not isinstance(base, str) or not base.strip():
+            raise ConfigurationRefused(f"--config {path}: base_case must be a case id")
+        base = base.strip()
+    else:
         raise ConfigurationRefused(
-            f"--config {path}: a mapping of `base_case` and, optionally, `inputs` is expected; "
+            f"--config {path}: a mapping of `base_case` and, optionally, `inputs` is expected, "
+            "or a mapping of `physics`, `experiment`, `method` and, optionally, `case` and "
+            "`inputs`; "
             f"got {sorted(doc) if isinstance(doc, dict) else type(doc).__name__}")
-    base = doc["base_case"]
-    if not isinstance(base, str) or not base.strip():
-        raise ConfigurationRefused(f"--config {path}: base_case must be a case id")
     overrides = doc.get("inputs")
     if overrides is None:
         overrides = {}
@@ -222,7 +301,7 @@ def read_configuration(path: Path) -> tuple[str, dict[str, Any], str]:
             raise ConfigurationRefused(
                 f"--config {path}: inputs.{key} is {value!r}, not an integer or a finite real"
                 + hint)
-    return base.strip(), dict(overrides), text
+    return Configuration(base, dict(overrides), text, method)
 
 
 def _leaf(inputs: Any, dotted: str) -> tuple[dict[str, Any], str] | None:
@@ -348,6 +427,68 @@ def read_input_paths(ir: dict[str, Any], case: dict[str, Any], payload: dict[str
 
 # ----------------------------------------------------------------------------- selection
 
+def resolve_method(repo_root: Path, req: MethodRequest) -> tuple[str, str, dict[str, Any]]:
+    """(the method's spec_id, as `select_certified` takes it, the base case, the record's `method` member) of the method
+    form (module docstring, step 0)."""
+    from tools import physics
+    from tools.orchestration_runtime import SpecCatalogCorruption
+    from tools.validate_pipeline_semantics import experiment_case_map
+    from tools.workflow_conductor import resolve_node
+
+    try:
+        _node_key, spec_ref = resolve_node(repo_root, req.method)
+    except (ValueError, KeyError, OSError) as exc:
+        raise ConfigurationRefused(f"method {req.method!r}: {exc}") from None
+    try:
+        pin = physics.resolve(repo_root, spec_ref)
+    except (physics.PhysicsPinError, SpecCatalogCorruption) as exc:
+        raise ConfigurationRefused(f"method {req.method!r}: {exc}") from None
+    if pin is None:
+        raise ConfigurationRefused(
+            f"{req.method!r} pins no physics revision (its deps.yaml declares no "
+            "`dependencies.physics`), so it is no method: run it with its spec_ref and a "
+            "base_case")
+    if (pin.physics_id, pin.revision) != (req.physics_id, req.revision):
+        raise ConfigurationRefused(
+            f"method {req.method!r} solves physics {pin.physics_id!r} revision {pin.revision} "
+            f"(its deps.yaml), not the requested {req.physics_id!r} revision {req.revision}: "
+            "a method is selected for the revision it pins")
+    tests = Path(repo_root) / spec_ref / "tests.md"
+    try:
+        mapped = experiment_case_map(tests.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError) as exc:
+        raise ConfigurationRefused(f"method {req.method!r}: {tests} is unreadable: {exc}") \
+            from None
+    cases = mapped.get(req.experiment)
+    if cases is None:
+        raise ConfigurationRefused(
+            f"method {req.method!r} maps no case to experiment {req.experiment!r} (the "
+            f"`experiment_cases:` lines of its tests.md map {sorted(mapped)})")
+    if req.case is not None:
+        if req.case not in cases:
+            raise ConfigurationRefused(
+                f"case {req.case!r} is not one method {req.method!r} maps experiment "
+                f"{req.experiment!r} to ({cases})")
+        case = req.case
+    elif len(cases) == 1:
+        (case,) = cases
+    else:
+        raise ConfigurationRefused(
+            f"method {req.method!r} maps experiment {req.experiment!r} to cases {cases}: name "
+            "one with `case:`")
+    try:
+        physics_sha = _sha256(Path(repo_root) / pin.physics_path)
+    except OSError as exc:
+        raise ConfigurationRefused(f"physics {pin.physics_id!r} revision {pin.revision}: "
+                                   f"{pin.physics_path} is unreadable: {exc}") from None
+    record = {"physics_id": pin.physics_id, "revision": pin.revision,
+              "physics_path": pin.physics_path, "physics_sha256": physics_sha,
+              "method": req.method, "experiment": req.experiment, "case": case}
+    # The method's spec_id, not its directory: the selection resolves the same catalog entry
+    # (a directory is resolved by its name, which need not be the spec_id).
+    return req.method, case, record
+
+
 class Selection:
     """The certified output a configuration runs on."""
 
@@ -460,10 +601,20 @@ def _without_restart(payload: Any) -> Any:
     return {k: v for k, v in payload.items() if not k.startswith(RESTART_KEY_PREFIX)}
 
 
+def _selection(method: Any) -> Any:
+    """A record's `method` without `physics_path`: the catalog's spelling of the path is not
+    what was selected (the pin and `physics_sha256` are)."""
+    if not isinstance(method, dict):
+        return method
+    return {k: v for k, v in method.items() if k != "physics_path"}
+
+
 def _check_source_record(prev: Path, sel: Selection, binary_sha: str, base: str,
-                         overrides: dict[str, Any], payload: dict[str, Any]) -> None:
+                         overrides: dict[str, Any], payload: dict[str, Any],
+                         method: dict[str, Any] | None) -> None:
     """The restart source is an earlier run of this tool on the same node, target, IR, binary
-    and configuration, and its case file, its `restart.*` keys aside, is this run's evaluated
+    and configuration — on the method form the same selection (`method`), and of the same form
+    — and its case file, its `restart.*` keys aside, is this run's evaluated
     case file (a continuation admits no other `dt`, and this version no other input)."""
     try:
         rec = json.loads((prev / RUN_RECORD).read_text(encoding="utf-8"))
@@ -485,17 +636,20 @@ def _check_source_record(prev: Path, sel: Selection, binary_sha: str, base: str,
         their_case = None
     mine = {"node_key": sel.node_key, "target_id": sel.profile.target_id,
             "ir_ref": sel.ir_ref, "binary_sha256": binary_sha, "base_case": base,
-            "inputs": overrides, "case_file": _without_restart(payload)}
+            "inputs": overrides, "method": _selection(method),
+            "case_file": _without_restart(payload)}
     theirs = {"node_key": rec.get("node_key"), "target_id": rec.get("target_id"),
               "ir_ref": rec.get("ir_ref"), "binary_sha256": rec.get("binary_sha256"),
               "base_case": cfg.get("base_case") if isinstance(cfg, dict) else None,
               "inputs": cfg.get("inputs") if isinstance(cfg, dict) else None,
+              "method": _selection(rec.get("method")),
               "case_file": _without_restart(their_case)}
     differ = sorted(k for k in mine if mine[k] != theirs[k])
     if differ:
         raise ConfigurationRefused(
             f"--restart-from: the run at {prev} differs from this one in {differ}: a "
-            "continuation runs the same node, target, IR, binary and configuration")
+            "continuation runs the same node, target, IR, binary and configuration, and on the "
+            "method form the same selection")
 
 
 def _host_scalar(payload: dict[str, Any], binding: Any) -> float | None:
@@ -713,7 +867,8 @@ def kept_records(out: Path, base: str, output_format: str) -> dict[str, Any] | N
                        "last_step": last}}
 
 
-def run_configuration(repo_root: Path, spec_ref: str, target_id: str, config: Path, out: Path,
+def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, config: Path,
+                      out: Path,
                       restart_from: Path | None = None, timeout_sec: float | None = None
                       ) -> int:
     """The tool (module docstring). Raises `ConfigurationRefused` before anything runs."""
@@ -726,7 +881,20 @@ def run_configuration(repo_root: Path, spec_ref: str, target_id: str, config: Pa
     )
     repo_root = Path(repo_root).resolve()
     out = _check_out(repo_root, Path(out))
-    base, overrides, config_text = read_configuration(Path(config))
+    cfg = read_configuration(Path(config))
+    overrides, config_text = cfg.overrides, cfg.text
+    method: dict[str, Any] | None = None
+    if cfg.method is not None:
+        if spec_ref is not None:
+            raise ConfigurationRefused(
+                f"spec_ref {spec_ref!r} is given with a configuration of the method form: the "
+                "method names the node")
+        spec_ref, base, method = resolve_method(repo_root, cfg.method)
+    elif spec_ref is None:
+        raise ConfigurationRefused(
+            "a configuration with a base_case runs on the node a spec_ref names; none is given")
+    else:
+        base = str(cfg.base_case)
     sel = select_certified(repo_root, spec_ref, target_id)
     ir_path = repo_root / sel.ir_ref / "spec.ir.yaml"
     try:
@@ -749,7 +917,7 @@ def run_configuration(repo_root: Path, spec_ref: str, target_id: str, config: Pa
         capture = Path(restart_from).resolve()
         source = _restart_source(capture, base, output_format)
         prev, kind = source.run_dir, source.kind
-        _check_source_record(prev, sel, binary_sha, base, overrides, payload)
+        _check_source_record(prev, sel, binary_sha, base, overrides, payload, method)
         with tempfile.TemporaryDirectory(prefix="run_configuration_") as stage:
             payload, k = continuation_payload(ir2, base, payload, capture, source.point,
                                               Path(stage))
@@ -785,7 +953,7 @@ def run_configuration(repo_root: Path, spec_ref: str, target_id: str, config: Pa
         "validate_run_id": sel.run_id, "binary": str(sel.binary), "binary_sha256": binary_sha,
         "configuration": {"base_case": base, "inputs": overrides, "file": str(Path(config).resolve()),
                           "text": config_text},
-        "restart": restart, "command": cmd, "launch_env": dict(sorted(launch.env.items())),
+        "method": method, "restart": restart, "command": cmd, "launch_env": dict(sorted(launch.env.items())),
         "library_dirs": list(library_dirs),
         "cwd": str(out), "timeout_sec": timeout_sec, "started_at": _now(),
         "status": "running", "exit_status": None, "timed_out": False, "start_check": None,
@@ -841,10 +1009,14 @@ def main(argv: list[str] | None = None) -> int:
         description="Run a person-written configuration (a certified case plus overrides of "
                     "its numeric inputs) on a node's certified binary. Operator-only; the run "
                     "is not a certification. See the module docstring and docs/RUNBOOK.md.")
-    ap.add_argument("spec_ref", help="the node's spec directory, as run_workflow.py takes it")
+    ap.add_argument("spec_ref", nargs="?", default=None,
+                    help="the node's spec directory, as run_workflow.py takes it; not given "
+                         "with a configuration of the method form, whose method names the node")
     ap.add_argument("--target", required=True, help="the target profile id (spec/targets/)")
     ap.add_argument("--config", required=True, type=Path,
-                    help="YAML: base_case: <case_id>, inputs: {<dotted path>: <number>}")
+                    help="YAML: base_case: <case_id>, inputs: {<dotted path>: <number>}; or "
+                         "physics: {physics_id, revision}, experiment, method, [case], "
+                         "[inputs]")
     ap.add_argument("--out", required=True, type=Path,
                     help="a new or empty directory outside workspace/")
     ap.add_argument("--restart-from", type=Path, default=None,

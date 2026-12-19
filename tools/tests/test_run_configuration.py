@@ -405,6 +405,175 @@ class RunConfigurationTest(unittest.TestCase):
                                  self.config({"base_case": "m0"}), self.tmp / "mpi")
         self.assertIn("under a launcher", str(ctx.exception))
 
+    # --- the method form (issue #865) -------------------------------------------------------
+
+    def certify_method(self) -> None:
+        """The toy node as a method of physics `toy` revision 1, mapping experiment `still` to
+        m0 and `pair` to m0 and m1, certified with the pin and the mapping in its keys."""
+        from tools.tests.orchestration_fixtures import (
+            EMPTY_DEPS_YAML,
+            ensure_spec_entry,
+        )
+        physics = self.repo / "spec" / "physics" / "toy" / "r1"
+        physics.mkdir(parents=True)
+        (physics / "physics.md").write_text("# toy physics\n")
+        (physics / "tests.md").write_text("# shared experiments: still, pair\n")
+        ensure_spec_entry(
+            self.repo, NODE,
+            deps_yaml=EMPTY_DEPS_YAML + "  physics: {physics_id: toy, revision: 1}\n",
+            tests_md="# tests\n\n- experiment_cases: still = m0\n"
+                     "- `experiment_cases`: pair = m0, m1\n")
+        catalog = self.repo / "spec" / "registry" / "spec_catalog.yaml"
+        doc = yaml.safe_load(catalog.read_text())
+        doc["physics"] = [{"physics_id": "toy", "revision": 1,
+                           "physics_path": "spec/physics/toy/r1/physics.md",
+                           "tests_path": "spec/physics/toy/r1/tests.md"}]
+        catalog.write_text(yaml.safe_dump(doc, sort_keys=False))
+        self.certify()
+
+    @staticmethod
+    def method_cfg(**kw: Any) -> dict[str, Any]:
+        return {"physics": {"physics_id": "toy", "revision": 1}, "experiment": "still",
+                "method": "drv_toy", **kw}
+
+    def run_method(self, doc: Any, out: str = "out", spec_ref: str | None = None,
+                   **kw: Any) -> int:
+        return rc.run_configuration(self.repo, spec_ref, "fortran_cpu", self.config(doc),
+                                    self.tmp / out, **kw)
+
+    def refused_method(self, doc: Any, out: str = "out", spec_ref: str | None = None) -> str:
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            self.run_method(doc, out, spec_ref)
+        self.assertFalse((self.tmp / out).exists() and any((self.tmp / out).iterdir()))
+        return str(ctx.exception)
+
+    def test_the_method_form_runs_the_case_the_experiment_maps(self) -> None:
+        self.certify_method()
+        self.assertEqual(self.run_method(self.method_cfg(inputs={"n_step": 8, "t_end": 3.0})),
+                         0)
+        rec = self.record()
+        self.assertEqual((rec["status"], rec["node_key"]), ("ok", NODE))
+        self.assertEqual(rec["configuration"]["base_case"], "m0")
+        self.assertEqual(rec["method"], {
+            "physics_id": "toy", "revision": 1,
+            "physics_path": "spec/physics/toy/r1/physics.md",
+            "physics_sha256": rc._sha256(self.repo / "spec/physics/toy/r1/physics.md"),
+            "method": "drv_toy", "experiment": "still", "case": "m0"})
+        self.assertEqual(self.snap("out", "m0")["step"], 8.0)
+        # an experiment of two cases runs the one named (the toy kernel refuses mode 1, so
+        # the run fails: what it ran is the point)
+        self.run_method(self.method_cfg(experiment="pair", case="m1"), "m1")
+        self.assertEqual(self.record("m1")["configuration"]["base_case"], "m1")
+        self.assertEqual(self.record("m1")["command"][-1], "m1")
+        self.assertEqual(sorted(p.name for p in (self.tmp / "m1" / "case_inputs").iterdir()),
+                         ["m1.json"])
+        # the other form records no method
+        self.assertEqual(self.run_tool({"base_case": "m0"}, "plain"), 0)
+        self.assertIsNone(self.record("plain")["method"])
+        # the CLI takes no spec_ref with it
+        self.assertEqual(rc.main(["--target", "fortran_cpu", "--config",
+                                  str(self.config(self.method_cfg())), "--out",
+                                  str(self.tmp / "cli"), "--repo-root", str(self.repo)]), 0)
+
+    def test_method_form_refusals(self) -> None:
+        self.certify_method()
+        pin = {"physics_id": "toy", "revision": 1}
+        rows = [
+            (self.method_cfg(physics={"physics_id": "toy", "revision": 2}),
+             "solves physics 'toy' revision 1"),
+            (self.method_cfg(physics={"physics_id": "other", "revision": 1}),
+             "not the requested 'other' revision 1"),
+            (self.method_cfg(experiment="nope"), "maps no case to experiment 'nope'"),
+            (self.method_cfg(experiment="pair"), "name one with `case:`"),
+            (self.method_cfg(experiment="pair", case="m2"), "case 'm2' is not one"),
+            (self.method_cfg(case="m1"), "case 'm1' is not one"),
+            (self.method_cfg(method="nope"), "method 'nope'"),
+            (self.method_cfg(method="spec/component/drv_toy"), "a spec_id, not a path"),
+            (self.method_cfg(physics={"physics_id": "toy", "revision": True}),
+             "physics must be"),
+            (self.method_cfg(physics={**pin, "extra": 1}), "physics must be"),
+            (self.method_cfg(physics={**pin, "physics_id": "toy "}),
+             "not the requested 'toy ' revision 1"),
+            (self.method_cfg(experiment=""), "experiment must be"),
+            (self.method_cfg(case=3), "case must be"),
+            (self.method_cfg(base_case="m0"), "is expected"),
+            ({"physics": pin, "method": "drv_toy"}, "is expected"),
+            ({"base_case": "m0"}, "none is given"),
+        ]
+        for i, (doc, why) in enumerate(rows):
+            with self.subTest(doc=doc):
+                self.assertIn(why, self.refused_method(doc, f"out{i}"))
+        self.assertIn("the method names the node",
+                      self.refused_method(self.method_cfg(), "ref", spec_ref=SPEC_REF))
+
+    def test_the_method_is_selected_by_its_spec_id_not_its_directory_name(self) -> None:
+        """A catalog entry whose directory is not named after its spec_id: the selection is
+        the method's own node (resolving the directory would look up its name)."""
+        from tools.tests.orchestration_fixtures import ensure_spec_entry
+        catalog = self.repo / "spec" / "registry" / "spec_catalog.yaml"
+        catalog.parent.mkdir(parents=True)
+        ref = "spec/component/toy_dir"
+        catalog.write_text(yaml.safe_dump({"specs": [{
+            "spec_kind": "component", "spec_id": "drv_toy", "spec_version": "0.1.0",
+            "controlled_spec_path": f"{ref}/controlled_spec.md", "tests_path": f"{ref}/tests.md",
+            "deps_path": f"{ref}/deps.yaml"}]}))
+        self.assertEqual(ensure_spec_entry(self.repo, NODE), ref)
+        self.certify_method()
+        self.assertEqual(self.run_method(self.method_cfg()), 0)
+        self.assertEqual(self.record()["node_key"], NODE)
+
+    def test_an_unreadable_physics_md_is_a_refusal(self) -> None:
+        self.certify_method()
+        with mock.patch.object(rc, "_sha256", side_effect=PermissionError("denied")):
+            self.assertIn("is unreadable: denied", self.refused_method(self.method_cfg()))
+
+    def test_a_node_that_pins_no_physics_is_no_method(self) -> None:
+        self.certify()
+        self.assertIn("pins no physics revision", self.refused_method(self.method_cfg()))
+
+    def test_an_edit_of_a_file_the_selection_was_keyed_on_leaves_no_certified_output(self
+                                                                                    ) -> None:
+        """physics.md, the method's tests.md and its deps.yaml (the pin) are in the
+        certification's keys: an edit made after it is refused by the selection, never run on
+        the binary certified before it."""
+        for rel in ("spec/physics/toy/r1/physics.md", "spec/component/drv_toy/tests.md",
+                    "spec/component/drv_toy/deps.yaml"):
+            with self.subTest(rel=rel):
+                shutil.rmtree(self.repo, ignore_errors=True)
+                self.repo.mkdir()
+                self.certify_method()
+                path = self.repo / rel
+                path.write_text(path.read_text() + "\n# edited\n")
+                self.assertIn("no certified Validate output",
+                              self.refused_method(self.method_cfg(), f"out_{path.name}"))
+
+    def test_a_continuation_of_a_method_form_run(self) -> None:
+        self.certify_method()
+        self.assertEqual(self.run_method(self.method_cfg(), "full"), 0)
+        self.assertEqual(self.run_tool({"base_case": "m0"}, "plain"), 0)
+        capture = self.tmp / "full" / "raw" / "state_snapshots" / "restart_point" / "m0__1.json"
+        self.assertEqual(self.run_method(self.method_cfg(), "cont", restart_from=capture), 0)
+        self._assert_equal_runs("full", "cont", 1, 4)
+        self.assertEqual(self.record("cont")["start_check"], "held")
+        # the catalog's spelling of the physics path is no part of the selection
+        catalog = self.repo / "spec" / "registry" / "spec_catalog.yaml"
+        doc = yaml.safe_load(catalog.read_text())
+        doc["physics"][0]["physics_path"] = "./spec/physics/toy/r1/physics.md"
+        catalog.write_text(yaml.safe_dump(doc, sort_keys=False))
+        self.assertEqual(self.run_method(self.method_cfg(), "respelled", restart_from=capture),
+                         0)
+        # another selection of the same case, or the other form, continues neither way: the
+        # record of the continuation would name a selection its first segment was not run under
+        plain = self.tmp / "plain" / "raw" / "state_snapshots" / "restart_point" / "m0__1.json"
+        for i, (doc, source, spec_ref) in enumerate((
+                (self.method_cfg(experiment="pair", case="m0"), capture, None),
+                ({"base_case": "m0"}, capture, SPEC_REF),
+                (self.method_cfg(), plain, None))):
+            with self.subTest(i=i):
+                with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    self.run_method(doc, f"x{i}", spec_ref, restart_from=source)
+                self.assertIn("['method']", str(ctx.exception))
+
     # --- continuation -----------------------------------------------------------------------
 
     def _continue(self, first: str, k: int, out: str, cfg: dict[str, Any] | None = None,

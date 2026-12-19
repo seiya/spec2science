@@ -2586,6 +2586,27 @@ TEST_EXPERIMENT_CASES_LINE = re.compile(r"^[-*]?\s*`?experiment_cases`?\s*:\s*(.
 _EXPERIMENT_ID_RE = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]*$")
 
 
+def split_experiment_cases(value: str) -> tuple[str, list[str]]:
+    """(the experiment, the cases named) of an `experiment_cases:` line's value, as written: the
+    form is gate (t)'s to judge. No trailing period is stripped: a case id may end with one
+    (`CASE_ID_TOKEN_RE`)."""
+    experiment, _eq, rhs = value.replace("`", "").strip().partition("=")
+    return experiment.strip(), [c.strip() for c in rhs.split(",")]
+
+
+def experiment_case_map(text: str) -> dict[str, list[str]]:
+    """experiment -> its cases, from the `experiment_cases:` lines of a method's `tests.md`
+    (`tools/run_configuration.py` starts a run of an experiment from them). Read from a
+    certified node's file, which gate (t) admitted: one line per experiment, each well formed."""
+    out: dict[str, list[str]] = {}
+    for raw in text.splitlines():
+        m = TEST_EXPERIMENT_CASES_LINE.match(raw.strip())
+        if m:
+            experiment, named = split_experiment_cases(m.group(1))
+            out.setdefault(experiment, named)
+    return out
+
+
 def _experiment_cases_line_violations(tests_path: Path | None, ir: dict) -> list[str]:
     """Gate (t) (issue #865): each `experiment_cases:` line of `tests.md` is well formed, names
     each experiment once, and maps it to cases that exist in the IR, are no continuation case,
@@ -2593,8 +2614,8 @@ def _experiment_cases_line_violations(tests_path: Path | None, ir: dict) -> list
     (`_authored_view`): a test the leaf adds (`derived`, `review`) does not satisfy it. Leaf gain without it: the
     TestContract leaf drops the case an experiment maps to, or judges it only as an `xfail`,
     and the node certifies with the experiment's case unrun or unjudged. The line is also what
-    a run of the method on an experiment will start from (issue #865 PR-2,
-    `tools/run_configuration.py`; nothing reads it there yet). A ``tests_path`` of None is not
+    a run of the method on an experiment starts from (`tools/run_configuration.py`,
+    `experiment_case_map`). A ``tests_path`` of None is not
     this gate's finding."""
     from tools.primary_evidence import _cases_by_id, is_continuation
     from tools.spec_input_gates import CASE_ID_TOKEN_RE
@@ -2618,10 +2639,7 @@ def _experiment_cases_line_violations(tests_path: Path | None, ir: dict) -> list
         m = TEST_EXPERIMENT_CASES_LINE.match(raw.strip())
         if not m:
             continue
-        # No trailing period is stripped: a case id may end with one (`CASE_ID_TOKEN_RE`).
-        experiment, _eq, rhs = m.group(1).replace("`", "").strip().partition("=")
-        experiment = experiment.strip()
-        named = [c.strip() for c in rhs.split(",")]
+        experiment, named = split_experiment_cases(m.group(1))
         if not (_EXPERIMENT_ID_RE.match(experiment) and all(
                 CASE_ID_TOKEN_RE.match(c) for c in named) and len(set(named)) == len(named)):
             v.append(f"(t) tests.md line {n}: `experiment_cases:` {m.group(1)!r} is not "
