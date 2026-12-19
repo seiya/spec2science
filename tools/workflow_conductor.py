@@ -58,6 +58,7 @@ from tools.backends import registry as backend_registry
 from tools.derivation import TARGET_FREE_STEPS
 from tools.interface_contract import INTERFACE_SECTIONS, load_interface, merge_ir
 from tools.execution_sites import Site
+from tools import yaml_cache
 from tools.yaml_cache import cached_safe_load
 from tools.framework_root import FRAMEWORK_ROOT, framework_tool
 from tools.host_execution import KERNEL_TRACE_ARTIFACT
@@ -7229,7 +7230,7 @@ class Conductor:
         # does not survive the round trip — must fail here as a repairable document defect rather
         # than at the host write, where it would be mis-routed as a transport fail_closed.
         try:
-            round_tripped = yaml.safe_load(self._leaf_ir_yaml(ir))
+            round_tripped = yaml_cache.safe_load(self._leaf_ir_yaml(ir))
         except Exception as exc:  # noqa: BLE001 — any serializer/parser refusal is the finding
             return (TEST_CONTRACT_IR_DOCUMENT_VIOLATION,
                     ("`ir` cannot be serialized as the IR document the host writes "
@@ -9765,7 +9766,7 @@ class Conductor:
         from tools.leaf_contract import FINDING_FIELDS
         tested = verdict["tested_findings"]
         base_dir = self.repo_root / refs.ir_ref
-        base = yaml.safe_load((base_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
+        base = yaml_cache.safe_load((base_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
         # A test the contract already holds was admitted by an earlier review of this node: it
         # is not checked or published again. It is still put to the test reviewer with the
         # finding it is attached to now, which may not be the one it was admitted for: without
@@ -10005,7 +10006,7 @@ class Conductor:
                         f"the contract {refs.ir_id} the review's tests were written against is "
                         f"no longer the one TestContract selects "
                         f"({selected or cert.get('reason')})")
-                parent = yaml.safe_load((self.repo_root / parent_ref / "spec.ir.yaml").read_text(
+                parent = yaml_cache.safe_load((self.repo_root / parent_ref / "spec.ir.yaml").read_text(
                     encoding="utf-8"))
                 additions = self._rebase_review_tests(parent, additions)
                 def ids(findings: Any) -> set[str]:

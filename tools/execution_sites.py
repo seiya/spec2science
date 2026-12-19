@@ -47,6 +47,7 @@ from tools.backends import registry
 from tools.derivation import canonical_json_bytes, sha256_hex
 from tools.host_execution import LOCAL_SITE
 from tools.target_profile import NON_BUILDING_PHASES, TOKEN_PATTERN, list_target_ids
+from tools import yaml_cache
 
 SITES_VERSION = 1
 #: The file the driver reads, resolved against the repository root.
@@ -120,12 +121,12 @@ class SitesConfigError(ValueError):
         super().__init__(f"{rule}: {message}" + (f" (at {where})" if where else ""))
 
 
-class _NoDuplicateKeyLoader(yaml.SafeLoader):
-    """`yaml.SafeLoader` that refuses a repeated mapping key: YAML keeps the last one silently,
+class _NoDuplicateKeyLoader(yaml_cache.SAFE_LOADER):
+    """The host's safe loader (`tools/yaml_cache.py`) that refuses a repeated mapping key: YAML keeps the last one silently,
     and two `gpu_box:` blocks would send a run to a machine the operator cannot see in the file."""
 
 
-def _no_duplicate_keys(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False):
+def _no_duplicate_keys(loader: yaml.constructor.SafeConstructor, node: yaml.MappingNode, deep: bool = False):
     seen: set = set()
     for key_node, _ in node.value:
         key = loader.construct_object(key_node, deep=deep)
@@ -143,7 +144,7 @@ def _no_duplicate_keys(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bo
                 f"key {key!r} is defined more than once in the same mapping; YAML keeps only "
                 f"the last", where=str(key))
         seen.add(key)
-    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+    return yaml_cache.SAFE_LOADER.construct_mapping(loader, node, deep=deep)
 
 
 _NoDuplicateKeyLoader.add_constructor(

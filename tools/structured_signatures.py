@@ -467,8 +467,10 @@ def load_structured_signatures(body: str) -> tuple[dict[str, Any], str | None]:
     list when present; an unknown top key is rejected so a typo cannot silently drop signatures."""
     import yaml  # local import: keep this module import-light for pure render/parse callers
 
+    from tools import yaml_cache
+
     try:
-        data = yaml.safe_load(body)
+        data = yaml_cache.safe_load(body)
     except yaml.YAMLError as exc:
         return ({}, f"structured §5.1 block is not valid YAML: {exc}")
     if not isinstance(data, dict):

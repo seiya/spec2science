@@ -48,6 +48,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
+from tools import yaml_cache
 
 #: The manifest the leaf writes at the tree root: the bundle document minus `files[].content`.
 BUNDLE_MANIFEST_NAME = "bundle.yaml"
@@ -506,7 +507,7 @@ def _assemble(root: Path, reserved_set: frozenset[str]) -> dict[str, Any] | Asse
     except UnicodeDecodeError:
         return AssemblyFailure(BUNDLE_SCHEMA_VIOLATION, f"{BUNDLE_MANIFEST_NAME} is not UTF-8")
     try:
-        loaded = yaml.safe_load(text)
+        loaded = yaml_cache.safe_load(text)
     except yaml.YAMLError as exc:
         return AssemblyFailure(BUNDLE_SCHEMA_VIOLATION,
                                f"{BUNDLE_MANIFEST_NAME} is not valid YAML: {exc}")
@@ -610,10 +611,10 @@ def _read_tree_document(root: Path, name: str,
 
 
 def _assemble_ir(root: Path) -> dict[str, Any] | AssemblyFailure:
-    has_ir, ir, ir_why = _read_tree_document(root, IR_DOCUMENT_NAME, yaml.safe_load)
+    has_ir, ir, ir_why = _read_tree_document(root, IR_DOCUMENT_NAME, yaml_cache.safe_load)
     has_fail, declared, fail_why = _read_tree_document(root, COMPILE_FAIL_NAME, json.loads)
     has_carried, carried, carried_why = _read_tree_document(root, CARRIED_DOCUMENT_NAME,
-                                                            yaml.safe_load)
+                                                            yaml_cache.safe_load)
     if not has_ir and not has_fail:
         return AssemblyFailure(
             WORKSHOP_TREE_EMPTY,
@@ -642,7 +643,7 @@ def read_dispute_document(root: Path) -> tuple[bool, Any, str | None]:
     it holds is the caller's to check (`leaf_contract.dispute_document_violations`). Never raises
     on the tree's content."""
     try:
-        return _read_tree_document(Path(root), DISPUTE_DOCUMENT_NAME, yaml.safe_load)
+        return _read_tree_document(Path(root), DISPUTE_DOCUMENT_NAME, yaml_cache.safe_load)
     except (ValueError, UnicodeError, RecursionError, OSError) as exc:
         return True, None, (f"{DISPUTE_DOCUMENT_NAME} cannot be read: "
                             f"{type(exc).__name__}: {exc}")

@@ -42,6 +42,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from tools.backends import registry
+from tools import yaml_cache
 
 if TYPE_CHECKING:
     from tools.orchestration_runtime import DerivationResolver
@@ -236,7 +237,6 @@ def node_runner_text(repo_root: Path, *, node_key: str, ir: Any, target: "Target
         harness_node_key_for,
     )
     from tools.target_profile import harness_capabilities, pipelines_dir
-    import yaml
 
     language = target.toolchain["language"]
     spec_id = node_key.partition("@")[0].partition("/")[2]
@@ -265,7 +265,7 @@ def node_runner_text(repo_root: Path, *, node_key: str, ir: Any, target: "Target
             f"harness dependency {harness_nk}: no certified IR (ir_meta.json "
             f"verification_status=pass) bound to the linked source under workspace/ir/{safe} "
             f"to pin the driver of {node_key} against — run_workflow.py --with-deps first")
-    harness_ir = yaml.safe_load((harness_ir_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
+    harness_ir = yaml_cache.safe_load((harness_ir_dir / "spec.ir.yaml").read_text(encoding="utf-8"))
     pub = harness_ir.get("public_api") if isinstance(harness_ir, dict) else None
     signatures: Any = pub.get("signatures") if isinstance(pub, dict) else None
     # A list with no usable entry is an incomplete certified artifact (a build precondition), so

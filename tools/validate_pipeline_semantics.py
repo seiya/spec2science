@@ -28,6 +28,7 @@ try:
     # The neutral seam to whichever language backend host-renders a node's runner glue. Imported
     # for its dispatch functions only — the renderer itself is never named here.
     from tools import host_render
+    from tools import yaml_cache
     from tools.yaml_cache import cached_safe_load
     # The launch seam, for the launch prefix a target's binary runs under (issue #307).
     from tools import host_execution
@@ -62,6 +63,7 @@ except ModuleNotFoundError:  # pragma: no cover - import bootstrap for direct CL
     # The neutral seam to whichever language backend host-renders a node's runner glue. Imported
     # for its dispatch functions only — the renderer itself is never named here.
     from tools import host_render
+    from tools import yaml_cache
     from tools.yaml_cache import cached_safe_load
     # The launch seam, for the launch prefix a target's binary runs under (issue #307).
     from tools import host_execution
@@ -5350,7 +5352,7 @@ def _catalog_spec_kind(repo_root: Path, spec_id: str) -> tuple[str | None, str]:
     if not _is_readable_file(catalog):
         return None, f"{SPEC_CATALOG_REF} is absent or unreadable"
     try:
-        doc = yaml.safe_load(catalog.read_text(encoding="utf-8", errors="ignore"))
+        doc = yaml_cache.safe_load(catalog.read_text(encoding="utf-8", errors="ignore"))
     except Exception:
         return None, f"{SPEC_CATALOG_REF} does not parse"
     entries = doc.get("specs") if isinstance(doc, dict) else None

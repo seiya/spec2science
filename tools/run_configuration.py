@@ -110,6 +110,7 @@ import numpy as np
 import yaml
 
 from tools import capture_store
+from tools import yaml_cache
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -189,7 +190,7 @@ def read_configuration(path: Path) -> tuple[str, dict[str, Any], str]:
     shape. Each override value must be an integer or a finite real (YAML spelling)."""
     try:
         text = path.read_text(encoding="utf-8")
-        doc = yaml.safe_load(text)
+        doc = yaml_cache.safe_load(text)
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise ConfigurationRefused(f"--config {path}: unreadable: {exc}") from None
     if not isinstance(doc, dict) or not set(doc) <= {"base_case", "inputs"} \
@@ -730,7 +731,7 @@ def run_configuration(repo_root: Path, spec_ref: str, target_id: str, config: Pa
     sel = select_certified(repo_root, spec_ref, target_id)
     ir_path = repo_root / sel.ir_ref / "spec.ir.yaml"
     try:
-        ir = yaml.safe_load(ir_path.read_text(encoding="utf-8"))
+        ir = yaml_cache.safe_load(ir_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise ConfigurationRefused(f"the certified IR {ir_path} is unreadable: {exc}") from None
     if not isinstance(ir, dict) or not isinstance(ir.get("drive"), dict):

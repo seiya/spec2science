@@ -17818,12 +17818,12 @@ class ReadYamlParsedOnceTests(unittest.TestCase):
 
     def _counting(self):
         calls: list[str] = []
-        real = yaml.safe_load
+        real = self.cache.safe_load
 
         def load(text):
             calls.append(text)
             return real(text)
-        return calls, unittest.mock.patch.object(self.vps.yaml, "safe_load", load)
+        return calls, unittest.mock.patch.object(self.cache, "safe_load", load)
 
     def test_a_second_read_of_the_same_text_does_not_parse(self) -> None:
         self.path.write_text("a: [1, {b: 2}]\n", encoding="utf-8")
@@ -17911,7 +17911,7 @@ class ReadYamlParsedOnceTests(unittest.TestCase):
         def recurse(*_a, **_k):
             raise RecursionError("too deep")
         with unittest.mock.patch.object(self.cache.copy, "deepcopy", recurse), \
-                unittest.mock.patch.object(self.vps.yaml, "safe_load", recurse):
+                unittest.mock.patch.object(self.cache, "safe_load", recurse):
             with self.assertRaises(yaml.YAMLError):  # not RecursionError
                 self.vps._read_yaml(self.path)
 

@@ -44,9 +44,11 @@ from typing import Any, Mapping, Sequence
 
 import yaml
 
+from tools import yaml_cache
 
-class _NoDuplicateKeyLoader(yaml.SafeLoader):
-    """`yaml.SafeLoader` that refuses a repeated mapping key instead of keeping the last.
+
+class _NoDuplicateKeyLoader(yaml_cache.SAFE_LOADER):
+    """The host's safe loader (`tools/yaml_cache.py`) that refuses a repeated mapping key instead of keeping the last.
 
     This file decides which model runs each substep, and therefore what a run costs. A
     duplicated `phases.generate` or `substeps.verify` is an editing accident whose silent
@@ -54,7 +56,7 @@ class _NoDuplicateKeyLoader(yaml.SafeLoader):
     a named rejection exists for."""
 
 
-def _no_duplicate_keys(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False):
+def _no_duplicate_keys(loader: yaml.constructor.SafeConstructor, node: yaml.MappingNode, deep: bool = False):
     seen: set = set()
     for key_node, _ in node.value:
         key = loader.construct_object(key_node, deep=deep)
@@ -75,7 +77,7 @@ def _no_duplicate_keys(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bo
                 f"the last, which would silently run a provider/model you cannot see in the "
                 f"document", where=str(key))
         seen.add(key)
-    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+    return yaml_cache.SAFE_LOADER.construct_mapping(loader, node, deep=deep)
 
 
 _NoDuplicateKeyLoader.add_constructor(

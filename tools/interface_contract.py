@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from tools import yaml_cache
 
 INTERFACE_SCHEMA_VERSION = "1.0"
 
@@ -83,7 +84,7 @@ def interface_text(interface: Mapping[str, Any]) -> str:
 
 def load_interface(path: Path) -> dict[str, Any]:
     """The interface document at `path`, which the host wrote."""
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return yaml_cache.safe_load(path.read_text(encoding="utf-8"))
 
 
 def _direct_dep_keys(graph: Mapping[str, Any]) -> list[str]:

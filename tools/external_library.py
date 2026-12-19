@@ -40,6 +40,7 @@ from typing import Any
 import yaml
 
 from tools.backends import registry
+from tools import yaml_cache
 
 LIBRARY_DECLARATION_VERSION = 1
 #: Where the declarations live, relative to the repository root.
@@ -139,7 +140,7 @@ def load_declaration(repo_root: str | Path, library_id: str) -> LibraryDeclarati
     path = declaration_path(repo_root, library_id)
     try:
         raw = path.read_bytes()
-        doc = yaml.safe_load(raw.decode("utf-8"))
+        doc = yaml_cache.safe_load(raw.decode("utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise LibraryDeclarationError(f"{path}: cannot be read ({exc})") from exc
     try:

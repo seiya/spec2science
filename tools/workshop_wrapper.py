@@ -45,9 +45,9 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-import yaml
 
 from tools import capture_store, workshop_tree
+from tools import yaml_cache
 from tools.workshop_tree import AssemblyFailure, LineagePaths
 
 #: The operations of a `harness`-shape bundle (`generate.generate`) lineage, in the order the
@@ -579,7 +579,7 @@ def _every_case_id(ctx: WrapperContext, name: str) -> list[str]:
     from tools.runner_ir import RenderError, case_ids
 
     _present, document, why = workshop_tree._read_tree_document(
-        ctx.paths.tree, name, yaml.safe_load)
+        ctx.paths.tree, name, yaml_cache.safe_load)
     if why is not None or not isinstance(document, dict):
         return []
     try:
@@ -596,7 +596,7 @@ def _seeded_continuations(ctx: WrapperContext) -> frozenset[str]:
     seeded."""
     from tools.primary_evidence import _cases_by_id, is_continuation
 
-    document = yaml.safe_load(dict(ctx.seed_texts)[SEEDED_IR_NAME])
+    document = yaml_cache.safe_load(dict(ctx.seed_texts)[SEEDED_IR_NAME])
     return frozenset(cid for cid, case in _cases_by_id(document).items()
                      if is_continuation(case))
 
@@ -608,7 +608,7 @@ def _write_case_files(ctx: WrapperContext) -> None:
     `TestContract.static`, which evaluated every case."""
     from tools.primary_evidence import write_case_inputs
 
-    write_case_inputs(yaml.safe_load(dict(ctx.seed_texts)[SEEDED_IR_NAME]), ctx.paths.tree)
+    write_case_inputs(yaml_cache.safe_load(dict(ctx.seed_texts)[SEEDED_IR_NAME]), ctx.paths.tree)
 
 
 def _op_run(ctx: WrapperContext, args: Mapping[str, Any], on_spawn: Any) -> dict[str, Any]:
@@ -749,7 +749,7 @@ def _self_test(ctx: WrapperContext, row: dict[str, Any], on_spawn: Any) -> dict[
     if why is not None:
         return _result(False, category=CATEGORY_DEV_CASES_INVALID, findings=why)
     seeds = dict(ctx.seed_texts)
-    public_ir = yaml.safe_load(seeds[SEEDED_IR_NAME]) or {}
+    public_ir = yaml_cache.safe_load(seeds[SEEDED_IR_NAME]) or {}
     dev: Any = None
     if dev_text is not None:
         dev = self_test.parse_dev_cases(dev_text, public_ir, spec_kind=ctx.spec_kind)

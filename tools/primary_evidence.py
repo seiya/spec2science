@@ -188,6 +188,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from tools import capture_store
+from tools import yaml_cache
 from tools.capture_store import CaptureError
 from tools.verdict_evaluator import (_QUANTITY_RE, _apply_op, _is_number, _resolve_value,
                                      scalar_pairs)
@@ -5612,7 +5613,7 @@ def _read_ir(path: Path) -> dict[str, Any]:
     import yaml  # the host reader; PyYAML is a runtime dependency of the conductor
     target = path / "spec.ir.yaml" if path.is_dir() else path
     try:
-        doc = yaml.safe_load(target.read_text(encoding="utf-8"))
+        doc = yaml_cache.safe_load(target.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise PrimaryEvidenceError(f"{target}: unreadable IR ({exc})") from None
     if not isinstance(doc, dict):

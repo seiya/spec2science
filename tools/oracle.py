@@ -30,6 +30,7 @@ from typing import Any
 import yaml
 
 from tools import external_library as xl
+from tools import yaml_cache
 
 ORACLE_DECLARATION_VERSION = 1
 #: What the workflow does with a declared oracle, carried in the key member as `use`: absent =
@@ -127,7 +128,7 @@ def load(repo_root: str | Path, spec_ref: str, language: str) -> Oracle | None:
     path = directory / DECLARATION_FILE
     try:
         raw = path.read_bytes()
-        doc = yaml.safe_load(raw.decode("utf-8"))
+        doc = yaml_cache.safe_load(raw.decode("utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise OracleDeclarationError(f"{path}: cannot be read ({exc})") from exc
     try:

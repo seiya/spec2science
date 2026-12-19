@@ -8,6 +8,16 @@ from typing import Any
 
 import yaml
 
+#: The loader every host read of a YAML document uses: libyaml's parser when PyYAML was built
+#: with it, else PyYAML's own. Both feed `SafeConstructor`, so a document reads as the same
+#: values either way; what differs is parse speed and the wording of a syntax error.
+SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def safe_load(text: Any) -> Any:
+    """`yaml.safe_load` on `SAFE_LOADER`."""
+    return yaml.load(text, Loader=SAFE_LOADER)
+
 
 def cached_safe_load(text: str) -> Any:
     """Parse with PyYAML and give each caller its own mutable result.
@@ -25,7 +35,7 @@ def cached_safe_load(text: str) -> Any:
             return copy.deepcopy(cached)
         except RecursionError:
             pass   # too deep to copy here: parse afresh, as an uncached read would
-    data = yaml.safe_load(text)
+    data = safe_load(text)
     try:
         stored = copy.deepcopy(data)
     except RecursionError:

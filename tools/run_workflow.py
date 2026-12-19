@@ -52,6 +52,7 @@ except ModuleNotFoundError:  # pragma: no cover - direct CLI execution
     from tools import validate_pipeline_semantics as _probe  # noqa: F401
 
 from tools.execution_sites import SitesConfig
+from tools import yaml_cache
 from tools.framework_root import FRAMEWORK_ROOT, framework_tool
 from tools.host_execution import LOCAL_SITE
 from tools.llm_config import (
@@ -651,7 +652,7 @@ def _refuse_non_certifiable_target(repo_root: Path, spec_ref: str) -> None:
     import yaml as _yaml
 
     try:
-        catalog = _yaml.safe_load(catalog_path.read_text(encoding="utf-8")) or {}
+        catalog = yaml_cache.safe_load(catalog_path.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeError, _yaml.YAMLError):
         # An unreadable/unparseable registry is a repository-wide outage with its own gates
         # (`_load_spec_catalog` raises `SpecCatalogCorruption`); reporting it here as "your
@@ -715,7 +716,7 @@ def _infrastructure_node_key_of(repo_root: Path, spec_ref: str) -> str | None:
     ref = Path(spec_ref.strip().rstrip("/"))
     spec_id = (ref.parent if ref.name in _SPEC_REF_FILE_NAMES else ref).name
     try:
-        catalog = _yaml.safe_load(
+        catalog = yaml_cache.safe_load(
             (repo_root / "spec" / "registry" / "spec_catalog.yaml").read_text(encoding="utf-8")
         ) or {}
     except (OSError, UnicodeError, _yaml.YAMLError):
