@@ -479,7 +479,9 @@ class SpecCorpusVersionTest(unittest.TestCase):
 
         One row per node rather than one loop over all of them: the validator takes about 1-30 s
         per IR, and a single row of all 17 was the suite's longest (96 s at `-n 24`, measured
-        2026-11-11), which no number of workers shortens."""
+        2026-11-11), which no number of workers shortens. A row stays in the default suite: it
+        already calls the validator directly, so there is nothing to rewrite it to, and a
+        `tests.md` edit is caught at the commit that makes it rather than by a billed run."""
         import json
         import tempfile
 
