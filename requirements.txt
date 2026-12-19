@@ -49,7 +49,10 @@
 # `yaml.SafeLoader` subclass installing its own mapping constructor — and it depends on PyYAML's
 # EXTENSION surface (`SafeLoader` subclassing, `construct_mapping`,
 # `resolver.BaseResolver.DEFAULT_MAPPING_TAG`), which no survey of `yaml.load` spellings looks at.
-# That is why the justification above is a suite run and not a survey.
+# That is why the justification above is a suite run and not a survey. Since the host reads
+# through `tools/yaml_cache.py`'s `SAFE_LOADER` (libyaml's `CSafeLoader` when PyYAML was built with
+# it, else `SafeLoader`), that surface includes subclassing `CSafeLoader`: `llm_config.py` and
+# `execution_sites.py` both do.
 PyYAML>=5.4,<7
 
 # PINS. Both values come from `MEASURED_PACKAGE_VERSIONS` in
