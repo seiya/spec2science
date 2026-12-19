@@ -17,7 +17,7 @@ The target `component` are the following, each with the `operation` it publishes
 ## 2. Application conditions
 Adoption is explicit: an adopting `spec` names this `profile` in its own `deps.yaml`, and no automatic selection exists. This section states the conditions under which adopting it is correct, and the conditions under which it is not.
 - Adopt when the adopting `spec` is of `family=shallow_water`, is two-dimensional, its boundary treatment is periodic on every boundary, and its time integration is the four-stage `RK4` with the tendency evaluated at each stage state.
-- Do not adopt for a boundary treatment other than periodic, for a dimension other than 2D, or when the adopting `spec` requires a discretization the §3 constraints exclude. The same flux and boundary with the `SSPRK2` time integration is the adoption condition of `dynamics_shallow_water_profile_2d_rusanov_p0_ssprk2`; the two `profile` differ in the time integration alone.
+- Do not adopt for a boundary treatment other than periodic, for a dimension other than 2D, or when the adopting `spec` requires a discretization the §3 constraints exclude. `dynamics_shallow_water_profile_2d_rusanov_p0_ssprk2` selects the same flux and boundary with the `SSPRK2` time integration; the §3 constraints of the two `profile` differ in the time integration alone.
 
 ## 3. Parameter constraints
 The discretization constraints are the following.
