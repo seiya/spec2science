@@ -106,6 +106,7 @@ import tools.codegen_bundle as cb
 import tools.orchestration_runtime as ort
 import tools.workflow_conductor as wc
 import tools.workshop_mcp as workshop_mcp
+import tools.workshop_wrapper as workshop_wrapper
 from tools.backends import registry as _registry
 from tools import leaf_contract
 from tools.leaf_contract import LEAF_PROMPT_CONTRACT_VERSION
@@ -1375,11 +1376,11 @@ PINNED: dict[str, str] = {
     # stated expression and an index the source itself forms; its repair turn over a refused test
     # names the test reviewer's fifth condition.
     "leaf-137@aa67e12a": "a617628594c54b383805f69761a80991d33ecb498e41fcadc54c48fde5094e21",
-    # leaf-137 re-pinned in place: the tuple gained `wrapper_tool_definitions`, the operations'
-    # names, descriptions and input schemas the wrapper's `tools/list` answers. Their text did not
+    # leaf-137 re-pinned in place: the tuple gained `wrapper_tool_definitions`, the tools the
+    # wrapper's `tools/list` answers each kind of producing lineage. Their text did not
     # change, so a leaf reads what it read at aa67e12a and the version stamped on a record still
     # names it; the digest above is the one before the member joined.
-    "leaf-137": "15cbde367c84effe2506629151e5c1fc3b535e4cafb8e6990695139f64d7b5c8",
+    "leaf-137": "2272d7cca7dea0b5cc783417f0f922371f1dc0344d432e1503d4aaaf90c52492",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1695,10 +1696,14 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # `<repair_scope>` paragraph and its instruction slot.
         "proposal_repair": [ort.WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH,
                             ort.WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS],
-        # The operations the wrapper serves a producing lineage, as its `tools/list` answers them
-        # on either provider: each one's name, description and input schema are text the leaf
-        # reads to decide what to call and with what.
-        "wrapper_tool_definitions": workshop_mcp.TOOL_DEFINITIONS,
+        # The tools the wrapper's `tools/list` answers each kind of producing lineage, on either
+        # provider, in the order it answers them: which operations the leaf holds, and each one's
+        # name, description and input schema, which it reads to decide what to call and with what.
+        "wrapper_tool_definitions": {
+            kind: [workshop_mcp.TOOL_DEFINITIONS[op] for op in ops]
+            for kind, ops in (("harness", workshop_wrapper.WRAPPER_OPS),
+                              ("source", workshop_wrapper.SOURCE_OPS),
+                              ("ir", workshop_wrapper.IR_OPS))},
         # The codex reading helper, a seed every codex reading tree carries and the leaf runs.
         "codex_read_helper": [leaf_contract.CODEX_READ_HELPER_NAME,
                               leaf_contract.CODEX_READ_HELPER_TEXT],
@@ -1975,7 +1980,9 @@ class PurePromptContractDriftTests(unittest.TestCase):
             f"({len(_TEMPLATE_FILES)} workshop_*.txt templates, a fragment file under "
             "prompt_templates/backends/, the two workshop system prompts, a <tool_surface> row, "
             "the cut-read or schema-repair scope paragraph, the document fence, the "
-            "verdict-repair slots, the codex reading helper, the language backends' gate-guard section, "
+            "verdict-repair slots, the codex reading helper, the wrapper's tool definitions or the "
+            "operations each lineage is served (tools/workshop_mcp.py, tools/workshop_wrapper.py), "
+            "the language backends' gate-guard section, "
             "runner-output binding, or an inlined document slice — "
             "phase_02_source_review.md's severity rubric, "
             "the whole of RUNNER_OUTPUT_CONTRACT.md, or the fixed text of "
