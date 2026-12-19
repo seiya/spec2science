@@ -1549,9 +1549,10 @@ class RenderTests(unittest.TestCase):
                 self.assertIn(leaf_contract.WORKSHOP_READER_TOOL_SURFACE_TEXT["codex_cli"], codex)
                 self.assertNotIn(claude_row, codex)
                 # A warm repair's session holds the launch prompt: neither is re-stated.
-                warm = ort._render_leaf_repair_prompt(
-                    self._request(step, substep, shape, repair_strategy="reuse",
-                                  repair_findings="bad shape", warm_resume=True))
+                warm_req = self._request(step, substep, shape, repair_strategy="reuse",
+                                         repair_findings="bad shape", warm_resume=True)
+                warm = ort._render_leaf_repair_prompt(warm_req)
+                self.assertNotIn(ort._leaf_launch_body(warm_req), warm)
                 self.assertNotIn(claude_row, warm)
                 self.assertNotIn("<tool_surface>", warm)
 
