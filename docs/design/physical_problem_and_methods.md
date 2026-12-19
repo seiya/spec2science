@@ -1,0 +1,197 @@
+# One physical problem with several numerical methods
+
+Status: **proposed**. The specification split, target-specific public interfaces and runtime method selection are unimplemented.
+
+## Scope
+
+Split the [Controlled Spec of a problem](../CONTROLLED_SPEC.md#required-sections-of-a-problem-spec) into one immutable `physics.md` and one `method.md` per numerical method. Use the [target profile and lowering plan](../IMPL_PLAN_SPEC.md) for hardware choices. This lets a driver choose among methods of the same process at execution time ([SCALE migration R2](scale_migration.md)).
+
+Prepare and certify a separate executable for each supported combination of method, target and implementation choices. At the start of each fresh run, the [configuration tool](../../tools/run_configuration.py) selects an existing executable. Switching requires no workflow invocation, generation or build. The selection stays fixed through integration and restart.
+
+For example, keep the atmospheric problem, forcing and cloud process fixed.
+
+| Dynamics | Target | Cloud interface |
+|---|---|---|
+| Finite volume, horizontally and vertically explicit (HEVE) | A | One column per call |
+| Finite volume, horizontally explicit and vertically implicit (HEVI) | A | One column per call |
+| The same HEVI method | B | One volume per call |
+
+On target A, the driver can switch time integrators between runs. The HEVI builds on A and B share a numerical specification and test contract. Other choices include horizontally and vertically implicit (HIVI) integration and discontinuous Galerkin (DG) spatial discretization. Each method specifies both space and time discretization.
+
+## Ownership
+
+| Question | Authoritative input |
+|---|---|
+| What physical problem is being solved? | `physics.md` defines equations, assumptions, fields and units, domain, physical parameters, admissible initial and boundary data, observables and member physics revisions. |
+| How is it solved? | `method.md` defines the supported inputs, discrete state and grid, initialization, boundary treatment, operators, integration, coupling, stability and stopping rules, failure behavior and output sampling. |
+| How is it implemented? | The target and requested implementation choices determine the public mapping to arguments and calls. The producer records remaining internal choices in the lowering plan. |
+| What must it demonstrate? | The shared `tests.md` defines physical experiments and comparisons. Each method's `tests.md` maps them to cases, resolutions and acceptance thresholds and adds tests of its scheme. |
+
+In [linear advection–diffusion](../../sample/spec/problem/dynamics/advection_diffusion/advdiff1d_linear/controlled_spec.md), periodicity and the meaning of concentration belong to the physics. Cell centers and one layer of ghost cells belong to the method. For an iterative solver, put the stopping tolerance in the method and the acceptable error against a reference in [tests](../TESTS.md#purpose).
+
+A physics revision is the physical problem identifier and the content hash of `physics.md`. Each revision number names one such pair. Retain the document while referenced. The host verifies the hash and supplies the same contents to every reader. Physics has no build of its own.
+
+Each method is a versioned [`problem` node](../SPEC.md). Its `deps.yaml` pins the physics revision and lists numerical dependencies. A `profile` can still select components. Rebinding physics requires a new method version. Adding a method leaves existing certifications intact. Test profiles evolve independently. Every contract lookup, including at launch, uses the current shared profile for the pinned revision and the current method profile.
+
+### Selecting a coupled model
+
+A coupled model is itself a `problem`. The assembly's `physics.md` pins one physics revision per role, such as dynamics or clouds. Its `deps.yaml` binds each role to exactly one compatible method and version. Give each combination of member methods and coupling rules its own `spec_id`. At preparation and launch, verify the exact set of roles and each required physics revision. A process built directly from components, such as [Coriolis rotation](../../sample/spec/problem/dynamics/shallow_water/shallow_water2d_rotating/deps.yaml), takes its physics and numerical prescription from the assembly.
+
+The assembly's `method.md` specifies the exchange grid, quantities, participants, order, sampling and transfer rules, times and how long each tendency applies. Each integrator defines how its stages use these values. For example, a finite volume method can supply a cell mean directly. A DG method can compute it by averaging the polynomial over the same cell. Substituting a center value can change condensation.
+
+A run can request just a change of dynamics. The driver selects among prepared assemblies with the same experiment, physics revisions, target and resolved exchange rules. Preserve each other process's method, grid, settings and any explicitly requested implementation. This includes the integrator and substeps of directly composed processes. Dynamics grids and internal stages may vary if the same exchanges occur. Compare the resolved schedules in physical time. A six-second interval takes six one-second steps or three two-second steps. If the operator instead fixes the interval at six steps, two-second steps give a twelve-second interval.
+
+Only a certified assembly can supply the coupled update. If none matches, report the combination as unavailable. Changing the coupling requires an explicit choice for a fresh run.
+
+## What an interface fixes
+
+The logical interface of a `problem` or `component` defines an operation for all targets. Its public mapping binds the operation to [concrete arguments](../CONTROLLED_SPEC.md#required-sections-of-a-component-spec), storage and calls on one target.
+
+| Fixed across targets for a method | Chosen per implementation |
+|---|---|
+| Field meaning, units, precision requirements, logical axes, extents, placement and access modes | Argument grouping, ranks, strides, padding, structure of arrays (SoA) or array of structures (AoS) |
+| Update domain, neighbor values, stage dependencies, effects, guards and failure semantics | Procedure signatures, storage locations, shared views, traversal and synchronization |
+
+### Column and volume calls
+
+For independent atmospheric columns, the caller can loop horizontally and pass one-dimensional profiles, or the callee can traverse a three-dimensional volume. Either can use SoA or AoS. Preserve vertical dependencies, time levels and observable calls. For example, [Runge–Kutta](../../sample/spec/component/dynamics/shallow_water/dynamics_shallow_water_time_update_2d_rk4/controlled_spec.md) requires four ordered calls to `rhs` with the full stage states per successful step. Repeating those calls per column changes the operation.
+
+Compare performance on the same target and workload over a complete update, including data conversions, transfers and synchronization. Launch requires no benchmark.
+
+### One logical update
+
+The public mapping assigns responsibility for guards, combining failures and committing state. The test driver and production callers use the same protocol.
+
+1. Invoke the implementation's domain guard even when no column would run. The operation defines empty-domain behavior and how to resolve rounding-sensitive decisions.
+2. Consume only valid outputs. Independent columns can proceed locally. A stage that requires whole-domain success must wait until all participating ranks agree that every required call succeeded. Otherwise one rank can wait indefinitely for another in a collective call.
+3. Apply [commit semantics](../workflow/phases/phase_01_test_contract_ir_schema.md) once per logical update. Commit state, time, step count and due exchange, output and restart records together on success. On refusal report the flag and retain the last committed state and schedule positions. Outside a time loop expose exactly the outputs defined on refusal.
+
+## Generation and reuse
+
+Extend the [existing derivation keys](../../tools/orchestration_runtime.py) as follows for each method. `Compile` and `TestContract` are reusable across targets and layouts. Implementation choices enter at `Generate`. Components retain their own specifications and tests.
+
+| Stage | Inputs and decision |
+|---|---|
+| `Compile` | Read both specifications and the `deps.yaml` binding. Publish logical operations and the method's structured rules for inputs, step planning, exchanges, observations, rounding and interpolation in [`interface.yaml`](../workflow/phases/phase_01_compile.md). |
+| `TestContract` | Bind `drive` and captures to logical fields. Use both test profiles, resolved rules and available applicability decisions. Include the inputs for decisions that depend on initialization. Produce one target-independent contract per method. |
+| `Generate` and `SourceReview` | Bind the node's public mapping, direct dependencies' mappings and requested implementation choices throughout the dependency graph. Review also uses both profiles and final applicability decisions. |
+| `Build` | Include the driver hash, public mappings and selected `Generate` output hashes of the node and all linked implementations. |
+| `Validate` | Bind the build, binary, driver, mappings, contract, resolved rules and decisions including expected refusals. Record the key in `trial_meta.json` for passes and failures. |
+
+From `Compile` through `SourceReview`, include the contents of both specifications and each direct dependency's logical interface in the key. Member bindings include role, method and version. A unit change can invalidate callers even when argument shapes agree. A dependency source change alone can leave caller generation reusable while requiring a new build and validation.
+
+Before `Generate` lookup, the host resolves one implementation per `spec_id` across the [build](../../tools/workflow_conductor.py). Supply the requested choices and mappings to producers and reviewers, and the mappings to callers and drivers. External interfaces may stay fixed. Key mappings by content and distinguish requested private layouts even with the same mapping. The model generator receives neither test profile nor the full contract.
+
+[SourceReview](../workflow/phases/phase_02_source_review.md#the-model-reviewer-a-spec-relative-review) checks requested choices, mappings, calls and update semantics. Callers may adapt storage and loops. When roles share code, identify each use by its sequence of roles from the assembly. Bind initialization, calls and restart to that use's [private state](../CONTROLLED_SPEC.md#required-sections-of-a-problem-spec). Exclude combinations that cannot share an implementation safely.
+
+## Runtime selection
+
+The operator specifies a physics revision, experiment, method or role choice, and target. The experiment fixes the domain, physical parameters, initial and boundary data, forcing, time interval and requested observables and times. Select the requested implementation or the configured default for that method and target. Check [readiness](#certification-and-reuse) before launch. Report an unavailable choice without changing any explicit setting.
+
+### Keeping the experiment fixed
+
+For test applicability, validation and production, the host uses one input resolution procedure based on the rules in `interface.yaml`. Resolve grid, initialization, step plan, exchanges and observations together. Honor explicit settings. Where choices remain, the method must specify how to find a feasible combination or establish that none exists. A failed default alone cannot establish incompatibility.
+
+Use the [fixed-step driver](../workflow/phases/phase_01_test_contract_ir_schema.md). By the end of initialization, require the prescribed step size and count and a schedule covering every observation and exchange. Check both plan values even when several plans reach the same times. The method defines reproducible rounding at stability boundaries, each process's initial call and interval, and any permitted overrides.
+
+Resolve decimal times and subdivisions as exact ratios. Assign events to steps or prescribed interpolation intervals before rounding. For an observation at $t$ in $[t_i,t_{i+1}]$, compute $(t-t_i)/(t_{i+1}-t_i)$ before rounding the position. Distinct requests can share a stored time. Use the method's time calculation and rounding for all records, including checkpoints.
+
+Record the selected build, physics and method revisions, choices by role, resolved inputs and schedules. In `Validate` and production, the host compares them with actual execution.
+
+- Route each exchange, including a shared view, through host-generated code bound to its operation and fields. Before commitment, match actual identifiers, participants, times and order to the schedule. Check for missing, extra or repeated transfers at each location in each replica. Independent tiles may report completion together if dependencies are preserved. Reading a held tendency makes no exchange. Recomputing it does.
+- For each observation check the observable, exact request, recorded time, actual source steps and any interpolation position. Completion requires every observation across retained segments and the planned cumulative step count and end time. A new [production run](../RUNBOOK.md) confers no certification on the experiment.
+
+### Parallel execution
+
+For production, use the build's [site](../ORCHESTRATION.md), launch environment, launcher and [certified execution shape](../../tools/target_profile.py). Omit the device trace used in certification. Verify rank count and process grid before partitioning. Check observed threads per rank and block size where specified. Record site and shape before accepting results or checkpoints. A validation sweep cannot substitute another shape.
+
+Apply the [distribution rule](../../tools/runner_ir.py) to resolved inputs on each shape. Check local extents against all halo exchanges on the selected implementation, including those of member methods. An exchange requiring three cells per neighbor cannot use blocks of three and two, even with a minimum block size of two. Slicing a margin from a global array has no such constraint. If a split is infeasible, use full replication where supported.
+
+Derive ownership and replicas per field from the partition. On a $2 \times 2$ process grid a field split along one axis has two copies of each block. Offer a distribution only if a representative run on the selected build and execution shape agrees with the serial reference. It must split and replicate the same axes. Cell counts may differ.
+
+### Restart
+
+Keep the [continuation checks](../../tools/run_configuration.py), using the method's scheduled checkpoint time. Confirm the source run has stopped at its site, including batch completion. Require the same `ir_ref`, certified implementation choices, binary, site, shape, distribution and step plan before applying any defaults.
+
+Save state, held tendencies and validity, exchange and observation positions and the committed records through the cut. Save or reconstruct interpolation samples and partial sums. Check exchanges through the cut and exclude later records. An exchange due at the start of the following step can share the checkpoint time.
+
+Verify replica equality before saving a shared value. Preserve distinct state separately. Extend the [start check](../../tools/primary_evidence.py) to compare each rank's restored values, time and step with its checkpoint and combine results across ranks. Require a successful check before accepting any further checkpoint, including after interruption.
+
+For methods using the split specification, the resolved schedule replaces the [restart test's restriction on multiples of call intervals](../TESTS.md#description-format). Choose restart points that expose a schedule reset for each less frequent process and exercise each held tendency before replacement. A process called every step imposes no restriction. Use separate cases if needed. Keep the other placement rules. With the same binary and shape, reproduce relevant reductions and compare the final state exactly with an uninterrupted run. Also check observations spanning the cut.
+
+## Verification
+
+### Shared and method-specific tests
+
+The shared profile identifies each physical behavior, experiment, comparison, conditions of applicability and relations between cases in host-readable form. The host resolves the comparison as a whole before `TestContract` lookup wherever possible. Retain cases that depend on initialization. During verification the host evaluates the independent projection supplied by `TestContract.generate`, checks admissibility and any resulting step plan, and publishes final decisions.
+
+| Condition | Required evidence |
+|---|---|
+| A complete set is feasible | Require all cases, mappings and bounds. Check resolved physical inputs, transformations, observables and times against the shared experiment. Correct an invalid mapping if another works. |
+| An individual request is unsupported | Include the request, expected reason and a supported control in the contract. Exercise the production input resolution with the candidate build. Check both rejection and control acceptance. |
+| Requests are individually feasible but no combination meets the relations | Record the incompatible relation. Keep individual requests valid. For example, grids of $64$ and $128$ cells cannot supply three levels at a ratio of two. |
+
+Keep standalone comparisons on supported cases. A conditional comparison may be inapplicable with a recorded reason. Missing rules, an infeasible unconditional comparison or an untested physical behavior in the claimed scope block certification. The host checks [coverage](../../tools/validate_pipeline_semantics.py) against both profiles. [TestContract.verify](../workflow/phases/phase_01_test_contract_verify.md) reviews the scientific interpretation.
+
+Reject static incompatibilities before launch. For initialization-dependent requests, require the prescribed refusal and zero steps for an inadmissible projection. If only the resulting schedule fails, require successful initialization and rejection before advancing. A missing certificate cannot satisfy a refusal test. Exercise reachable [operation guards](../TESTS.md#coverage-rules-per-spec_kind) separately, including through production callers.
+
+### Numerical evidence
+
+The [host](../../tools/primary_evidence.py) evaluates independent references against captured fields in logical coordinates. Check initial projections, the prescribed discrete update and physical accuracy separately. On restart check recomputed quantities as well as restored state. On refusal judge only defined outputs and flags.
+
+- Choose comparisons that detect omission of each claimed physical behavior. In [periodic advection](../../sample/spec/problem/dynamics/advection_diffusion/advdiff1d_linear/tests.md), the field after one transit can match a solution without transport. Test the unchanged initial projection and, where computable, independent discrete solutions with the process omitted or transport reversed. Use the actual inputs, grid, steps, observations and acceptance rules, including both sides of an error band. Review independent evidence where these alternatives cannot be computed.
+- Check the solver's stopping rule. Justify deviations beyond round-off using residual sensitivity and error propagation. Across permitted outcomes, the prescribed scheme must satisfy every comparison and each altered result must fail at least one. Joint bounds can establish this without enumerating reduction orders.
+- Apply [symmetry pairs](../TESTS.md#symmetry-pairs) within the method's supported range. Where the full discrete experiment preserves a symmetry, require agreement to round-off subject to justified solver bounds. Otherwise identify the cause and use calibrated [refinement](../TESTS.md#refinement-judgment). If the method fixes resolution in the affected direction, require independent discrete references and physical error bounds for both cases. This establishes no convergence order and cannot replace mandatory refinement. Standalone component rules remain unchanged.
+- Test the whole assembly with cases sensitive to wrong transfers, timing and holding intervals. For internal behavior covered by a member, name the supporting tests and conditions in the assembly profile. Include their resolved cases and rules in the assembly's `TestContract` key and require current evidence from the exact member implementation. Retain all applicable shared comparisons.
+
+### Reference computations
+
+Bind an [oracle](../workflow/phases/phase_03_build.md) independently to its declared interface. Include its binding and driver in its build key. Use matching inputs, initialization, grid, step plan and captures even if the drivers differ.
+
+For [private verification](../workflow/phases/phase_04_validate.md), calibrate before `Generate` using the candidate mapping, private driver and compatible controls. Include that mapping, driver hash and toolchain identity in calibration and `Validate` keys. Calibration also binds control mappings, adapters and their own dependencies. Require current calibration for scoring and reuse. Rebuild the candidate from its production build inputs, including the dependency sources whose hashes enter `Validate`.
+
+### Certification and reuse
+
+Use one readiness check for dependency use, launch and restart. Apply it recursively to the selected node and the exact implementations in its build record, including the harness. Require current selections, successful review and validation under the current contract, no outstanding failures and agreement among implementations.
+
+Extend [cross-target comparison](../TESTS.md#cross-target-judgment) to all pairs of implementations of the same node version and contract, including pairs on one target. Compare their latest eligible runs in logical coordinates at the prescribed times, including interpolated observations and final states. Apply the method's bounds. Different methods have separate contracts.
+
+Identify a configured implementation across rebuilds by node version, target and requested choices.
+
+- If a configured implementation has evidence for an earlier contract but none for the current one, agreement is [pending](../GLOSSARY.md#1-artifacts). Validation may continue. A new choice with no previous evidence creates no such obligation.
+- A [disagreement](../RUNBOOK.md#certifying-one-node-on-several-targets-cross-target-predicates) blocks the node on all targets. Retain the pair, runs, case, quantity, rule and difference across rebuilds, revocations and test edits. Require a demonstrated correction and agreement on the original comparison unless the operator documents invalid evidence.
+- Only the operator can retire a choice from comparison. Retirement prevents launch and restart. Restoring a choice restores its history.
+
+### Failures and repair requests
+
+Reuse [review](../workflow/phases/phase_02_source_review.md#on-failure-behavior) and [execution records](../workflow/phases/phase_04_validate.md#decision-criteria-for-retry-on-failure). An earlier pass cannot override an outstanding failure.
+
+- For choices invisible to numerical tests, retrieve findings by node version, target and requested choices before constructing the review key. Keep them in the review inputs and key on reuse. Request repair only for an unresolved finding against the selected submission. Send a replacement awaiting review to `SourceReview` even after interruption. The reviewer must identify the correction for that output hash under those inputs. The original failed output stays blocked unless the reviewer explains why the finding was mistaken.
+- At `Generate`, request execution repair only for an eligible failure matching the reconstructed `Validate` key. A passing retry under that key cannot clear a failure. For any replacement of the same configured implementation, even without `repair_of`, demonstrate the fix and repeat the failed check under the affected conditions. The operator may invalidate evidence with a recorded reason.
+- Retain discrepancies with the serial reference in state or per-test verdicts. Include confirmed implementation failures such as crashes. Preserve the shape and condition from `quality_check.json` or, on early exit, `trial_meta.json` and its command log. Environment and calibration errors neither establish nor clear implementation defects.
+- Limit public repair feedback to failed cases and comparisons. Include the notice in the corrected node's review and key. Verify the correction in the affected source or driver and route incorrect tests through [dispute](../workflow/phases/phase_02_generate.md). Keep `private_suite_fail` and `oracle_disagreement` terminal and private. The operator records the diagnosis and correction. Repeat the check without disclosing it to leaves.
+
+## Decision criteria
+
+| Exercise | Expected result |
+|---|---|
+| Run HEVE, HEVI, then HEVE on the same physical inputs. | Each run reaches its certified executable without regeneration. A case with distinct discrete predictions detects a driver stuck on one method. |
+| Bind a new HEVI version to a new physics revision. | The original HEVE remains available. The new HEVI cannot serve the old revision, including through an assembly. |
+| Change dynamics to DG while retaining cloud cell means and a six-second interval. | A certified assembly preserving those exchanges qualifies. Center sampling or a twelve-second interval prevents a dynamics-only switch. |
+| Prepare SoA and AoS variants behind the same public mapping. Revoke only the AoS result after a build failure. | SoA remains selectable. An AoS request cannot reuse an older result under the revoked key or fall back to SoA. |
+| Test column and volume calls with an empty domain and a refusal after a successful column. | Both exercise the domain guard, report the prescribed flag and retain the same committed state. All ranks skip a dependent collective on refusal. |
+| Request an observation at three seconds with one- or two-second steps, default two, and no interpolation. | Choose one second when open. Reject an explicit two-second step. |
+| Resume at three seconds with a nonzero tendency held from zero to six. | Use the saved value through the interval. A missing copy on one rank fails the start check. |
+| A volume traversal disagrees with the serial reference only on a parallel sweep. Regenerate with a comment change. | A passing retry cannot qualify the replacement. Review must establish the correction and validation must repeat the affected comparison. |
+
+## Extensions
+
+A method may vary internal substeps within a fixed driver step while preserving all exchanges and observations. The following extensions are outside the initial design.
+
+### Optional single executable
+
+A host-generated dispatch table could select among isolated assemblies before state allocation. Bind the table and all linked inputs to the build. Reject unknown paths. Certify each path against the actual entry point and only its declared dependencies. Keep separate failure and agreement histories per executable configuration and path. Regenerating code isolated to another path leaves the unchanged binary usable. A changed binary requires fresh evidence for each offered path.
+
+### Adaptive time stepping
+
+Require a rule that reaches every requested event, check each proposed step before commitment and record actual times. Restore the time, step selection state and pending events on restart. Allow a dynamics-only switch only when it preserves the exchange schedule.

@@ -23,6 +23,7 @@ This index classifies every note under `docs/design/` by one status word and poi
 | `deterministic_followups.md` | record | — |
 | `leaf_must_read_restructure.md` | superseded | Z4 ([issue #171](https://github.com/seiya/spec2science/issues/171)), then issue #534 PR-J4-b |
 | `producer_workshop_leaf.md` | landed | — |
+| [`physical_problem_and_methods.md`](physical_problem_and_methods.md) | proposed | `TODO.md` ("One physical problem with several numerical methods") |
 | `simplification_program.md` | landed | — |
 | [`three_phase_workflow.md`](three_phase_workflow.md) | landed | — |
 | `z4_enforcement_retirement.md` | landed | — |
