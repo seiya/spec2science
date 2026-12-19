@@ -247,7 +247,7 @@ The physics revision's shared profile (`spec/physics/dynamics/shallow_water/shal
 - experiment_cases: cone_lake_at_rest = swe2d_lake_n064_sx000_sy000_dts100
 - experiment_cases: cone_oblique_mode = swe2d_resp_n064_sx000_sy000_dts100
 
-The comparisons of the shared profile that this suite realises: mass (every pass test but 6-17), momentum on a flat bottom (6-2), lake at rest (6-3), the linear solution (6-2, 6-8, 6-9), convergence over the cone and the topographic response (6-1, 6-4, 6-5, 6-10) and symmetry (6-6, 6-11 to 6-13). Its comparison of two methods in the limit is no test of one method.
+The comparisons of the shared profile that this suite realises: mass (every pass test but 6-17), momentum on a flat bottom (6-2), lake at rest at the end of the run (6-3), the linear solution (6-2, 6-8, 6-9), convergence over the cone and the topographic response (6-1, 6-4, 6-5, 6-10) and symmetry (6-6, 6-11 to 6-13). Its comparison of two methods in the limit is no test of one method.
 
 ## 5. Judged quantities
 ### 5-1. How a quantity is judged

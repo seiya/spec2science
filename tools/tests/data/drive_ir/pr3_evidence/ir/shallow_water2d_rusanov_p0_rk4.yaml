@@ -2037,7 +2037,7 @@ dependency:
     kind: component
     operations:
     - dynamics_shallow_water_boundary_2d_periodic_copy__apply
-  - node_key: component/dynamics_shallow_water_flux_2d_rusanov_p0@0.2.1
+  - node_key: component/dynamics_shallow_water_flux_2d_rusanov_p0@0.2.3
     kind: component
     operations:
     - dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
