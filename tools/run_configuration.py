@@ -475,9 +475,13 @@ def resolve_method(repo_root: Path, req: MethodRequest) -> tuple[str, str, dict[
         raise ConfigurationRefused(
             f"method {req.method!r} maps experiment {req.experiment!r} to cases {cases}: name "
             "one with `case:`")
+    try:
+        physics_sha = _sha256(Path(repo_root) / pin.physics_path)
+    except OSError as exc:
+        raise ConfigurationRefused(f"physics {pin.physics_id!r} revision {pin.revision}: "
+                                   f"{pin.physics_path} is unreadable: {exc}") from None
     record = {"physics_id": pin.physics_id, "revision": pin.revision,
-              "physics_path": pin.physics_path,
-              "physics_sha256": _sha256(Path(repo_root) / pin.physics_path),
+              "physics_path": pin.physics_path, "physics_sha256": physics_sha,
               "method": req.method, "experiment": req.experiment, "case": case}
     # The method's spec_id, not its directory: the selection resolves the same catalog entry
     # (a directory is resolved by its name, which need not be the spec_id).

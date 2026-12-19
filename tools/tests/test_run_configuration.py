@@ -522,6 +522,11 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertEqual(self.run_method(self.method_cfg()), 0)
         self.assertEqual(self.record()["node_key"], NODE)
 
+    def test_an_unreadable_physics_md_is_a_refusal(self) -> None:
+        self.certify_method()
+        with mock.patch.object(rc, "_sha256", side_effect=PermissionError("denied")):
+            self.assertIn("is unreadable: denied", self.refused_method(self.method_cfg()))
+
     def test_a_node_that_pins_no_physics_is_no_method(self) -> None:
         self.certify()
         self.assertIn("pins no physics revision", self.refused_method(self.method_cfg()))
