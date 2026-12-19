@@ -510,25 +510,39 @@ class RunConfigurationTest(unittest.TestCase):
 
     def test_an_edit_of_a_file_the_selection_was_keyed_on_leaves_no_certified_output(self
                                                                                     ) -> None:
-        """physics.md and the method's tests.md are in the certification's keys: an edit made
-        after it is refused by the selection, never run on the binary certified before it."""
-        for rel in ("spec/physics/toy/r1/physics.md", "spec/component/drv_toy/tests.md"):
+        """physics.md, the method's tests.md and its deps.yaml (the pin) are in the
+        certification's keys: an edit made after it is refused by the selection, never run on
+        the binary certified before it."""
+        for rel in ("spec/physics/toy/r1/physics.md", "spec/component/drv_toy/tests.md",
+                    "spec/component/drv_toy/deps.yaml"):
             with self.subTest(rel=rel):
                 shutil.rmtree(self.repo, ignore_errors=True)
                 self.repo.mkdir()
                 self.certify_method()
                 path = self.repo / rel
-                path.write_text(path.read_text() + "\nedited\n")
+                path.write_text(path.read_text() + "\n# edited\n")
                 self.assertIn("no certified Validate output",
                               self.refused_method(self.method_cfg(), f"out_{path.name}"))
 
     def test_a_continuation_of_a_method_form_run(self) -> None:
         self.certify_method()
         self.assertEqual(self.run_method(self.method_cfg(), "full"), 0)
+        self.assertEqual(self.run_tool({"base_case": "m0"}, "plain"), 0)
         capture = self.tmp / "full" / "raw" / "state_snapshots" / "restart_point" / "m0__1.json"
         self.assertEqual(self.run_method(self.method_cfg(), "cont", restart_from=capture), 0)
         self._assert_equal_runs("full", "cont", 1, 4)
         self.assertEqual(self.record("cont")["start_check"], "held")
+        # another selection of the same case, or the other form, continues neither way: the
+        # record of the continuation would name a selection its first segment was not run under
+        plain = self.tmp / "plain" / "raw" / "state_snapshots" / "restart_point" / "m0__1.json"
+        for i, (doc, source, spec_ref) in enumerate((
+                (self.method_cfg(experiment="pair", case="m0"), capture, None),
+                ({"base_case": "m0"}, capture, SPEC_REF),
+                (self.method_cfg(), plain, None))):
+            with self.subTest(i=i):
+                with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    self.run_method(doc, f"x{i}", spec_ref, restart_from=source)
+                self.assertIn("['method']", str(ctx.exception))
 
     # --- continuation -----------------------------------------------------------------------
 

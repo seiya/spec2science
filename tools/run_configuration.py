@@ -33,9 +33,10 @@ What it does, in order (each refusal exits 2 before anything runs):
    that pins no revision or another one, an experiment it maps no case to, a `case` it does
    not map the experiment to, and no `case` where it maps more than one. The pin, the
    method's `tests.md` and `physics.md` are what the certification selected in step 1 was
-   keyed on (`deps.yaml` in every phase's key, `tests.md` in TestContract's and Validate's,
-   `physics.md` in TestContract's, Generate's and SourceReview's), so a file edited since
-   leaves the method with no certified output, refused there.
+   keyed on (`deps.yaml` and `tests.md` are in TestContract's key, `physics.md` in
+   TestContract's, Generate's and SourceReview's, and selecting a Validate output selects each
+   phase above it under its current key), so a file edited since leaves the method with no
+   certified output, refused there.
 1. Resolves the node's certified `Validate` output on the target with the workflow's own
    resolver (`DerivationResolver.select(node_key, "validate")`) and refuses when there is none,
    naming the resolver's reason. It does not fall back to "the latest passed pipeline". The
@@ -73,7 +74,8 @@ What it does, in order (each refusal exits 2 before anything runs):
    point of the base case, or its final capture, as the target's capture store lays them out
    under `<prev>/raw/state_snapshots/`) must sit in an output directory of
    this tool whose `run_record.json` names the same node, target, IR, binary and
-   configuration, and whose case file, its `restart.*` keys aside, is this run's evaluated case
+   configuration (on the method form the same selection, its `method`: a run of one form does
+   not continue a run of the other), and whose case file, its `restart.*` keys aside, is this run's evaluated case
    file. The IR's own continuation cases play no part.
    The capture is refused by the continuation writer's own refusals (`write_continuation_
    inputs`: its `step`, every restart variable present with the evaluated extents and finite,
@@ -592,9 +594,11 @@ def _without_restart(payload: Any) -> Any:
 
 
 def _check_source_record(prev: Path, sel: Selection, binary_sha: str, base: str,
-                         overrides: dict[str, Any], payload: dict[str, Any]) -> None:
+                         overrides: dict[str, Any], payload: dict[str, Any],
+                         method: dict[str, Any] | None) -> None:
     """The restart source is an earlier run of this tool on the same node, target, IR, binary
-    and configuration, and its case file, its `restart.*` keys aside, is this run's evaluated
+    and configuration — on the method form the same selection (`method`), and of the same form
+    — and its case file, its `restart.*` keys aside, is this run's evaluated
     case file (a continuation admits no other `dt`, and this version no other input)."""
     try:
         rec = json.loads((prev / RUN_RECORD).read_text(encoding="utf-8"))
@@ -616,11 +620,12 @@ def _check_source_record(prev: Path, sel: Selection, binary_sha: str, base: str,
         their_case = None
     mine = {"node_key": sel.node_key, "target_id": sel.profile.target_id,
             "ir_ref": sel.ir_ref, "binary_sha256": binary_sha, "base_case": base,
-            "inputs": overrides, "case_file": _without_restart(payload)}
+            "inputs": overrides, "method": method, "case_file": _without_restart(payload)}
     theirs = {"node_key": rec.get("node_key"), "target_id": rec.get("target_id"),
               "ir_ref": rec.get("ir_ref"), "binary_sha256": rec.get("binary_sha256"),
               "base_case": cfg.get("base_case") if isinstance(cfg, dict) else None,
               "inputs": cfg.get("inputs") if isinstance(cfg, dict) else None,
+              "method": rec.get("method"),
               "case_file": _without_restart(their_case)}
     differ = sorted(k for k in mine if mine[k] != theirs[k])
     if differ:
@@ -894,7 +899,7 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
         capture = Path(restart_from).resolve()
         source = _restart_source(capture, base, output_format)
         prev, kind = source.run_dir, source.kind
-        _check_source_record(prev, sel, binary_sha, base, overrides, payload)
+        _check_source_record(prev, sel, binary_sha, base, overrides, payload, method)
         with tempfile.TemporaryDirectory(prefix="run_configuration_") as stage:
             payload, k = continuation_payload(ir2, base, payload, capture, source.point,
                                               Path(stage))
