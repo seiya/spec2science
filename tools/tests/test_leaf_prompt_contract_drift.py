@@ -1696,9 +1696,12 @@ def _contract_tuple(tpl_dir: Path | None = None) -> dict[str, object]:
         # `<repair_scope>` paragraph and its instruction slot.
         "proposal_repair": [ort.WORKSHOP_PROPOSAL_SCOPE_PARAGRAPH,
                             ort.WORKSHOP_VERDICT_REPAIR_PROPOSAL_SLOTS],
-        # The tools the wrapper's `tools/list` answers each kind of producing lineage, on either
-        # provider, in the order it answers them: which operations the leaf holds, and each one's
-        # name, description and input schema, which it reads to decide what to call and with what.
+        # The definitions table and the op set of each kind of producing lineage, in order, from
+        # which the wrapper's `tools/list` answers that lineage on either provider: which
+        # operations the leaf holds, and each one's name, description and input schema, which it
+        # reads to decide what to call and with what. The conductor names each op set
+        # (`test_workshop_producer`, `test_leaf_producer`); the handler that serves them is code,
+        # outside this pin as every renderer is.
         "wrapper_tool_definitions": {
             kind: [workshop_mcp.TOOL_DEFINITIONS[op] for op in ops]
             for kind, ops in (("harness", workshop_wrapper.WRAPPER_OPS),
