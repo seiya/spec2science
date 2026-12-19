@@ -2277,8 +2277,9 @@ def _read_yaml(path: Path) -> Any:
     # `!!set` is rebuilt by the copy, so its iteration order may differ from a fresh parse's (as
     # it already differs between processes; the tree holds no `!!set`). Should the copy raise
     # `RecursionError`, the text is parsed afresh instead, so a document that parses is never
-    # refused by the cache — a guard, not an observed case: on Python 3.10 a review swept call
-    # depth up to the parse limit and found no document that parsed and could not be copied.
+    # refused by the cache. Observed under libyaml's parser: a list nested about 600 levels or
+    # more parses and cannot be copied (measured 2026-12-19); under PyYAML's own the parse
+    # raised `RecursionError` first, and a review on Python 3.10 found no such document.
     # Only a successful parse is stored, so every error above and below is raised on
     # every read. The loader is `yaml_cache.SAFE_LOADER`, the one every host reader of the same
     # IR (`primary_evidence`, `workflow_conductor`) parses with, and a gate must judge the
