@@ -45,14 +45,18 @@ ASSEMBLED_TESTS_PREAMBLE = (
     "experiments and comparisons every method of the physics revision shares; the second "
     "part is this method's own test profile, the only one whose lines the host reads. A host "
     "finding that names a `tests.md` line counts the lines of the second part alone: its line "
-    "1 is the line right below the second heading.")
+    "1 is the line right below the heading that opens with `# Method`.")
 
-def seed_text_digest() -> str:
-    """The sha256 of the host's text in an assembled seed: both forms of `assemble` over empty
-    parts, so the headings, the preambles and the layout are all in it."""
+
+def seed_text_digest(*, tests: bool) -> str:
+    """The sha256 of the host's text in the assembled seeds a leaf is given: `assemble` over
+    empty parts, so the headings, the preambles and the layout are all in it — the controlled
+    spec's form, and with `tests` the tests' form too (a leaf seeded no tests is not keyed by
+    the tests preamble)."""
     import hashlib
     empty = Pin("", 0, "", "")
-    text = "\0".join(assemble(empty, "", "", "", tests=t) for t in (False, True))
+    forms = (False, True) if tests else (False,)
+    text = "\0".join(assemble(empty, "", "", "", tests=t) for t in forms)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 

@@ -10409,14 +10409,16 @@ class Conductor:
                     if isinstance(graph, dict) else [])
         # A method node's physics revision (issue #865), the part of the seeded specification
         # in front of the method's: an edit of either file asks again.
-        # The host's text around the two parts is part of what the decider reads (the rule
-        # that the physics part governs among it), so its digest is a member too. A pin that
-        # does not resolve does not reach here: the dispute context's assembly raises first.
+        # The pin, as the seed's heading names it, and the host's text around the two parts
+        # (the rule that the physics part governs among it) are part of what the decider reads,
+        # so both are members too. A pin that does not resolve raises here; a run reaches here
+        # only after the Generate key, which resolves the pin, so that takes an edit mid-run.
         from tools import physics
         pin = physics.resolve(self.repo_root, refs.spec_path)
-        physics_digests = ({"physics": digest(pin.physics_path),
+        physics_digests = ({"physics": [pin.physics_id, pin.revision, digest(pin.physics_path)],
                             "physics_tests": digest(pin.tests_path),
-                            "physics_seed": physics.seed_text_digest()} if pin else {})
+                            "physics_seed": physics.seed_text_digest(tests=True)}
+                           if pin else {})
         return {
             "test": tests, "predicates": predicates, "cases": cases,
             # What gives a predicate's names their meaning: how the cases are driven, and the

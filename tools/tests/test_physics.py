@@ -157,11 +157,13 @@ class KeyMemberTests(_Repo):
         from tools.orchestration_runtime import _compute_sha256
         sha_p = _compute_sha256(self.repo / "spec/physics/d/f/p/r1/physics.md")
         sha_t = _compute_sha256(self.repo / "spec/physics/d/f/p/r1/tests.md")
-        member = {"physics_id": "p", "revision": 1, "sha256": sha_p,
-                  "seed": physics.seed_text_digest()}
-        want = {"compile": {}, "test_contract": {"physics": member, "physics_tests": sha_t},
-                "generate": {"physics": member},
-                "source_review": {"physics": member, "physics_tests": sha_t}}
+        def member(tests: bool) -> dict:
+            return {"physics_id": "p", "revision": 1, "sha256": sha_p,
+                    "seed": physics.seed_text_digest(tests=tests)}
+        want = {"compile": {},
+                "test_contract": {"physics": member(True), "physics_tests": sha_t},
+                "generate": {"physics": member(False)},
+                "source_review": {"physics": member(True), "physics_tests": sha_t}}
         for step, expected in want.items():
             with self.subTest(step=step):
                 got = self._inputs(step)
@@ -267,14 +269,15 @@ class DisputeDigestTests(_Repo):
     def test_a_method_s_item_digests_both_physics_files(self) -> None:
         import hashlib
         item = self._item()
-        for key, rel in (("physics", "physics.md"), ("physics_tests", "tests.md")):
-            with self.subTest(key=key):
-                self.assertEqual(item[key], hashlib.sha256(
-                    (self.repo / "spec/physics/d/f/p/r1" / rel).read_bytes()).hexdigest())
+        def sha(rel: str) -> str:
+            return hashlib.sha256(
+                (self.repo / "spec/physics/d/f/p/r1" / rel).read_bytes()).hexdigest()
+        self.assertEqual(item["physics"], ["p", 1, sha("physics.md")])
+        self.assertEqual(item["physics_tests"], sha("tests.md"))
 
     def test_the_host_s_seed_text_moves_the_item(self) -> None:
         before = self._item()
-        self.assertEqual(before["physics_seed"], physics.seed_text_digest())
+        self.assertEqual(before["physics_seed"], physics.seed_text_digest(tests=True))
         with mock.patch.object(physics, "ASSEMBLED_SPEC_PREAMBLE", "other"):
             self.assertNotEqual(self._item()["physics_seed"], before["physics_seed"])
 

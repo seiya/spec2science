@@ -2749,8 +2749,9 @@ def _physics_members(repo_root: Path, node_key: str, spec: str, *,
     out: dict[str, Any] = {"physics": {
         "physics_id": pin.physics_id, "revision": pin.revision,
         "sha256": _spec_file_hash(repo_root, path.parent.as_posix(), path.name),
-        # The host's text the seed puts around the two parts (`physics.assemble`).
-        "seed": physics.seed_text_digest()}}
+        # The host's text the seeds put around the two parts (`physics.assemble`): the tests
+        # form only where tests are seeded.
+        "seed": physics.seed_text_digest(tests=tests)}}
     if tests:
         path = Path(pin.tests_path)
         out["physics_tests"] = _spec_file_hash(repo_root, path.parent.as_posix(), path.name)
