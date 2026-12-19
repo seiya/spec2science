@@ -622,8 +622,10 @@ class PureRenderTests(unittest.TestCase):
         self.assertNotIn(PURE_DOC_FENCE_BEGIN, prompt)
         self.assertNotIn("meta:\n  node_key:", prompt)   # the fixture interface's body
         # The identity block is the tail (variable ids last).
-        self.assertGreater(prompt.index("Target node_key:"),
-                           prompt.index(ort._leaf_launch_body(prepared)))
+        tail = prompt[prompt.index("Target node_key:"):].strip().splitlines()
+        self.assertEqual([line.split(":", 1)[0] for line in tail],
+                         ["Target node_key", "Target step", "Target substep",
+                          "orchestration_id", "agent_run_id", "prompt_contract_version"])
 
     def test_prompt_forbidden_filenames_match_the_gate_exactly(self) -> None:
         # Pin the two together: a name added to the gate's tuple and not to the prompt is a rule
