@@ -476,7 +476,7 @@ def assemble_bundle_document(root: Path, reserved: Iterable[str]) -> dict[str, A
     the file its `logical_path` names under `root` — or the `AssemblyFailure` that stops it.
 
     `root` is the work tree (for the wrapper's `derive`) or the lineage's snapshot (for the
-    hand-off). The manifest is `yaml.safe_load`ed and must be a mapping whose values are JSON
+    hand-off). The manifest is `yaml_cache.safe_load`ed and must be a mapping whose values are JSON
     values; a `files[]` entry carrying `content` itself is refused (the tree, not the manifest,
     holds the text). A `logical_path` that is absolute, holds a `..` or empty segment, names a
     reserved tree path, is reached through a symbolic link, or is missing, a directory, or not
@@ -571,14 +571,14 @@ def assemble_ir_document(root: Path, reserved: Iterable[str] = ()) -> dict[str, 
     lineage's snapshot (the hand-off); `reserved` is accepted for the assembler's common shape
     and unused (an IR names no file).
 
-    `spec.ir.yaml` is `yaml.safe_load`ed into `ir`; `compile_fail.json` is `json.loads`ed into
+    `spec.ir.yaml` is `yaml_cache.safe_load`ed into `ir`; `compile_fail.json` is `json.loads`ed into
     `compile_fail`. Each absent file contributes `None`. BOTH present gives a document carrying
     both, which the producer's contract (`Conductor._leaf_ir_document_violations`, unchanged)
     refuses as two answers; NEITHER is `workshop_tree_empty`. A file reached through a link,
     not a regular file, not UTF-8, not parseable, or holding a value that is not a JSON value
     is an `ir_document_violation` finding. What passes goes through the same contract a pure
     reply goes through, which owns every other rule. `carried.yaml`, when the tree holds one,
-    is `yaml.safe_load`ed into `carried` under the same reading rules (issue #816 W-5a); its
+    is `yaml_cache.safe_load`ed into `carried` under the same reading rules (issue #816 W-5a); its
     content is `TestContract.static`'s to check. Never raises on the tree's content."""
     try:
         return _assemble_ir(Path(root))

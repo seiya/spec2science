@@ -2267,9 +2267,9 @@ def _read_yaml(path: Path) -> Any:
     #   - RecursionError (a pathologically nested document) is not a YAMLError either.
     #
     # PARSED ONCE PER TEXT. One `validate_test_contract_ir_dir` reads the same `spec.ir.yaml` about 16
-    # times, one gate after another, and the pure-Python loader is the cost: measured 2026-11-11 on
-    # the 20263-line `shallow_water2d_channel` evidence IR, 1.4-1.8 s a parse, most of a ~27 s
-    # validation. The cache is keyed on the digest of the WHOLE text, never the path, so an edited
+    # times, one gate after another, and the parse is the cost: measured 2026-11-11 on the
+    # 20263-line `shallow_water2d_channel` evidence IR, 1.4-1.8 s a parse with PyYAML's
+    # pure-Python parser, most of a ~27 s validation. The cache is keyed on the digest of the WHOLE text, never the path, so an edited
     # file is parsed afresh. Each read gets a `copy.deepcopy` of the parse, never the stored
     # object, so a gate that mutates what it read changes no other gate's copy nor the cache; a
     # deep copy shares what a fresh parse shares (an alias's object, and the immutable scalars
@@ -2280,9 +2280,9 @@ def _read_yaml(path: Path) -> Any:
     # refused by the cache — a guard, not an observed case: on Python 3.10 a review swept call
     # depth up to the parse limit and found no document that parsed and could not be copied.
     # Only a successful parse is stored, so every error above and below is raised on
-    # every read. The loader is unchanged (not libyaml's): other readers of the same IR
-    # (`primary_evidence`, `workflow_conductor`) parse with this loader, and a gate must judge
-    # the document those readers see.
+    # every read. The loader is `yaml_cache.SAFE_LOADER`, the one every host reader of the same
+    # IR (`primary_evidence`, `workflow_conductor`) parses with, and a gate must judge the
+    # document those readers see.
     try:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
