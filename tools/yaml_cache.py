@@ -9,12 +9,12 @@ from typing import Any
 import yaml
 
 #: The loader every host read of a YAML document uses: libyaml's parser when PyYAML was built
-#: with it, else PyYAML's own. Both feed `SafeConstructor`. The parsers themselves differ at the
-#: edges: libyaml accepts a tab where PyYAML's refuses one (`a:\tb`), parses nesting far past
-#: the depth at which PyYAML's raises `RecursionError` (about 490 levels), refuses a U+FEFF after
-#: the first line, a `%YAML 1.3` directive and an escaped lone surrogate, and words a syntax
-#: error without the offending character. Every YAML file of this repository and the SCALE
-#: Project (3921 at 57d86e80) holds none of these and parses to equal values under both.
+#: with it, else PyYAML's own. Both feed `SafeConstructor`, but the parsers differ at the edges
+#: of YAML, in what they accept and in what they read: for example a tab after a value, a U+FEFF
+#: after the first line, a bare `!` tag (`''` here, `None` under PyYAML's), a flow mapping's
+#: empty value before its closing brace (`{v:}`), nesting past PyYAML's `RecursionError` depth,
+#: and the wording of a syntax error. Equality is measured over the corpus only: every YAML file
+#: of this repository and the SCALE Project (3921 at 57d86e80) parses to equal values under both.
 SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
