@@ -31,7 +31,8 @@ class _Repo(unittest.TestCase):
         from tools.orchestration_runtime import _load_spec_catalog
         self._td = tempfile.TemporaryDirectory()
         self.addCleanup(self._td.cleanup)
-        self.repo = Path(self._td.name)
+        # The Project root is a subdirectory, so a path that escapes it stays in the temp dir.
+        self.repo = Path(self._td.name) / "project"
         _write(self.repo / "spec/physics/d/f/p/r1/physics.md", "# P\n\nThe equations.\n")
         _write(self.repo / "spec/physics/d/f/p/r1/tests.md", "# Shared\n\nexperiment e1.\n")
         self.catalog(
@@ -91,6 +92,7 @@ class PinTests(_Repo):
         for path in ("spec/physics/d/f/p/r1/absent.md", "../outside.md"):
             with self.subTest(path=path):
                 _write(self.repo.parent / "outside.md", "x\n")
+                self.assertEqual(self.repo.parent, Path(self._td.name))
                 self.catalog(f"physics:\n  - {{physics_id: p, revision: 1, physics_path: "
                              f"{path}, tests_path: spec/physics/d/f/p/r1/tests.md}}\n")
                 with self.assertRaisesRegex(physics.PhysicsPinError, "physics_path"):
