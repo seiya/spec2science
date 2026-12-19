@@ -74,9 +74,9 @@ What it does, in order (each refusal exits 2 before anything runs):
    point of the base case, or its final capture, as the target's capture store lays them out
    under `<prev>/raw/state_snapshots/`) must sit in an output directory of
    this tool whose `run_record.json` names the same node, target, IR, binary and
-   configuration (on the method form the same selection, its `method`: a run of one form does
-   not continue a run of the other), and whose case file, its `restart.*` keys aside, is this run's evaluated case
-   file. The IR's own continuation cases play no part.
+   configuration (on the method form the same selection, its `method` but `physics_path`: a
+   run of one form does not continue a run of the other), and whose case file, its
+   `restart.*` keys aside, is this run's evaluated case file. The IR's own continuation cases play no part.
    The capture is refused by the continuation writer's own refusals (`write_continuation_
    inputs`: its `step`, every restart variable present with the evaluated extents and finite,
    a finite time); `K` must be at least 1 and, where `n_step` is host data, below it; where
@@ -596,6 +596,14 @@ def _without_restart(payload: Any) -> Any:
     return {k: v for k, v in payload.items() if not k.startswith(RESTART_KEY_PREFIX)}
 
 
+def _selection(method: Any) -> Any:
+    """A record's `method` without `physics_path`: the catalog's spelling of the path is not
+    what was selected (the pin and `physics_sha256` are)."""
+    if not isinstance(method, dict):
+        return method
+    return {k: v for k, v in method.items() if k != "physics_path"}
+
+
 def _check_source_record(prev: Path, sel: Selection, binary_sha: str, base: str,
                          overrides: dict[str, Any], payload: dict[str, Any],
                          method: dict[str, Any] | None) -> None:
@@ -623,18 +631,20 @@ def _check_source_record(prev: Path, sel: Selection, binary_sha: str, base: str,
         their_case = None
     mine = {"node_key": sel.node_key, "target_id": sel.profile.target_id,
             "ir_ref": sel.ir_ref, "binary_sha256": binary_sha, "base_case": base,
-            "inputs": overrides, "method": method, "case_file": _without_restart(payload)}
+            "inputs": overrides, "method": _selection(method),
+            "case_file": _without_restart(payload)}
     theirs = {"node_key": rec.get("node_key"), "target_id": rec.get("target_id"),
               "ir_ref": rec.get("ir_ref"), "binary_sha256": rec.get("binary_sha256"),
               "base_case": cfg.get("base_case") if isinstance(cfg, dict) else None,
               "inputs": cfg.get("inputs") if isinstance(cfg, dict) else None,
-              "method": rec.get("method"),
+              "method": _selection(rec.get("method")),
               "case_file": _without_restart(their_case)}
     differ = sorted(k for k in mine if mine[k] != theirs[k])
     if differ:
         raise ConfigurationRefused(
             f"--restart-from: the run at {prev} differs from this one in {differ}: a "
-            "continuation runs the same node, target, IR, binary and configuration")
+            "continuation runs the same node, target, IR, binary and configuration, and on the "
+            "method form the same selection")
 
 
 def _host_scalar(payload: dict[str, Any], binding: Any) -> float | None:

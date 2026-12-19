@@ -550,6 +550,13 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertEqual(self.run_method(self.method_cfg(), "cont", restart_from=capture), 0)
         self._assert_equal_runs("full", "cont", 1, 4)
         self.assertEqual(self.record("cont")["start_check"], "held")
+        # the catalog's spelling of the physics path is no part of the selection
+        catalog = self.repo / "spec" / "registry" / "spec_catalog.yaml"
+        doc = yaml.safe_load(catalog.read_text())
+        doc["physics"][0]["physics_path"] = "./spec/physics/toy/r1/physics.md"
+        catalog.write_text(yaml.safe_dump(doc, sort_keys=False))
+        self.assertEqual(self.run_method(self.method_cfg(), "respelled", restart_from=capture),
+                         0)
         # another selection of the same case, or the other form, continues neither way: the
         # record of the continuation would name a selection its first segment was not run under
         plain = self.tmp / "plain" / "raw" / "state_snapshots" / "restart_point" / "m0__1.json"
