@@ -1352,6 +1352,26 @@ class DriverPromptTests(unittest.TestCase):
             workshop_lineage_id="ar_x", workshop_provider="claude_cli")
         return ort.render_launch_prompt_text(ort.prepare_launch_request_payload(req))
 
+    def test_each_target_renders_its_own_language_fragments(self) -> None:
+        """The target's language reaches the composer through `build_launch_request`: each
+        rendered prompt carries its own language backend's fragment and not the other's."""
+        from tools.backends import registry
+        own = {}
+        for target_id in self.TARGETS:
+            language = str(self._profile(target_id).toolchain["language"])
+            own[target_id] = registry.capability_module(
+                "language", language, "prompt_fragments").fragments(
+                    "generate_generate")["authoring_rules_1_to_4"].strip()
+        self.assertEqual(len(set(own.values())), len(self.TARGETS))
+        for target_id in self.TARGETS:
+            text = self._render("generate", "generate", "", target_id)
+            for other, fragment in own.items():
+                with self.subTest(target=target_id, fragment_of=other):
+                    if other == target_id:
+                        self.assertIn(fragment, text)
+                    else:
+                        self.assertNotIn(fragment, text)
+
     # ---------------------------------------------------------------------- the driver's sentences
 
     @staticmethod
