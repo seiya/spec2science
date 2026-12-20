@@ -137,8 +137,10 @@ def _is_pin(value: Any) -> bool:
 
 def _entry(repo_root: Path, physics_id: str, revision: int, *, named_by: str) -> dict:
     """The one catalog entry of the revision, of the closed shape: the four keys and, optionally,
-    `roles:`, a non-empty mapping of role names to `{physics_id, revision}`. Raises
-    `PhysicsPinError` otherwise; `named_by` says who names the revision."""
+    `roles:`, a mapping of role names to `{physics_id, revision}`. An empty mapping or an empty
+    name is not refused here: a member bound against it fails the set comparison of
+    `role_violations`. Raises `PhysicsPinError` otherwise; `named_by` says who names the
+    revision."""
     matches = [e for e in catalog_entries(repo_root) if isinstance(e, dict)
                and e.get("physics_id") == physics_id and e.get("revision") == revision]
     if len(matches) != 1:
@@ -155,11 +157,11 @@ def _entry(repo_root: Path, physics_id: str, revision: int, *, named_by: str) ->
             "paths")
     roles = entry.get(_CATALOG_ROLES)
     if _CATALOG_ROLES in entry and not (
-            isinstance(roles, dict) and roles
-            and all(isinstance(r, str) and r and _is_pin(v) for r, v in roles.items())):
+            isinstance(roles, dict)
+            and all(isinstance(r, str) and _is_pin(v) for r, v in roles.items())):
         raise PhysicsPinError(
             f"spec_catalog.yaml `physics:` entry for {physics_id!r} revision {revision}: "
-            "`roles` is not a non-empty mapping `{<role>: {physics_id: <id>, revision: "
+            "`roles` is not a mapping `{<role>: {physics_id: <id>, revision: "
             "<positive integer>}}`")
     return entry
 
@@ -253,7 +255,9 @@ def role_violations(repo_root: Path, spec_ref: str) -> list[str]:
         if got != want:
             have = (f"physics {got[0]!r} revision {got[1]}" if got else "no physics revision")
             out.append(f"role {role!r}: member {member!r} pins {have}, and the role binds "
-                       f"physics {want[0]!r} revision {want[1]}")
+                       f"physics {want[0]!r} revision {want[1]}: bind a method of that revision, "
+                       f"or list the member's revision under a new revision of "
+                       f"{pinned[0]!r} in spec_catalog.yaml and pin that")
     return out
 
 

@@ -499,7 +499,10 @@ class RoleTests(_Repo):
                  r"roles \['dyn', 'phy'\].*roles \['dyn'\]"),
                 ("[{problem_id: m, role: dyn}]",
                  "{dyn: {physics_id: p, revision: 1}, phy: {physics_id: p, revision: 1}}",
-                 r"roles \['dyn'\].*roles \['dyn', 'phy'\]")):
+                 r"roles \['dyn'\].*roles \['dyn', 'phy'\]"),
+                ("[{problem_id: m, role: dyn}]", "{}", r"roles \['dyn'\].*roles \[\]"),
+                ("[{problem_id: m, role: dyn}]", "{'': {physics_id: p, revision: 1}}",
+                 r"roles \['dyn'\].*roles \[''\]")):
             with self.subTest(problems=problems):
                 self.roles(roles or "{dyn: {physics_id: p, revision: 1}}")
                 self.members(problems)
@@ -509,7 +512,8 @@ class RoleTests(_Repo):
 
     def test_a_member_must_pin_the_revision_its_role_names(self) -> None:
         for member_pin, needle in (
-                ("{physics_id: p, revision: 2}", "pins physics 'p' revision 2"),
+                ("{physics_id: p, revision: 2}",
+                 "pins physics 'p' revision 2.*bind a method of that revision"),
                 ("{physics_id: c, revision: 1}", "pins physics 'c' revision 1"),
                 (None, "pins no physics revision"),
                 ("p", "dependencies.physics")):
@@ -524,8 +528,8 @@ class RoleTests(_Repo):
         self.assertRegex(physics.role_violations(self.repo, _ASM)[0], "no one spec directory")
 
     def test_a_malformed_roles_entry_is_refused_by_resolve(self) -> None:
-        for value in ("{}", "[dyn]", "{dyn: {physics_id: p}}",
-                      "{dyn: {physics_id: p, revision: 0}}", "{'': {physics_id: p, revision: 1}}"):
+        for value in ("[dyn]", "{dyn: {physics_id: p}}", "{dyn: {physics_id: p, revision: 0}}",
+                      "{1: {physics_id: p, revision: 1}}"):
             with self.subTest(value=value):
                 self.roles(value)
                 with self.assertRaisesRegex(physics.PhysicsPinError, "`roles` is not"):
