@@ -61,7 +61,8 @@ What it does, in order (each refusal exits 2 before anything runs):
    `docs/CONTROLLED_SPEC.md` §6), plans the overridden case's step with the host's step plan
    (`input_resolution.resolve`), on either form: the plan lands on the case's `t_end` and on
    the observation times of the experiments the method's `experiment_cases:` lines map the
-   base case to (the shared `tests.md` experiments block). `dt` is the explicit step; without
+   base case to (the shared `tests.md` experiments block), and makes each exchange interval
+   (`controlled_spec.md` §6 Exchanges, Part 3) a whole number of steps. `dt` is the explicit step; without
    it the plan takes its default. When `dt` is given or the plan's step count is not the
    case's or its own step no longer ends at `t_end` (an override of an input the rules
    read, `t_end` among them), the case's
@@ -70,7 +71,8 @@ What it does, in order (each refusal exits 2 before anything runs):
    evaluated under a stand-in loop, so the case's own pair is not checked against an
    overridden span); a certified case with neither overrides nor `dt` is left as it is, so
    its case file is the certified one. Refused: whatever the plan refuses (a `dt` not among
-   `dt_choices`, above `dt_max`, or missing `t_end` or any observation time; an observation
+   `dt_choices`, above `dt_max`, or missing `t_end`, any observation time or any exchange
+   interval; an exchange interval at or below zero; an observation
    outside the run; a base case the rules give no step, such as a guard case only `xfail`
    tests target), named as the plan names it; an override of an input `drive.loop` binds
    `n_step` or `dt` to; an override that moves neither the plan's count and step nor any key
