@@ -1,6 +1,6 @@
 # One physical problem with several numerical methods
 
-Status: **proposed; Part 1 in progress** ([issue #865](https://github.com/seiya/spec2science/issues/865)). The specification split is implemented: a physics revision in the catalog, a `method` node that pins it, the two test profiles, the seeds and the keys (`docs/SPEC.md` requirement 19), and the selection of a method for an experiment by the configuration tool at the local site (`docs/RUNBOOK.md` §3-2), which records the physics pin and asks no cross-target readiness. Target-specific public interfaces and the rest of this note are unimplemented; the issue holds the Parts and their order.
+Status: **proposed; Part 1 implemented and accepted** ([issue #865](https://github.com/seiya/spec2science/issues/865)). The specification split is implemented: a physics revision in the catalog, a `method` node that pins it, the two test profiles, the seeds and the keys (`docs/SPEC.md` requirement 19), and the selection of a method for an experiment by the configuration tool at the local site (`docs/RUNBOOK.md` §3-2), which records the physics pin and asks no cross-target readiness. The sample carries the first split, physics `shallow_water2d` revision 1 with an `SSPRK2` and an `RK4` method, both certified on one target. Target-specific public interfaces and the rest of this note are unimplemented; the issue holds the Parts and their order.
 
 ## Scope
 
