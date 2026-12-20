@@ -2691,6 +2691,7 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
         PrimaryEvidenceError,
         _xfail_only_cases,
         continuation_cases,
+        drive_block,
         drive_model,
     )
     from tools.step_rules import StepRulesError, load_step_rules
@@ -2712,9 +2713,9 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
     if rules is None:
         return []
     try:
-        loop = drive_model(ir).block.loop
+        loop = drive_model(ir).block.loop if drive_block(ir) is not None else None
     except PrimaryEvidenceError:
-        loop = None
+        return []   # `drive_violations` reports a malformed drive
     if not loop:
         return [("(u) controlled_spec.md §6 states Step rules, and the IR's drive declares no "
                  "loop: bind drive.loop n_step, dt, t_start and t_end")]

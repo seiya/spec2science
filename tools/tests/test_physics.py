@@ -555,6 +555,15 @@ class StepPlanGateTests(_Repo):
         del self.ir["drive"]["loop"]
         (msg,) = self.violations()
         self.assertIn("declares no loop", msg)
+        del self.ir["drive"]
+        (msg,) = self.violations()
+        self.assertIn("declares no loop", msg)
+
+    def test_a_malformed_drive_is_left_to_drive_violations(self) -> None:
+        """A loop that is present but malformed is `drive_violations`' finding, not a missing
+        loop."""
+        self.ir["drive"]["loop"]["n_step"] = 5
+        self.assertEqual(self.violations(), [])
 
     def test_the_test_contract_stage_runs_the_gate(self) -> None:
         import yaml
