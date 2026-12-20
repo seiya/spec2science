@@ -1630,6 +1630,62 @@ class RunConfigurationTest(unittest.TestCase):
                 rc.check_switch_intervals(Path("p"), rec, now)
             self.assertIn(f"unavailable: exchange x: {why}", str(ctx.exception))
 
+    def test_a_method_run_records_and_switches_on_its_evaluated_interval(self) -> None:
+        """A certified method with Step rules and an exchange whose interval (`mode`) a
+        configuration overrides: the record holds the run's interval and step count, not the
+        base case's, and the second stage of a switch compares that value. Only the role is
+        given (`couplings` reads the rest from the files)."""
+        from tools.tests.orchestration_fixtures import EMPTY_DEPS_YAML, ensure_spec_entry
+        spec = ("## 6. Parameters\n\n### 6.1 Step rules\n\n```yaml\ndt_max: 'inputs.dmax'\n"
+                "```\n\n### 6.2 Exchanges\n\n```yaml\nexchanges:\n"
+                "  - {id: x, argument: mode, to: dynamics}\n```\n")
+        physics = self.repo / "spec" / "physics" / "toy" / "r1"
+        physics.mkdir(parents=True)
+        (physics / "physics.md").write_text("# toy physics\n")
+        (physics / "tests.md").write_text("# shared\n")
+        ensure_spec_entry(self.repo, NODE, controlled_spec=spec,
+                          deps_yaml=EMPTY_DEPS_YAML + "  physics: {physics_id: toy, revision: 1}\n",
+                          tests_md="# tests\n\n- experiment_cases: still = m0\n")
+        catalog = self.repo / "spec" / "registry" / "spec_catalog.yaml"
+        doc = yaml.safe_load(catalog.read_text())
+        doc["physics"] = [{"physics_id": "toy", "revision": 1,
+                           "physics_path": "spec/physics/toy/r1/physics.md",
+                           "tests_path": "spec/physics/toy/r1/tests.md"}]
+        catalog.write_text(yaml.safe_dump(doc, sort_keys=False))
+        ir = self.shaped_ir("inputs")
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"]["mode"] = 0.5
+        for entry in ir["public_api"]["signatures"]:
+            for arg in entry["signature"].get("args") or []:
+                if arg["name"] == "mode":
+                    arg["spec"] = {"type": "real"}
+        certify_harness(self.repo)
+        self._certify_ir(ir, _Built.get("loop")[1])
+        real = rc.couplings
+
+        def run(member: str, out: str, **kw: Any) -> None:
+            def with_role(repo: Path, ref: str) -> dict[str, Any]:
+                got = real(repo, ref)
+                got["roles"] = {"dynamics": member}
+                return got
+            with mock.patch.object(rc, "couplings", with_role):
+                # the toy binary reads `mode` as an integer: the run fails after the record
+                self.run_method(self.method_cfg(inputs={"mode": 0.25}), out, **kw)
+
+        run("problem/a@0.1.0", "a")
+        self.assertEqual(self.record("a")["couplings"]["exchanges"],
+                         [{"id": "x", "keys": {"to": "dynamics"}, "interval": "1/4",
+                           "steps": 1}])
+        run("problem/b@0.1.0", "b", switch_from=self.tmp / "a")
+        self.assertEqual(self.record("b")["switch_from"]["result"], "matched")
+        # an earlier run at the base case's interval is not this run's
+        rec = self.record("a")
+        rec["couplings"]["exchanges"][0]["interval"] = "1/2"
+        (self.tmp / "a" / rc.RUN_RECORD).write_text(json.dumps(rec))
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            run("problem/b@0.1.0", "c", switch_from=self.tmp / "a")
+        self.assertIn("unavailable: exchange x: interval 1/2 != 1/4", str(ctx.exception))
+
     def test_step_inputs_carry_the_node_s_exchanges(self) -> None:
         from tools.step_rules import Exchange
         node = self.repo / "spec" / "problem" / "ex"
