@@ -2671,6 +2671,91 @@ def _experiment_cases_line_violations(tests_path: Path | None, ir: dict) -> list
     return v
 
 
+def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[str]:
+    """Gate (u) (issue #865 Part 2): on a node whose `controlled_spec.md` §6 holds Step rules
+    (`tools/step_rules.py`), every case runs by the step count of the host's step plan
+    (`tools/input_resolution.py`): `drive.loop` binds its four keys to host data, and each
+    case's `n_step` equals the plan's, the plan landing on the case's `t_end` and on the
+    observation times of the experiments its `experiment_cases:` line maps it to (the shared
+    `tests.md` experiments block, `physics.experiment_observations`). A case the plan refuses is
+    a violation unless only `xfail` tests target it (a guard case, whose input the kernel
+    refuses). Leaf gain without it: the TestContract leaf writes the step count by an
+    expression of its own and certifies the method at a step the production run, which takes
+    the host's plan, does not run by; or it moves an input the rules read, or the loop's times
+    into `state.*`, and the plan is never asked. The inputs the rules read are not compared
+    with anything here (`TestContract.verify` reviews them)."""
+    from tools import physics
+    from tools.input_resolution import Refusal, case_events, loop_cases, resolve
+    from tools.primary_evidence import (
+        _STATE_ROOT,
+        PrimaryEvidenceError,
+        _xfail_only_cases,
+        continuation_cases,
+        drive_block,
+        drive_model,
+    )
+    from tools.step_rules import StepRulesError, load_step_rules
+
+    meta = ir.get("meta") if isinstance(ir.get("meta"), dict) else {}
+    refs = meta.get("source_refs") if isinstance(meta.get("source_refs"), dict) else {}
+    cs_ref = refs.get("controlled_spec")
+    if not isinstance(cs_ref, str) or not cs_ref.strip():
+        return []
+    cs_path = Path(cs_ref.strip())
+    if not cs_path.is_absolute():
+        cs_path = repo_root / cs_path
+    try:
+        rules = load_step_rules(cs_path)
+    except StepRulesError as exc:
+        return [f"(u) controlled_spec.md §6 Step rules: {exc} (the operator's to correct)"]
+    except (OSError, UnicodeError):
+        return []
+    if rules is None:
+        return []
+    try:
+        loop = drive_model(ir).block.loop if drive_block(ir) is not None else None
+    except PrimaryEvidenceError:
+        return []   # `drive_violations` reports a malformed drive
+    if not loop:
+        return [("(u) controlled_spec.md §6 states Step rules, and the IR's drive declares no "
+                 "loop: bind drive.loop n_step, dt, t_start and t_end")]
+    in_state = sorted(k for k, b in loop.items() if b.kind == _STATE_ROOT)
+    if in_state:
+        return [(f"(u) drive.loop {in_state} bound to state.*: on a node with Step rules "
+                 "(controlled_spec.md §6) the host plans the step, so each of n_step, dt, "
+                 "t_start and t_end is an inputs.* or derived.* value of the case")]
+    try:
+        spec_ref = cs_path.resolve().parent.relative_to(Path(repo_root).resolve()).as_posix()
+        observations = physics.shared_observations(repo_root, spec_ref)
+    except (ValueError, OSError, UnicodeError, physics.PhysicsPinError) as exc:
+        return [f"(u) the shared tests.md experiments block: {exc} (the operator's to correct)"]
+    try:
+        mapped = experiment_case_map(tests_path.read_text(encoding="utf-8", errors="ignore"))
+        cases = loop_cases(ir)
+    except (OSError, PrimaryEvidenceError):
+        return []   # `drive_violations` reports a case that does not evaluate
+    continuations = {cid: base for cid, (base, _k) in continuation_cases(ir).items()}
+    subjects = _xfail_only_cases(ir)
+    v: list[str] = []
+    for cid, case in sorted(cases.items()):
+        events = case_events(cid, case.context.t_end, mapped, observations, continuations)
+        plan = resolve(rules, case.context, events)
+        shown = ", ".join(repr(float(t)) for t in events)
+        if isinstance(plan, Refusal):
+            if cid not in subjects:
+                v.append(f"(u) case {cid!r}: the step plan of the Step rules "
+                         f"(controlled_spec.md §6) admits no step: {plan.reason}. A case a "
+                         "test other than an `xfail` one targets runs by the plan")
+            continue
+        if case.n_step != plan.n_step:
+            v.append(f"(u) case {cid!r}: drive.loop.n_step is {int(case.n_step)}, and the step "
+                     f"plan of the Step rules (controlled_spec.md §6), landing on t = {shown}, "
+                     f"gives {plan.n_step} (dt = {plan.dt}): write {plan.n_step}, as a number "
+                     "or as an expression that gives it (under dt_max, an observation at p/q "
+                     "of the run rounds the count up to a multiple of q)")
+    return v
+
+
 def _zero_extent_line_violations(tests_path: Path | None, ir: dict) -> list[str]:
     """Gate (s) (issue #644 O16): the `tests.md` `zero_extent:` line against the snapshot
     schema, an identity both ways. The variables whose `shape_expr` carries a zero token
@@ -6074,6 +6159,9 @@ def _validate_tests_and_predicates(
         violations.append(f"{derived_path}:{msg}")
     # Gate (t): the `experiment_cases:` lines against the cases (issue #865).
     for msg in _experiment_cases_line_violations(tests_path, authored):
+        violations.append(f"{derived_path}:{msg}")
+    # Gate (u): each case's n_step against the step plan of the Step rules (issue #865).
+    for msg in _step_plan_violations(repo_root, ir, tests_path):
         violations.append(f"{derived_path}:{msg}")
     # Gate (o): the `distribute:` line against `drive.distribute` (issue #610).
     for msg in _distribute_line_violations(tests_path, ir, kind=kind):

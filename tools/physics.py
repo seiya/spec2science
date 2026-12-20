@@ -7,11 +7,15 @@ revision is two files a person writes, listed in the catalog's top-level `physic
 experiments and comparisons every method of the revision shares). A node without the key is
 not split and nothing here reads anything of it.
 
-The host never parses either file. It hashes their bytes into the keys of the phases whose
-leaves are seeded them (`orchestration_runtime.phase_derivation_inputs`) and puts their text
-in front of the method's own files in those seeds (`workflow_conductor.Conductor.
-_leaf_node_document`). Everything the host reads by section or by line stays in the method's
-own `controlled_spec.md` and `tests.md`.
+The host hashes the bytes of both files into the keys of the phases whose leaves are seeded
+them (`orchestration_runtime.phase_derivation_inputs`) and puts their text in front of the
+method's own files in those seeds (`workflow_conductor.Conductor._leaf_node_document`). It
+parses `physics.md` not at all, and of the shared `tests.md` one block alone: the fenced YAML
+block of its `## Experiments` section, which gives an experiment's observation times
+(`experiment_observations`; issue #865 Part 2, `docs/TESTS.md` §Shared test profile). The
+step plan of a case that runs such an experiment lands on them (`tools/input_resolution.py`).
+Everything else the host reads by section or by line stays in the method's own
+`controlled_spec.md` and `tests.md`.
 
 The catalog carries no hash of either file: the keys hash the bytes read, so an edit under the
 same revision moves the keys of the phases seeded the edited file — `physics.md`: TestContract,
@@ -23,6 +27,7 @@ seeded no tests — and the resolver no longer selects their certifications made
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -163,3 +168,80 @@ def assemble(pin: Pin, spec_id: str, shared_text: str, method_text: str, *,
     method_heading = ASSEMBLED_METHOD_HEADING.format(spec_id=spec_id)
     return (f"{preamble}\n\n{physics_heading}\n\n{shared_text.rstrip()}\n\n"
             f"{method_heading}\n{method_text}")
+
+
+#: The section of a shared `tests.md` whose one fenced YAML block the host reads.
+EXPERIMENTS_HEADING = re.compile(r"^##\s+Experiments\s*$")
+_SECTION_HEADING = re.compile(r"^#{1,2}\s")
+_FENCE = re.compile(r"(?ms)^```[^\n]*\n(.*?)^```[^\n]*$")
+
+
+class ExperimentBlockError(ValueError):
+    """The experiments block of a shared `tests.md` is malformed: the operator's to correct."""
+
+
+def experiment_observations(text: str) -> dict[str, tuple[str, ...]]:
+    """experiment -> its observation times (decimal strings, as written), from the one
+    fenced YAML block of the `## Experiments` section of a shared `tests.md`::
+
+        experiments:
+          cone_oblique_mode: {observe_at: ["0.1"]}
+
+    An experiment observed at its `t_end` alone is not listed. No section, or a section with no
+    fenced block: {}. Raises `ExperimentBlockError` when the section holds more than one block,
+    or the block is not that mapping, or an experiment id is no string (YAML reads `on` as a
+    boolean, which no `experiment_cases:` line would match), or a time is no decimal string
+    (which `Fraction` would misread or refuse). Other keys are not refused: the block is the operator's."""
+    from tools.step_rules import DECIMAL
+
+    section: list[str] | None = None
+    in_fence = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+        elif not in_fence and _SECTION_HEADING.match(stripped):
+            if section is not None:
+                break
+            if EXPERIMENTS_HEADING.match(stripped):
+                section = []
+            continue
+        if section is not None:
+            section.append(line)
+    blocks = _FENCE.findall("\n".join(section or []) + "\n")
+    if not blocks:
+        return {}
+    if len(blocks) > 1:
+        raise ExperimentBlockError(
+            f"the `## Experiments` section holds {len(blocks)} fenced blocks, not one")
+    try:
+        doc = yaml_cache.safe_load(blocks[0])
+    except yaml.YAMLError as exc:
+        raise ExperimentBlockError(f"the experiments block is not YAML ({str(exc)[:200]})") \
+            from None
+    experiments = doc.get("experiments") if isinstance(doc, dict) else None
+    if not isinstance(experiments, dict):
+        raise ExperimentBlockError(
+            "the experiments block is not one mapping `experiments: {<experiment_id>: "
+            "{observe_at: [<decimal>, ...]}}`")
+    out: dict[str, tuple[str, ...]] = {}
+    for name, entry in experiments.items():
+        times = entry.get("observe_at") if isinstance(entry, dict) else None
+        if not (isinstance(name, str) and isinstance(times, list) and all(
+                isinstance(t, str) and DECIMAL.match(t.strip()) for t in times)):
+            raise ExperimentBlockError(
+                f"experiments.{name}: not `{{observe_at: [<decimal>, ...]}}`, a list of decimal "
+                "strings")
+        out[name] = tuple(t.strip() for t in times)
+    return out
+
+
+def shared_observations(repo_root: Path, spec_ref: str) -> dict[str, tuple[str, ...]]:
+    """`experiment_observations` of the shared `tests.md` of the physics revision the node at
+    `spec_ref` pins; {} for a node that pins none. Raises `PhysicsPinError` (an unresolvable
+    pin), `ExperimentBlockError` and `OSError`."""
+    pin = resolve(repo_root, spec_ref)
+    if pin is None:
+        return {}
+    return experiment_observations((Path(repo_root) / pin.tests_path).read_text(
+        encoding="utf-8"))

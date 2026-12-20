@@ -426,5 +426,199 @@ class SpecInputTests(_Repo):
                                      ("fail", "physics_pin_invalid"))
 
 
+
+class ExperimentBlockTests(unittest.TestCase):
+    """The shared `tests.md` experiments block (issue #865 Part 2): `physics.
+    experiment_observations`."""
+
+    def test_the_block_of_the_experiments_section_is_read(self) -> None:
+        text = ("# Shared\n\n## Experiments\nprose\n```yaml\nexperiments:\n"
+                "  e1: {observe_at: [\"0.1\", \" 0.25\"]}\n```\n## Comparisons\n"
+                "```yaml\nexperiments: {e2: {observe_at: [\"9\"]}}\n```\n")
+        self.assertEqual(physics.experiment_observations(text), {"e1": ("0.1", "0.25")})
+        self.assertEqual(physics.experiment_observations("## Experiments\nprose only\n"), {})
+        self.assertEqual(physics.experiment_observations("# Shared\n"), {})
+        # other keys and an empty list are the operator's, not refused
+        self.assertEqual(physics.experiment_observations(
+            "## Experiments\n```yaml\nexperiments:\n  e1: {observe_at: [], note: x}\n"
+            "revision: 1\n```\n"), {"e1": ()})
+        # a YAML comment inside the block is no heading that ends the section
+        self.assertEqual(physics.experiment_observations(
+            "## Experiments\n```yaml\n# observed besides t_end\nexperiments:\n"
+            "  e1: {observe_at: [\"0.1\"]}\n```\n"), {"e1": ("0.1",)})
+
+    def test_a_malformed_block_is_refused(self) -> None:
+        for body, needle in (
+                ("experiments:\n  e1: {observe_at: [0.1]}\n", "decimal strings"),
+                ("experiments:\n  e1: {observe_at: [\"1/10\"]}\n", "decimal strings"),
+                ("experiments:\n  e1: {at: [\"0.1\"]}\n", "decimal strings"),
+                ("experiments: [e1]\n", "not one mapping"),
+                ("experiments:\n  on: {observe_at: [\"0.1\"]}\n", "experiments.True: not"),
+                ("experiments: [\n", "not YAML")):
+            with self.subTest(body=body), self.assertRaisesRegex(
+                    physics.ExperimentBlockError, needle):
+                physics.experiment_observations(f"## Experiments\n```yaml\n{body}```\n")
+        with self.assertRaisesRegex(physics.ExperimentBlockError, "2 fenced blocks"):
+            physics.experiment_observations("## Experiments\n```\na\n```\n```\nb\n```\n")
+
+
+_ADVDIFF_IR = Path(__file__).parent / "data/drive_ir/pr3_evidence/ir/advdiff1d_linear.yaml"
+#: The step rule of the advdiff1d fixture's `derived` entries (`dt_raw`, `n_step`), as Step rules.
+_ADVDIFF_RULES = (
+    "intermediates:\n  dx: \"inputs.grid.L / inputs.grid.nx\"\n"
+    "dt_max: \"inputs.dt_rule.dt_scale * min(inputs.dt_rule.cfl_adv * derived.dx / "
+    "abs(inputs.physics.a), inputs.dt_rule.cfl_dif * derived.dx * derived.dx / "
+    "inputs.constants.nu)\"\n")
+_BASE = "advdiff1d_ref_nx064_shift000_dts100"
+
+
+class StepPlanGateTests(_Repo):
+    """Gate (u) (issue #865 Part 2) on the advdiff1d fixture IR, whose `n_step` the Step rules
+    above reproduce on every case they give a plan for (the xfail-only `_a000` and `_dtneg`
+    have none)."""
+
+    def setUp(self) -> None:
+        import yaml
+        super().setUp()
+        self.ir = yaml.safe_load(_ADVDIFF_IR.read_text(encoding="utf-8"))
+        self.ir["meta"]["source_refs"] = {"controlled_spec": f"{_SPEC}/controlled_spec.md",
+                                          "tests": f"{_SPEC}/tests.md"}
+        self.rules(_ADVDIFF_RULES)
+
+    def rules(self, body: str | None) -> None:
+        block = "" if body is None else f"### 6.2 Step rules\n```yaml\n{body}```\n"
+        _write(self.repo / _SPEC / "controlled_spec.md",
+               f"## 6. Model parameters\n### 6.1 Other\ntext\n{block}## 7. Prohibitions\n")
+
+    def observe(self, times: str, cases: str = _BASE) -> None:
+        _write(self.repo / "spec/physics/d/f/p/r1/tests.md",
+               f"# Shared\n\n## Experiments\n```yaml\nexperiments:\n  e1: {{observe_at: "
+               f"[{times}]}}\n```\n")
+        _write(self.repo / _SPEC / "tests.md", f"## §4\n- experiment_cases: e1 = {cases}\n")
+
+    def case(self, cid: str) -> dict:
+        return next(c for c in self.ir["case"]["test_case_set"] if c["case_id"] == cid)
+
+    def violations(self) -> list[str]:
+        from tools.validate_pipeline_semantics import _step_plan_violations
+        return _step_plan_violations(self.repo, self.ir, self.repo / _SPEC / "tests.md")
+
+    def test_a_contract_that_runs_by_the_plan_is_admitted(self) -> None:
+        self.assertEqual(self.violations(), [])
+        self.observe('"0.25"')   # 82 steps of 0.5: step 41 lands on 0.25
+        self.assertEqual(self.violations(), [])
+
+    def test_a_node_without_step_rules_is_not_asked(self) -> None:
+        self.rules(None)
+        self.case(_BASE)["derived"]["n_step"] = 7
+        self.assertEqual(self.violations(), [])
+
+    def test_a_step_count_other_than_the_plan_s_is_refused(self) -> None:
+        self.case("advdiff1d_ref_nx128_shift000_dts100")["derived"]["n_step"] = (
+            "ceil(inputs.time.t_end / derived.dt_raw) + 1")
+        self.case("advdiff1d_ref_nx128_shift000_dts100")["derived"]["dt"] = (
+            "inputs.time.t_end / derived.n_step")
+        (msg,) = self.violations()
+        self.assertIn("'advdiff1d_ref_nx128_shift000_dts100': drive.loop.n_step is 329", msg)
+        self.assertIn("gives 328", msg)
+
+    def test_an_observation_moves_the_mapped_case_and_its_continuation(self) -> None:
+        """0.1 is a fifth of 0.5: the plan of the base case is the next multiple of 5 above 82,
+        and its continuation `_cont` is its base's configuration."""
+        self.observe('"0.1"')
+        got = self.violations()
+        self.assertEqual(len(got), 2, got)
+        for msg, cid in zip(got, (_BASE, f"{_BASE}_cont")):
+            self.assertIn(f"case {cid!r}: drive.loop.n_step is 82", msg)
+            self.assertIn("landing on t = 0.1, 0.5, gives 85 (dt = 1/170): write 85, as a "
+                          "number or as an expression that gives it", msg)
+        self.case(_BASE)["derived"]["n_step"] = 85
+        self.assertEqual(self.violations(), [])
+
+    def test_a_plan_refused_on_a_case_a_pass_test_targets_is_a_violation(self) -> None:
+        self.observe('"0.75"')   # past the t_end 0.5
+        (msg,) = [m for m in self.violations() if f"{_BASE}'" in m]
+        self.assertIn("admits no step: event times ['3/4 (0.75)'] are outside", msg)
+        self.rules(_ADVDIFF_RULES.replace("inputs.dt_rule.dt_scale", "inputs.dt_scale"))
+        self.observe('"0.25"')
+        got = self.violations()
+        self.assertEqual(len(got), 8, got)   # every case but the four xfail-only ones
+        self.assertIn("inputs.dt_scale", got[0])
+
+    def test_an_xfail_only_case_with_a_plan_is_held_to_it(self) -> None:
+        self.case("advdiff1d_guard_nx064_shift000_dts120")["derived"]["n_step"] = 70
+        self.case("advdiff1d_guard_nx064_shift000_dts120")["derived"].pop("dt_raw", None)
+        got = self.violations()
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("'advdiff1d_guard_nx064_shift000_dts120': drive.loop.n_step is 70", got[0])
+
+    def test_a_case_with_a_later_t_start_is_planned_over_its_span(self) -> None:
+        case = self.case(_BASE)
+        case["inputs"]["time"] = {"t_start": 1.0, "t_end": 1.5}
+        case["derived"]["n_step"] = (
+            "ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)")
+        case["derived"]["dt"] = "(inputs.time.t_end - inputs.time.t_start) / derived.n_step"
+        self.assertEqual(self.violations(), [])
+        case["derived"]["n_step"] = 83
+        got = self.violations()   # the base and its continuation `_cont`
+        self.assertEqual(len(got), 2, got)
+        self.assertIn(f"{_BASE!r}: drive.loop.n_step is 83", got[0])
+        self.assertIn("landing on t = 1.5, gives 82", got[0])
+
+    def test_an_xfail_only_case_with_a_negative_count_leaves_the_others_judged(self) -> None:
+        """An xfail-only case may carry a negative coordinate count (the kernel's guard is the
+        subject): the plan of the other cases is still asked."""
+        guard = self.case("advdiff1d_refuse_nx001_shift000_dts100")
+        guard["inputs"]["grid"]["nx"] = -1
+        guard["derived"].update(n_step=1, dt=0.5)
+        self.case("advdiff1d_ref_nx128_shift000_dts100")["derived"]["n_step"] = 329
+        self.case("advdiff1d_ref_nx128_shift000_dts100")["derived"]["dt"] = (
+            "inputs.time.t_end / derived.n_step")
+        (msg,) = self.violations()
+        self.assertIn("'advdiff1d_ref_nx128_shift000_dts100': drive.loop.n_step is 329", msg)
+
+    def test_a_case_that_does_not_evaluate_is_drive_violations_finding(self) -> None:
+        self.case(_BASE)["derived"]["dx"] = "inputs.grid.absent / inputs.grid.nx"
+        self.assertEqual(self.violations(), [])
+
+    def test_a_loop_in_state_or_no_loop_is_refused(self) -> None:
+        self.ir["drive"]["loop"]["t_end"] = "state.t_end"
+        (msg,) = self.violations()
+        self.assertIn("drive.loop ['t_end'] bound to state.*", msg)
+        del self.ir["drive"]["loop"]
+        (msg,) = self.violations()
+        self.assertIn("declares no loop", msg)
+        del self.ir["drive"]
+        (msg,) = self.violations()
+        self.assertIn("declares no loop", msg)
+
+    def test_a_malformed_drive_is_left_to_drive_violations(self) -> None:
+        """A loop that is present but malformed is `drive_violations`' finding, not a missing
+        loop."""
+        self.ir["drive"]["loop"]["n_step"] = 5
+        self.assertEqual(self.violations(), [])
+
+    def test_the_test_contract_stage_runs_the_gate(self) -> None:
+        import yaml
+
+        from tools.validate_pipeline_semantics import validate_test_contract_ir_dir
+        self.observe('"0.1"')
+        ir_dir = self.repo / "workspace/ir/m"
+        _write(ir_dir / "spec.ir.yaml", yaml.safe_dump(self.ir, sort_keys=False))
+        got = [m for m in validate_test_contract_ir_dir(self.repo, ir_dir) if ":(u) " in m]
+        self.assertEqual(len(got), 2, got)
+        self.assertTrue(got[0].startswith(f"{ir_dir / 'spec.ir.yaml'}:(u) case {_BASE!r}"))
+
+    def test_a_malformed_block_is_the_operator_s(self) -> None:
+        _write(self.repo / "spec/physics/d/f/p/r1/tests.md",
+               "## Experiments\n```yaml\nexperiments: [e1]\n```\n")
+        (msg,) = self.violations()
+        self.assertIn("(u) the shared tests.md experiments block: the experiments block is not",
+                      msg)
+        self.rules("dt_max: 1\n")
+        (msg,) = self.violations()
+        self.assertIn("(u) controlled_spec.md §6 Step rules:", msg)
+
+
 if __name__ == "__main__":
     unittest.main()

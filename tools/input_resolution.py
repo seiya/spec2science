@@ -47,6 +47,43 @@ class Refusal:
     reason: str
 
 
+@dataclass(frozen=True)
+class LoopCase:
+    """One case of an IR as the step plan reads it, and the `n_step` its loop runs by."""
+    context: CaseContext
+    n_step: float
+
+
+def loop_cases(ir: Mapping[str, Any]) -> dict[str, LoopCase]:
+    """case_id -> `LoopCase` of every case of an IR, as the host evaluates the case
+    (`primary_evidence._evaluate_cases`: a continuation is its base's configuration, an
+    `xfail`-only case may carry a stand-in value). The IR's `drive.loop` binds its four keys to
+    `inputs.*` or `derived.*` (gate (u) refuses one bound to `state.*`; `drive_violations`, the
+    rest). Raises `PrimaryEvidenceError` when a case does not evaluate."""
+    from tools.primary_evidence import (
+        _evaluate_cases,
+        _evaluation_cases,
+        coordinate_arrays,
+        drive_model,
+        resolve_input_value,
+        snapshot_schema,
+    )
+
+    loop = drive_model(ir).block.loop or {}
+    schema = snapshot_schema(ir) or {}
+    raw = _evaluation_cases(ir)
+    out: dict[str, LoopCase] = {}
+    for cid, values in _evaluate_cases(ir).items():
+        inputs = raw[cid].get("inputs") if isinstance(raw[cid].get("inputs"), dict) else {}
+        host = {key: float(resolve_input_value(inputs, b.ref) if b.kind == "inputs"
+                           else values.derived[b.ref]) for key, b in loop.items()}
+        context = CaseContext(cid, inputs, values.initial,
+                              coordinate_arrays(schema, inputs, None, refusal_subject=True),
+                              host["t_start"], host["t_end"])
+        out[cid] = LoopCase(context, host["n_step"])
+    return out
+
+
 def case_events(case_id: str, t_end: float, experiment_cases: Mapping[str, Iterable[str]],
                 observations: Mapping[str, Iterable[str]],
                 continuations: Mapping[str, str] | None = None) -> tuple[Fraction, ...]:
