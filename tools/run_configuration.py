@@ -731,8 +731,8 @@ def resolve_method(repo_root: Path, req: MethodRequest) -> tuple[str, str, dict[
         raise ConfigurationRefused(f"method {req.method!r}: {exc}") from None
     if unbound:
         raise ConfigurationRefused(
-            f"method {req.method!r} binds its roles to members its physics revision does not "
-            f"name (spec_catalog.yaml `roles:`): {'; '.join(unbound)}")
+            f"method {req.method!r}: its `role:` bindings do not match its physics revision's "
+            f"`roles:` (spec_catalog.yaml): {'; '.join(unbound)}")
     tests = Path(repo_root) / spec_ref / "tests.md"
     try:
         mapped = experiment_case_map(tests.read_text(encoding="utf-8"))

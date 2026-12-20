@@ -584,8 +584,8 @@ class RunConfigurationTest(unittest.TestCase):
         with mock.patch("tools.physics.role_violations", return_value=["a", "b"]) as seen:
             why = self.refused_method(self.method_cfg())
         self.assertEqual(seen.call_args.args[1], SPEC_REF)
-        self.assertIn("binds its roles to members its physics revision does not name "
-                      "(spec_catalog.yaml `roles:`): a; b", why)
+        self.assertIn("its `role:` bindings do not match its physics revision's `roles:` "
+                      "(spec_catalog.yaml): a; b", why)
 
     def test_the_record_carries_the_method_s_couplings(self) -> None:
         self.certify_method()
