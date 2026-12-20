@@ -556,6 +556,16 @@ class StepPlanGateTests(_Repo):
         (msg,) = self.violations()
         self.assertIn("declares no loop", msg)
 
+    def test_the_test_contract_stage_runs_the_gate(self) -> None:
+        import yaml
+        from tools.validate_pipeline_semantics import validate_test_contract_ir_dir
+        self.observe('"0.1"')
+        ir_dir = self.repo / "workspace/ir/m"
+        _write(ir_dir / "spec.ir.yaml", yaml.safe_dump(self.ir, sort_keys=False))
+        got = [m for m in validate_test_contract_ir_dir(self.repo, ir_dir) if ":(u) " in m]
+        self.assertEqual(len(got), 2, got)
+        self.assertTrue(got[0].startswith(f"{ir_dir / 'spec.ir.yaml'}:(u) case {_BASE!r}"))
+
     def test_a_malformed_block_is_the_operator_s(self) -> None:
         _write(self.repo / "spec/physics/d/f/p/r1/tests.md",
                "## Experiments\n```yaml\nexperiments: [e1]\n```\n")
