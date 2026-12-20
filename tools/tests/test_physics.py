@@ -528,7 +528,8 @@ class StepPlanGateTests(_Repo):
         self.assertEqual(len(got), 2, got)
         for msg, cid in zip(got, (_BASE, f"{_BASE}_cont")):
             self.assertIn(f"case {cid!r}: drive.loop.n_step is 82", msg)
-            self.assertIn("landing on t = 0.1, 0.5, gives 85 (dt = 1/170)", msg)
+            self.assertIn("landing on t = 0.1, 0.5, gives 85 (dt = 1/170): write 85, as a "
+                          "number or as an expression that gives it", msg)
         self.case(_BASE)["derived"]["n_step"] = 85
         self.assertEqual(self.violations(), [])
 
