@@ -1401,6 +1401,34 @@ class RunConfigurationTest(unittest.TestCase):
             ir["drive"]["loop"]["dt"] = "inputs.dt"
         return ir
 
+    def test_an_exchange_interval_enters_the_plan(self) -> None:
+        """Part 3: the plan lands on the interval the exchange's `argument` (`mode` here) is
+        bound to in the case as overridden; an interval that is no number > 0 refuses the
+        configuration, and a node without exchanges is planned as before."""
+        from tools.step_rules import Exchange, StepRules
+        ir = self.shaped_ir("inputs")
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"]["mode"] = 0.5
+        for entry in ir["public_api"]["signatures"]:   # `mode` a real, as an interval is
+            for arg in entry["signature"].get("args") or []:
+                if arg["name"] == "mode":
+                    arg["spec"] = {"type": "real"}
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {},
+                             (Exchange("x", "mode", {}),))
+        same, plan = rc.plan_case(ir, "m0", step, None)
+        self.assertIs(same, ir)
+        self.assertEqual(plan.n_step, 4)
+        _ir2, payload, plan = rc.evaluate_configuration(ir, "m0", {"mode": 0.1}, step)
+        self.assertEqual((plan.n_step, payload["inputs.n_step"]), (10, 10))
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(ir, "m0", {"mode": 0.1}, step, "0.25")
+        self.assertIn("does not land on the exchange intervals", str(ctx.exception))
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(ir, "m0", {"mode": 0.0}, step)
+        self.assertIn("exchange x: the interval inputs.mode is 0.0, not a number > 0",
+                      str(ctx.exception))
+        self.assertEqual(rc.plan_case(ir, "m0", step._replace(exchanges=()), None)[0], ir)
+
     def test_t_end_moves_the_plan_on_each_binding_shape(self) -> None:
         """The plan reads the overridden span before the case's own step pair is checked
         against it, so `t_end` is overridden on a node whose loop binds both to inputs."""

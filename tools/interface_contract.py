@@ -19,7 +19,7 @@ from typing import Any
 import yaml
 
 from tools import yaml_cache
-from tools.step_rules import step_rules_violations
+from tools.step_rules import exchange_violations, step_rules_violations
 
 INTERFACE_SCHEMA_VERSION = "1.0"
 
@@ -47,7 +47,11 @@ def compose_interface(
     public_api = _public_api(repo_root, kind, spec_id, f"{spec_dir}/controlled_spec.md")
     # The Step rules subsection (issue #865 Part 2) is checked here and composed into nothing:
     # its readers take it from `controlled_spec.md` (`tools/step_rules.py`).
-    step_rules = step_rules_violations(repo_root / spec_dir / "controlled_spec.md")
+    cs_path = repo_root / spec_dir / "controlled_spec.md"
+    step_rules = step_rules_violations(cs_path)
+    # So is the Exchanges subsection (Part 3): an `argument` names a rank-0 real `in` dummy of
+    # `__step`, refused here rather than as a TestContract retry.
+    step_rules += exchange_violations(cs_path, _step_real_inputs(public_api, spec_id))
     if step_rules:
         raise InterfaceError([f"{spec_dir}/controlled_spec.md §6 {v}" for v in step_rules])
     return {
@@ -69,6 +73,17 @@ def compose_interface(
         },
         "public_api": public_api,
     }
+
+
+def _step_real_inputs(public_api: Mapping[str, Any], spec_id: str) -> frozenset[str]:
+    """The rank-0 real `in` dummies of `<spec_id>__step` in the composed `public_api`."""
+    for entry in public_api["signatures"]:
+        if entry["symbol"] == f"{spec_id}__step":
+            return frozenset(
+                a["name"] for a in entry["signature"].get("args") or []
+                if a.get("intent") == "in" and a.get("rank", 0) == 0 and not a.get("dims")
+                and (a.get("spec") or {}).get("type") == "real")
+    return frozenset()
 
 
 def merge_ir(interface: Mapping[str, Any], contract: Mapping[str, Any]) -> dict[str, Any]:

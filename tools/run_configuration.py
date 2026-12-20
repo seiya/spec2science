@@ -203,10 +203,12 @@ class Configuration(NamedTuple):
 class StepInputs(NamedTuple):
     """What the host's step plan of a node with Step rules reads besides the case: the rules
     (`controlled_spec.md` §6), the node's `experiment_cases:` map and the observation times of
-    its physics revision's shared experiments."""
+    its physics revision's shared experiments, and its exchanges (`controlled_spec.md` §6
+    Exchanges, issue #865 Part 3), whose intervals the plan lands on."""
     rules: Any
     mapped: dict[str, list[str]]
     observations: dict[str, tuple[str, ...]]
+    exchanges: tuple[Any, ...] = ()
 
 
 class _PlanRefused(Exception):
@@ -529,16 +531,26 @@ def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str 
     plan's step count is not the case's: `drive.loop`'s `n_step` and `dt` then become the
     plan's values, written into the input or the `derived` entry each is bound to, so a
     `derived` value that reads them reads the plan's. The same holds when the count is the
-    plan's but the case's own step no longer ends at its (overridden) `t_end`. A certified case without overrides is
+    plan's but the case's own step no longer ends at its (overridden) `t_end`. The plan also
+    lands on the case's exchange intervals (`input_resolution.case_periods`), read from the
+    case as overridden, so an override of an interval input is a run's choice of interval. A
+    certified case without overrides is
     left as it is (gate (u) held its count to the plan), so its case file stays the certified
     one. Raises `_PlanRefused`, and `PrimaryEvidenceError` when the case does not evaluate."""
-    from tools.input_resolution import Refusal, case_events, resolve
+    from tools.input_resolution import Refusal, case_events, case_periods, resolve
     from tools.primary_evidence import drive_model
 
     context, n_step, dt = _plan_context(ir, base)
+    periods: tuple[Any, ...] | Refusal = ()
+    for entry in drive_model(ir).block.entries_for(base):
+        if entry.role == "step" and not isinstance(periods, Refusal):
+            got = case_periods(context.inputs, entry.arguments, step.exchanges)
+            periods = got if isinstance(got, Refusal) else periods + got
+    if isinstance(periods, Refusal):
+        raise _PlanRefused(periods.reason)
     plan = resolve(step.rules, context,
                    case_events(base, context.t_end, step.mapped, step.observations),
-                   explicit_dt)
+                   explicit_dt, periods)
     if isinstance(plan, Refusal):
         raise _PlanRefused(plan.reason)
     # The case is kept as it is when its own pair is the plan's count and still ends at
@@ -626,7 +638,7 @@ def step_inputs(repo_root: Path, spec_path: str) -> StepInputs | None:
     no Step rules. A malformed block is a refusal (Compile and gate (u) refused it, and the
     files are in the certification's keys, so a certified node has none)."""
     from tools import physics
-    from tools.step_rules import load_step_rules
+    from tools.step_rules import load_exchanges, load_step_rules
     from tools.validate_pipeline_semantics import experiment_case_map
 
     node = Path(repo_root) / spec_path
@@ -634,11 +646,12 @@ def step_inputs(repo_root: Path, spec_path: str) -> StepInputs | None:
         rules = load_step_rules(node / "controlled_spec.md")
         if rules is None:
             return None
+        exchanges = load_exchanges(node / "controlled_spec.md")
         observations = physics.shared_observations(repo_root, spec_path)
         mapped = experiment_case_map((node / "tests.md").read_text(encoding="utf-8"))
     except (ValueError, OSError, UnicodeError) as exc:
         raise ConfigurationRefused(f"{spec_path}: the step plan's inputs: {exc}") from None
-    return StepInputs(rules, mapped, observations)
+    return StepInputs(rules, mapped, observations, exchanges)
 
 
 def read_input_paths(ir: dict[str, Any], case: dict[str, Any], payload: dict[str, Any]
