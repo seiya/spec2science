@@ -8620,7 +8620,7 @@ end program shallow_water2d_runner
 
     def test_cross_target_judged_ids_of_the_real_corpus(self) -> None:
         """`docs/TESTS.md` §Cross-target judgment states the rule: a pass test applies it and an
-        xfail or fail test does not. This pins the reader against the 21 physics tests.md under
+        xfail or fail test does not. This pins the reader against the physics tests.md under
         that rule, both prose forms; a harness applies none. The list form is the SCALE
         fixture's alone since issue #705 PR-3, so its three tests.md are read beside the sample's."""
         import glob
@@ -8654,7 +8654,7 @@ end program shallow_water2d_runner
             self.assertGreater(len(passes), 0, f)
             self.assertEqual(judged, passes, f)
             judged_total += len(judged)
-        self.assertEqual(len(files), 27)
+        self.assertEqual(len(files), 29)
         self.assertGreater(judged_total, 40)
 
     def test_compile_gate_primary_predicates_need_a_snapshot_entry(self) -> None:
@@ -22238,7 +22238,7 @@ class DistributeLineGateTests(unittest.TestCase):
         with unittest.mock.patch.object(vps, "_distribute_line_violations", spy):
             self.assertEqual(_drive_stage("coriolis") + _drive_stage("swe"), [])
         self.assertEqual(seen, ["component", "problem"])
-        # the corpus: one line on each of the 23 physics nodes (20 in the sample and the 3 of
+        # the corpus: one line on each of the 25 physics nodes (22 in the sample and the 3 of
         # the SCALE fixture), none on the 4 harnesses
         catalog = [(repo, e) for repo in (SAMPLE_ROOT, SCALE_FIXTURE_ROOT)
                    for e in yaml.safe_load((repo / "spec/registry/spec_catalog.yaml")
@@ -22250,7 +22250,7 @@ class DistributeLineGateTests(unittest.TestCase):
             counts[entry["spec_kind"]].append(sum(
                 1 for ln in text.splitlines() if vps.TEST_DISTRIBUTE_LINE.match(ln.strip())))
         self.assertEqual(counts.pop("infrastructure"), [0, 0, 0, 0])
-        self.assertEqual(sorted(sum(counts.values(), [])), [1] * 23)
+        self.assertEqual(sorted(sum(counts.values(), [])), [1] * 25)
 
     def test_none_pins_an_empty_axis_list(self) -> None:
         line = "distribute: none"
@@ -22375,7 +22375,7 @@ class DistributeLineGateTests(unittest.TestCase):
                   if e.get("spec_kind") in ("component", "problem")
                   for ln in (repo / e["tests_path"]).read_text(encoding="utf-8").splitlines()
                   if (m := vps.TEST_DISTRIBUTE_LINE.match(ln.strip()))]
-        self.assertEqual(len(bodies), 23)
+        self.assertEqual(len(bodies), 25)
         for body in bodies:
             with self.subTest(corpus=body):
                 self.assertIsNone(vps._parse_distribute_line(body)[1])

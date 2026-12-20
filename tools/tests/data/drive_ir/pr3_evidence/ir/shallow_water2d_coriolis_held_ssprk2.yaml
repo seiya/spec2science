@@ -1,0 +1,2689 @@
+schema_version: '1.0'
+meta:
+  node_key: problem/shallow_water2d_coriolis_held_ssprk2@0.1.0
+  spec_kind: problem
+  spec_id: shallow_water2d_coriolis_held_ssprk2
+  spec_version: 0.1.0
+  source_refs:
+    controlled_spec: spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_ssprk2/controlled_spec.md
+    tests: spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_ssprk2/tests.md
+    deps: spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_ssprk2/deps.yaml
+case:
+  test_case_set:
+  - case_id: derived_member_cell_depth_negative
+    inputs:
+      grid:
+        nx: 32
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: one_cell_depth
+        cell_depth: -1.0
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + (inputs.initial.cell_depth - inputs.constants.H_0) * max(0, 1 - abs(x * inputs.grid.nx / inputs.grid.L_x - 0.5)) * max(0, 1 - abs(y * inputs.grid.ny / inputs.grid.L_y - 0.5))
+      hu: '0'
+      hv: '0'
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      n_step: 100
+      dt: 0.002
+  - case_id: derived_member_cell_depth_zero
+    inputs:
+      grid:
+        nx: 32
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: one_cell_depth
+        cell_depth: 0.0
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + (inputs.initial.cell_depth - inputs.constants.H_0) * max(0, 1 - abs(x * inputs.grid.nx / inputs.grid.L_x - 0.5)) * max(0, 1 - abs(y * inputs.grid.ny / inputs.grid.L_y - 0.5))
+      hu: '0'
+      hv: '0'
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      n_step: 100
+      dt: 0.002
+  - case_id: derived_member_dt_negative
+    inputs:
+      grid:
+        nx: 32
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: -0.2
+        dt_scale: -1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: -0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: derived_member_nx0
+    inputs:
+      grid:
+        nx: 0
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: uniform_flow
+        mom_x0: 0.1
+        mom_y0: 0.05
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0
+      hu: inputs.initial.mom_x0
+      hv: inputs.initial.mom_y0
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / 32
+      dy: inputs.grid.L_y / inputs.grid.ny
+      n_step: 100
+      dt: 0.002
+  - case_id: derived_member_ny0
+    inputs:
+      grid:
+        nx: 32
+        ny: 0
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: uniform_flow
+        mom_x0: 0.1
+        mom_y0: 0.05
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0
+      hu: inputs.initial.mom_x0
+      hv: inputs.initial.mom_y0
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / 32
+      n_step: 100
+      dt: 0.002
+  - case_id: swc_dry_n032
+    inputs:
+      grid:
+        nx: 32
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 5.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: linear_wave_x
+        eta0: 0.001
+        wave_sign: 1
+        shift_x_fraction: 0.0
+      topography:
+        topography_profile: williamson_tc5_cone
+        x_c_fraction: 0.75
+        y_c_fraction: 0.6666666666666666
+      coriolis:
+        interval: 0.01
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) ** 2 + min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)) ** 2) / (min(inputs.grid.L_x, inputs.grid.L_y) / 6)))
+      hu: (inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) ** 2 + min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)) ** 2) / (min(inputs.grid.L_x, inputs.grid.L_y) / 6)))) * (inputs.initial.wave_sign * inputs.initial.eta0 * sqrt(inputs.constants.g * inputs.constants.H_0) / inputs.constants.H_0 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.shift_x_fraction)))
+      hv: '0'
+      z_b: 0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) ** 2 + min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)) ** 2) / (min(inputs.grid.L_x, inputs.grid.L_y) / 6))
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 20 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 20)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_dry_n032_i020
+    inputs:
+      grid:
+        nx: 32
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 5.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: linear_wave_x
+        eta0: 0.001
+        wave_sign: 1
+        shift_x_fraction: 0.0
+      topography:
+        topography_profile: williamson_tc5_cone
+        x_c_fraction: 0.75
+        y_c_fraction: 0.6666666666666666
+      coriolis:
+        interval: 0.2
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) ** 2 + min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)) ** 2) / (min(inputs.grid.L_x, inputs.grid.L_y) / 6)))
+      hu: (inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) ** 2 + min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)) ** 2) / (min(inputs.grid.L_x, inputs.grid.L_y) / 6)))) * (inputs.initial.wave_sign * inputs.initial.eta0 * sqrt(inputs.constants.g * inputs.constants.H_0) / inputs.constants.H_0 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.shift_x_fraction)))
+      hv: '0'
+      z_b: 0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) ** 2 + min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)) ** 2) / (min(inputs.grid.L_x, inputs.grid.L_y) / 6))
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_guard_dtneg_n032
+    inputs:
+      grid:
+        nx: 32
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: -0.2
+        dt_scale: -1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_guard_int0_n032
+    inputs:
+      grid:
+        nx: 32
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.0
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_guard_intneg_n032
+    inputs:
+      grid:
+        nx: 32
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: -0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_guard_nx001_n032
+    inputs:
+      grid:
+        nx: 1
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      n_step: 100
+      dt: 0.002
+  - case_id: swc_guard_ny001_n032
+    inputs:
+      grid:
+        nx: 32
+        ny: 1
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      n_step: 100
+      dt: 0.002
+  - case_id: swc_rot_n016
+    inputs:
+      grid:
+        nx: 16
+        ny: 16
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: uniform_flow
+        mom_x0: 0.1
+        mom_y0: 0.05
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 0.0
+        f_phase_x: 0.0
+        f_amp_y: 0.0
+        f_phase_y: 0.0
+      history:
+        every: 3
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0
+      hu: inputs.initial.mom_x0
+      hv: inputs.initial.mom_y0
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_rot_n016_i003
+    inputs:
+      grid:
+        nx: 16
+        ny: 16
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: uniform_flow
+        mom_x0: 0.1
+        mom_y0: 0.05
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.03
+        f0: 5.0
+        f_amp_x: 0.0
+        f_phase_x: 0.0
+        f_amp_y: 0.0
+        f_phase_y: 0.0
+      history:
+        every: 4
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0
+      hu: inputs.initial.mom_x0
+      hv: inputs.initial.mom_y0
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 20 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 20)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_shear_n064
+    inputs:
+      grid:
+        nx: 64
+        ny: 64
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 19
+      restart_points:
+        every: 9
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_shear_n064_axis
+    inputs:
+      grid:
+        nx: 64
+        ny: 64
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.006
+        eta_phase_x: 0.3
+        eta_y: 0.01
+        eta_phase_y: 0.1
+        mom_x0: -0.03
+        mom_x1: 0.05
+        mom_phase_y: 0.15
+        mom_y0: 0.05
+        mom_y1: 0.04
+        mom_phase_x: 0.4
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: -5.0
+        f_amp_x: -2.0
+        f_phase_x: 0.05
+        f_amp_y: -2.5
+        f_phase_y: 0.2
+      history:
+        every: 19
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_shear_n064_cont
+    inputs:
+      grid:
+        nx: 64
+        ny: 64
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 19
+      restart_points:
+        every: 9
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+    restart:
+      from: swc_shear_n064
+      step: 9
+  - case_id: swc_shear_n064_rect
+    inputs:
+      grid:
+        nx: 64
+        ny: 48
+        L_x: 1.0
+        L_y: 0.5
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 23
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_shear_n064_shift
+    inputs:
+      grid:
+        nx: 64
+        ny: 64
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.35
+        eta_y: 0.006
+        eta_phase_y: 0.425
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.525
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.4
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.45
+        f_amp_y: 2.0
+        f_phase_y: 0.175
+      history:
+        every: 19
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_shear_n064_xmir
+    inputs:
+      grid:
+        nx: 64
+        ny: 64
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: -0.01
+        eta_phase_x: 0.9
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: -0.05
+        mom_x1: -0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: -0.05
+        mom_phase_x: 0.85
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: -5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.8
+        f_amp_y: -2.0
+        f_phase_y: 0.05
+      history:
+        every: 19
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_shear_n064_ymir
+    inputs:
+      grid:
+        nx: 64
+        ny: 64
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: -0.006
+        eta_phase_y: 0.7
+        mom_x0: 0.05
+        mom_x1: -0.04
+        mom_phase_y: 0.6
+        mom_y0: 0.03
+        mom_y1: -0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.02
+        f0: -5.0
+        f_amp_x: -2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.95
+      history:
+        every: 19
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_ssprk2_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+dependency:
+  node_key: problem/shallow_water2d_coriolis_held_ssprk2@0.1.0
+  direct_deps:
+  - node_key: problem/shallow_water2d_rusanov_p0_ssprk2@0.1.1
+    kind: problem
+    operations:
+    - shallow_water2d_rusanov_p0_ssprk2__step
+  - node_key: component/dynamics_shallow_water_source_2d_coriolis@0.2.1
+    kind: component
+    operations:
+    - dynamics_shallow_water_source_2d_coriolis__apply
+io_contract:
+  raw_requirements:
+    required_evidence:
+    - artifact: state_snapshots
+      required: true
+      schema:
+        variables:
+        - name: h
+          shape_expr: '[nx, ny]'
+        - name: hu
+          shape_expr: '[nx, ny]'
+        - name: hv
+          shape_expr: '[nx, ny]'
+        - name: tend_hu
+          shape_expr: '[nx, ny]'
+        - name: tend_hv
+          shape_expr: '[nx, ny]'
+        - name: z_b
+          shape_expr: '[nx, ny]'
+        - name: f
+          shape_expr: '[nx, ny]'
+        - name: ok
+          shape_expr: scalar
+        time_variable: t
+        time_shape_expr: scalar
+        coordinates:
+        - name: x
+          axis: 0
+          count: inputs.grid.nx
+          length: inputs.grid.L_x
+          placement: cell_center
+        - name: y
+          axis: 1
+          count: inputs.grid.ny
+          length: inputs.grid.L_y
+          placement: cell_center
+    - artifact: state_history
+      required: true
+    - artifact: restart_points
+      required: true
+    - artifact: step_series
+      required: true
+      names:
+      - step
+      - h_min
+      - h_max
+      - hu_min
+      - hu_max
+      - hv_min
+      - hv_max
+      - tend_hu_min
+      - tend_hu_max
+      - tend_hv_min
+      - tend_hv_max
+      - z_b_min
+      - z_b_max
+      - f_min
+      - f_max
+  tests:
+  - test_id: l1_held_rotation_closed_form
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    expected_outcome: pass
+    quantities:
+    - rotation.closed_form.final_rel
+    - rotation.closed_form.history_rel
+    - mass_drift_rel
+    - cfl.max
+    - run.n_step
+  - test_id: l2_mass_conservation
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    expected_outcome: pass
+    quantities:
+    - mass_drift_rel.history
+    - mass_drift_rel
+    - extrema.h.min
+    - cfl.max
+    - run.n_step
+  - test_id: l3_coupling_nonuniform_f
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    expected_outcome: pass
+    quantities:
+    - coupling.hu_rms.lower
+    - coupling.hu_rms.upper
+    - coupling.hu_mean.lower
+    - coupling.hu_mean.upper
+    - coupling.hv_rms.lower
+    - coupling.hv_rms.upper
+    - coupling.hv_mean.lower
+    - coupling.hv_mean.upper
+    - mass_drift_rel
+    - cfl.max
+    - run.n_step
+  - test_id: l3_axis_exchange_pair
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    expected_outcome: pass
+    quantities:
+    - errors.axis_exchange.h_l2_rel
+    - errors.axis_exchange.hu_l2_rel
+    - errors.axis_exchange.hv_l2_rel
+    - errors.axis_exchange.tend_hu_l2_rel
+    - errors.axis_exchange.tend_hv_l2_rel
+    - mass_drift_rel
+    - cfl.max
+    - run.n_step
+  - test_id: l3_mirror_x_pair
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    expected_outcome: pass
+    quantities:
+    - errors.mirror_x.h_l2_rel
+    - errors.mirror_x.hu_l2_rel
+    - errors.mirror_x.hv_l2_rel
+    - errors.mirror_x.tend_hu_l2_rel
+    - errors.mirror_x.tend_hv_l2_rel
+    - mass_drift_rel
+    - cfl.max
+    - run.n_step
+  - test_id: l3_mirror_y_pair
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    expected_outcome: pass
+    quantities:
+    - errors.mirror_y.h_l2_rel
+    - errors.mirror_y.hu_l2_rel
+    - errors.mirror_y.hv_l2_rel
+    - errors.mirror_y.tend_hu_l2_rel
+    - errors.mirror_y.tend_hv_l2_rel
+    - mass_drift_rel
+    - cfl.max
+    - run.n_step
+  - test_id: l3_translation_pair
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    expected_outcome: pass
+    quantities:
+    - errors.translation.h_l2_rel
+    - errors.translation.hu_l2_rel
+    - errors.translation.hv_l2_rel
+    - errors.translation.tend_hu_l2_rel
+    - errors.translation.tend_hv_l2_rel
+    - mass_drift_rel
+    - cfl.max
+    - run.n_step
+  - test_id: l3_restart_equivalence
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    expected_outcome: pass
+    quantities:
+    - restart.h
+    - restart.hu
+    - restart.hv
+    - restart.tend_hu
+    - restart.tend_hv
+    - run.n_step
+  - test_id: l0_interval_refusal_xfail
+    target_cases:
+    - swc_guard_int0_n032
+    - swc_guard_intneg_n032
+    - swc_guard_dtneg_n032
+    expected_outcome: xfail
+    quantities:
+    - ok
+    - run.first_call_refused
+  - test_id: l0_extent_refusal_xfail
+    target_cases:
+    - swc_guard_nx001_n032
+    - swc_guard_ny001_n032
+    expected_outcome: xfail
+    quantities:
+    - ok
+    - run.first_call_refused
+  - test_id: l0_member_refusal_xfail
+    target_cases:
+    - swc_dry_n032
+    - swc_dry_n032_i020
+    expected_outcome: xfail
+    quantities:
+    - ok
+    - run.state_moved
+  - test_id: derived_member_nx0_xfail
+    target_cases:
+    - derived_member_nx0
+    expected_outcome: xfail
+    quantities:
+    - ok
+    origin: derived
+    clause: controlled_spec.md §5 step 3 via shallow_water2d_rusanov_p0_ssprk2__step guard nx < 2, and step 2 via dynamics_shallow_water_source_2d_coriolis__apply guard nx < 1
+  - test_id: derived_member_ny0_xfail
+    target_cases:
+    - derived_member_ny0
+    expected_outcome: xfail
+    quantities:
+    - ok
+    origin: derived
+    clause: controlled_spec.md §5 step 3 via shallow_water2d_rusanov_p0_ssprk2__step guard ny < 2, and step 2 via dynamics_shallow_water_source_2d_coriolis__apply guard ny < 1
+  - test_id: derived_member_cell_depth_xfail
+    target_cases:
+    - derived_member_cell_depth_negative
+    - derived_member_cell_depth_zero
+    expected_outcome: xfail
+    quantities:
+    - ok
+    - run.first_call_refused
+    origin: derived
+    clause: controlled_spec.md §5 step 3 and §6 via shallow_water2d_rusanov_p0_ssprk2__step guard h <= 0 at a cell
+  - test_id: derived_member_dt_negative_xfail
+    target_cases:
+    - derived_member_dt_negative
+    expected_outcome: xfail
+    quantities:
+    - ok
+    - run.first_call_refused
+    origin: derived
+    clause: controlled_spec.md §5 step 3 via shallow_water2d_rusanov_p0_ssprk2__step guard dt < 0
+  guard_coverage:
+  - controlled_spec.md §5 step 1 | shallow_water2d_coriolis_held_ssprk2__step | k = nint(coriolis_interval / dt) < 1 (a value the operation computes) | l0_interval_refusal_xfail (swc_guard_int0_n032; also swc_guard_intneg_n032, swc_guard_dtneg_n032).
+  - 'controlled_spec.md §5 step 3, tests.md §2-7 | shallow_water2d_coriolis_held_ssprk2__step via shallow_water2d_rusanov_p0_ssprk2__step | nx < 2 | nx = 1: l0_extent_refusal_xfail (swc_guard_nx001_n032); nx = 0: derived_member_nx0_xfail.'
+  - 'controlled_spec.md §5 step 3, tests.md §2-7 | shallow_water2d_coriolis_held_ssprk2__step via shallow_water2d_rusanov_p0_ssprk2__step | ny < 2 | ny = 1: l0_extent_refusal_xfail (swc_guard_ny001_n032); ny = 0: derived_member_ny0_xfail.'
+  - 'controlled_spec.md §5 step 3 | shallow_water2d_coriolis_held_ssprk2__step via shallow_water2d_rusanov_p0_ssprk2__step | dt < 0 | negative dt: derived_member_dt_negative_xfail (coriolis_interval -0.02 with dt -0.002 gives k = 10, so step 1 passes and the member is reached; swc_guard_dtneg_n032 is refused by step 1 first).'
+  - 'controlled_spec.md §5 step 3 and §6 | shallow_water2d_coriolis_held_ssprk2__step via shallow_water2d_rusanov_p0_ssprk2__step | h <= 0 at one input cell | h = 0 and h = -1: derived_member_cell_depth_xfail.'
+  - controlled_spec.md §5 step 3, tests.md §2-7 | shallow_water2d_coriolis_held_ssprk2__step via shallow_water2d_rusanov_p0_ssprk2__step | computed reconstructed interface depth h* <= 0 (wet-domain invariant) | l0_member_refusal_xfail (swc_dry_n032, swc_dry_n032_i020).
+  - 'controlled_spec.md §5 step 3 | shallow_water2d_coriolis_held_ssprk2__step via shallow_water2d_rusanov_p0_ssprk2__step | flux dependency refusal on computed interface depth h* <= 0: the member''s reconstruction guard returns false before the flux call.'
+  - 'controlled_spec.md §5 step 2, tests.md §1 | shallow_water2d_coriolis_held_ssprk2__step via dynamics_shallow_water_source_2d_coriolis__apply | ncomp /= 3: 2 and 4 cannot occur because controlled_spec.md §5 fixes ncomp to 3.'
+  - 'controlled_spec.md §5 step 2, tests.md §1 | shallow_water2d_coriolis_held_ssprk2__step via dynamics_shallow_water_source_2d_coriolis__apply | nx < 1: 0 by derived_member_nx0_xfail (the member refuses nx = 0 too).'
+  - 'controlled_spec.md §5 step 2, tests.md §1 | shallow_water2d_coriolis_held_ssprk2__step via dynamics_shallow_water_source_2d_coriolis__apply | ny < 1: 0 by derived_member_ny0_xfail (the member refuses ny = 0 too).'
+  predicates:
+  - test_id: l1_held_rotation_closed_form
+    quantity: rotation.closed_form.final_rel
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    bind:
+      k: floor(inputs.coriolis.interval / derived.dt + 0.5)
+      m: floor(derived.n_step / k)
+      r: derived.n_step - k * m
+      theta: inputs.coriolis.f0 * k * derived.dt
+      phi: inputs.coriolis.f0 * r * derived.dt
+      rr: (1 + theta ** 2) ** (m / 2) * sqrt(1 + phi ** 2)
+      ang: m * atan2(theta, 1) + atan2(phi, 1)
+      hu_ref: rr * (inputs.initial.mom_x0 * cos(ang) + inputs.initial.mom_y0 * sin(ang))
+      hv_ref: rr * (inputs.initial.mom_y0 * cos(ang) - inputs.initial.mom_x0 * sin(ang))
+      momentum: sqrt(inputs.initial.mom_x0 ** 2 + inputs.initial.mom_y0 ** 2)
+    expr: max(maxabs(final.hu - hu_ref), maxabs(final.hv - hv_ref)) / momentum
+    op: le
+    value: 1.0e-12
+  - test_id: l1_held_rotation_closed_form
+    quantity: rotation.closed_form.history_rel
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    bind:
+      k: floor(inputs.coriolis.interval / derived.dt + 0.5)
+      m: floor(history.hu.step / k)
+      r: history.hu.step - k * m
+      theta: inputs.coriolis.f0 * k * derived.dt
+      phi: inputs.coriolis.f0 * r * derived.dt
+      rr: (1 + theta ** 2) ** (m / 2) * sqrt(1 + phi ** 2)
+      ang: m * atan2(theta, 1) + atan2(phi, 1)
+      hu_ref: rr * (inputs.initial.mom_x0 * cos(ang) + inputs.initial.mom_y0 * sin(ang))
+      hv_ref: rr * (inputs.initial.mom_y0 * cos(ang) - inputs.initial.mom_x0 * sin(ang))
+      momentum: sqrt(inputs.initial.mom_x0 ** 2 + inputs.initial.mom_y0 ** 2)
+    expr: max(max(abs(smin(history.hu) - hu_ref), abs(smax(history.hu) - hu_ref), abs(smin(history.hv) - hv_ref), abs(smax(history.hv) - hv_ref))) / momentum
+    op: le
+    value: 1.0e-12
+  - test_id: l1_held_rotation_closed_form
+    quantity: mass_drift_rel
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
+    op: le
+    value: 1.0e-12
+  - test_id: l1_held_rotation_closed_form
+    quantity: cfl.max
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dy)
+    op: le
+    value: 1.0
+  - test_id: l1_held_rotation_closed_form
+    quantity: cfl.max
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dy))
+    op: le
+    value: 1.0
+  - test_id: l1_held_rotation_closed_form
+    quantity: run.n_step
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l1_held_rotation_closed_form
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l1_held_rotation_closed_form
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l1_held_rotation_closed_form
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l1_held_rotation_closed_form
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    expr: maxabs(final.tend_hu - comparand.final.tend_hu) / max(maxabs(final.tend_hu), maxabs(comparand.final.tend_hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l1_held_rotation_closed_form
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    per_case: true
+    expr: maxabs(final.tend_hv - comparand.final.tend_hv) / max(maxabs(final.tend_hv), maxabs(comparand.final.tend_hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l2_mass_conservation
+    quantity: mass_drift_rel.history
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: max(abs(ssum(history.h) - sum(initial.h))) / sum(initial.h)
+    op: le
+    value: 1.0e-12
+  - test_id: l2_mass_conservation
+    quantity: extrema.h.min
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: min(min(initial.h), min(final.h), min(history.h))
+    op: ge
+    value: 0.5
+  - test_id: l2_mass_conservation
+    quantity: mass_drift_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
+    op: le
+    value: 1.0e-12
+  - test_id: l2_mass_conservation
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dy)
+    op: le
+    value: 1.0
+  - test_id: l2_mass_conservation
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dy))
+    op: le
+    value: 1.0
+  - test_id: l2_mass_conservation
+    quantity: run.n_step
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l2_mass_conservation
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l2_mass_conservation
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l2_mass_conservation
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l2_mass_conservation
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: maxabs(final.tend_hu - comparand.final.tend_hu) / max(maxabs(final.tend_hu), maxabs(comparand.final.tend_hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l2_mass_conservation
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    - swc_shear_n064_rect
+    - swc_shear_n064_shift
+    - swc_shear_n064_xmir
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: maxabs(final.tend_hv - comparand.final.tend_hv) / max(maxabs(final.tend_hv), maxabs(comparand.final.tend_hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_coupling_nonuniform_f
+    quantity: coupling.hu_rms.lower
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: sqrt(mean(final.hu ** 2))
+    op: ge
+    value:
+      per_case:
+        swc_shear_n064: 0.03881336
+        swc_shear_n064_rect: 0.0318328
+  - test_id: l3_coupling_nonuniform_f
+    quantity: coupling.hu_rms.upper
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: sqrt(mean(final.hu ** 2))
+    op: le
+    value:
+      per_case:
+        swc_shear_n064: 0.03881345
+        swc_shear_n064_rect: 0.03183288
+  - test_id: l3_coupling_nonuniform_f
+    quantity: coupling.hu_mean.lower
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: mean(final.hu)
+    op: ge
+    value:
+      per_case:
+        swc_shear_n064: 0.008473651
+        swc_shear_n064_rect: 0.009097806
+  - test_id: l3_coupling_nonuniform_f
+    quantity: coupling.hu_mean.upper
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: mean(final.hu)
+    op: le
+    value:
+      per_case:
+        swc_shear_n064: 0.008473669
+        swc_shear_n064_rect: 0.009097825
+  - test_id: l3_coupling_nonuniform_f
+    quantity: coupling.hv_rms.lower
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: sqrt(mean(final.hv ** 2))
+    op: ge
+    value:
+      per_case:
+        swc_shear_n064: 0.06440199
+        swc_shear_n064_rect: 0.06515356
+  - test_id: l3_coupling_nonuniform_f
+    quantity: coupling.hv_rms.upper
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: sqrt(mean(final.hv ** 2))
+    op: le
+    value:
+      per_case:
+        swc_shear_n064: 0.06440213
+        swc_shear_n064_rect: 0.0651537
+  - test_id: l3_coupling_nonuniform_f
+    quantity: coupling.hv_mean.lower
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: mean(final.hv)
+    op: ge
+    value:
+      per_case:
+        swc_shear_n064: -0.06040472
+        swc_shear_n064_rect: -0.06200239
+  - test_id: l3_coupling_nonuniform_f
+    quantity: coupling.hv_mean.upper
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: mean(final.hv)
+    op: le
+    value:
+      per_case:
+        swc_shear_n064: -0.06040459
+        swc_shear_n064_rect: -0.06200225
+  - test_id: l3_coupling_nonuniform_f
+    quantity: mass_drift_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
+    op: le
+    value: 1.0e-12
+  - test_id: l3_coupling_nonuniform_f
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dy)
+    op: le
+    value: 1.0
+  - test_id: l3_coupling_nonuniform_f
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dy))
+    op: le
+    value: 1.0
+  - test_id: l3_coupling_nonuniform_f
+    quantity: run.n_step
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l3_coupling_nonuniform_f
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_coupling_nonuniform_f
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_coupling_nonuniform_f
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_coupling_nonuniform_f
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: maxabs(final.tend_hu - comparand.final.tend_hu) / max(maxabs(final.tend_hu), maxabs(comparand.final.tend_hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_coupling_nonuniform_f
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_rect
+    per_case: true
+    expr: maxabs(final.tend_hv - comparand.final.tend_hv) / max(maxabs(final.tend_hv), maxabs(comparand.final.tend_hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_axis_exchange_pair
+    quantity: errors.axis_exchange.h_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    case: swc_shear_n064_axis
+    expr: norm2(final.h - (transpose(at('swc_shear_n064').final.h))) / norm2(at('swc_shear_n064').final.h)
+    op: le
+    value: 2.0e-11
+  - test_id: l3_axis_exchange_pair
+    quantity: errors.axis_exchange.hu_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    case: swc_shear_n064_axis
+    expr: norm2(final.hu - (transpose(at('swc_shear_n064').final.hv))) / max(norm2(at('swc_shear_n064').final.hu), norm2(at('swc_shear_n064').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_axis_exchange_pair
+    quantity: errors.axis_exchange.hv_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    case: swc_shear_n064_axis
+    expr: norm2(final.hv - (transpose(at('swc_shear_n064').final.hu))) / max(norm2(at('swc_shear_n064').final.hu), norm2(at('swc_shear_n064').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_axis_exchange_pair
+    quantity: errors.axis_exchange.tend_hu_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    case: swc_shear_n064_axis
+    expr: norm2(final.tend_hu - (transpose(at('swc_shear_n064').final.tend_hv))) / max(norm2(at('swc_shear_n064').final.tend_hu), norm2(at('swc_shear_n064').final.tend_hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_axis_exchange_pair
+    quantity: errors.axis_exchange.tend_hv_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    case: swc_shear_n064_axis
+    expr: norm2(final.tend_hv - (transpose(at('swc_shear_n064').final.tend_hu))) / max(norm2(at('swc_shear_n064').final.tend_hu), norm2(at('swc_shear_n064').final.tend_hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_axis_exchange_pair
+    quantity: mass_drift_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    per_case: true
+    expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
+    op: le
+    value: 1.0e-12
+  - test_id: l3_axis_exchange_pair
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    per_case: true
+    expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dy)
+    op: le
+    value: 1.0
+  - test_id: l3_axis_exchange_pair
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    per_case: true
+    expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dy))
+    op: le
+    value: 1.0
+  - test_id: l3_axis_exchange_pair
+    quantity: run.n_step
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l3_axis_exchange_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    per_case: true
+    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_axis_exchange_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    per_case: true
+    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_axis_exchange_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    per_case: true
+    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_axis_exchange_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    per_case: true
+    expr: maxabs(final.tend_hu - comparand.final.tend_hu) / max(maxabs(final.tend_hu), maxabs(comparand.final.tend_hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_axis_exchange_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_axis
+    per_case: true
+    expr: maxabs(final.tend_hv - comparand.final.tend_hv) / max(maxabs(final.tend_hv), maxabs(comparand.final.tend_hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_x_pair
+    quantity: errors.mirror_x.h_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    case: swc_shear_n064_xmir
+    expr: norm2(final.h - (flip(at('swc_shear_n064').final.h, 0))) / norm2(at('swc_shear_n064').final.h)
+    op: le
+    value: 2.0e-11
+  - test_id: l3_mirror_x_pair
+    quantity: errors.mirror_x.hu_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    case: swc_shear_n064_xmir
+    expr: norm2(final.hu - (-flip(at('swc_shear_n064').final.hu, 0))) / max(norm2(at('swc_shear_n064').final.hu), norm2(at('swc_shear_n064').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_mirror_x_pair
+    quantity: errors.mirror_x.hv_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    case: swc_shear_n064_xmir
+    expr: norm2(final.hv - (flip(at('swc_shear_n064').final.hv, 0))) / max(norm2(at('swc_shear_n064').final.hu), norm2(at('swc_shear_n064').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_mirror_x_pair
+    quantity: errors.mirror_x.tend_hu_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    case: swc_shear_n064_xmir
+    expr: norm2(final.tend_hu - (-flip(at('swc_shear_n064').final.tend_hu, 0))) / max(norm2(at('swc_shear_n064').final.tend_hu), norm2(at('swc_shear_n064').final.tend_hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_mirror_x_pair
+    quantity: errors.mirror_x.tend_hv_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    case: swc_shear_n064_xmir
+    expr: norm2(final.tend_hv - (flip(at('swc_shear_n064').final.tend_hv, 0))) / max(norm2(at('swc_shear_n064').final.tend_hu), norm2(at('swc_shear_n064').final.tend_hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_mirror_x_pair
+    quantity: mass_drift_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    per_case: true
+    expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
+    op: le
+    value: 1.0e-12
+  - test_id: l3_mirror_x_pair
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    per_case: true
+    expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dy)
+    op: le
+    value: 1.0
+  - test_id: l3_mirror_x_pair
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    per_case: true
+    expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dy))
+    op: le
+    value: 1.0
+  - test_id: l3_mirror_x_pair
+    quantity: run.n_step
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l3_mirror_x_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    per_case: true
+    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_x_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    per_case: true
+    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_x_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    per_case: true
+    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_x_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    per_case: true
+    expr: maxabs(final.tend_hu - comparand.final.tend_hu) / max(maxabs(final.tend_hu), maxabs(comparand.final.tend_hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_x_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_xmir
+    per_case: true
+    expr: maxabs(final.tend_hv - comparand.final.tend_hv) / max(maxabs(final.tend_hv), maxabs(comparand.final.tend_hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_y_pair
+    quantity: errors.mirror_y.h_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    case: swc_shear_n064_ymir
+    expr: norm2(final.h - (flip(at('swc_shear_n064').final.h, 1))) / norm2(at('swc_shear_n064').final.h)
+    op: le
+    value: 2.0e-11
+  - test_id: l3_mirror_y_pair
+    quantity: errors.mirror_y.hu_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    case: swc_shear_n064_ymir
+    expr: norm2(final.hu - (flip(at('swc_shear_n064').final.hu, 1))) / max(norm2(at('swc_shear_n064').final.hu), norm2(at('swc_shear_n064').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_mirror_y_pair
+    quantity: errors.mirror_y.hv_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    case: swc_shear_n064_ymir
+    expr: norm2(final.hv - (-flip(at('swc_shear_n064').final.hv, 1))) / max(norm2(at('swc_shear_n064').final.hu), norm2(at('swc_shear_n064').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_mirror_y_pair
+    quantity: errors.mirror_y.tend_hu_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    case: swc_shear_n064_ymir
+    expr: norm2(final.tend_hu - (flip(at('swc_shear_n064').final.tend_hu, 1))) / max(norm2(at('swc_shear_n064').final.tend_hu), norm2(at('swc_shear_n064').final.tend_hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_mirror_y_pair
+    quantity: errors.mirror_y.tend_hv_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    case: swc_shear_n064_ymir
+    expr: norm2(final.tend_hv - (-flip(at('swc_shear_n064').final.tend_hv, 1))) / max(norm2(at('swc_shear_n064').final.tend_hu), norm2(at('swc_shear_n064').final.tend_hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_mirror_y_pair
+    quantity: mass_drift_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
+    op: le
+    value: 1.0e-12
+  - test_id: l3_mirror_y_pair
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dy)
+    op: le
+    value: 1.0
+  - test_id: l3_mirror_y_pair
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dy))
+    op: le
+    value: 1.0
+  - test_id: l3_mirror_y_pair
+    quantity: run.n_step
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l3_mirror_y_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_y_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_y_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_y_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: maxabs(final.tend_hu - comparand.final.tend_hu) / max(maxabs(final.tend_hu), maxabs(comparand.final.tend_hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_mirror_y_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_ymir
+    per_case: true
+    expr: maxabs(final.tend_hv - comparand.final.tend_hv) / max(maxabs(final.tend_hv), maxabs(comparand.final.tend_hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_translation_pair
+    quantity: errors.translation.h_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    case: swc_shear_n064_shift
+    expr: norm2(final.h - (roll(at('swc_shear_n064').final.h, 16, 8))) / norm2(at('swc_shear_n064').final.h)
+    op: le
+    value: 2.0e-11
+  - test_id: l3_translation_pair
+    quantity: errors.translation.hu_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    case: swc_shear_n064_shift
+    expr: norm2(final.hu - (roll(at('swc_shear_n064').final.hu, 16, 8))) / max(norm2(at('swc_shear_n064').final.hu), norm2(at('swc_shear_n064').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_translation_pair
+    quantity: errors.translation.hv_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    case: swc_shear_n064_shift
+    expr: norm2(final.hv - (roll(at('swc_shear_n064').final.hv, 16, 8))) / max(norm2(at('swc_shear_n064').final.hu), norm2(at('swc_shear_n064').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_translation_pair
+    quantity: errors.translation.tend_hu_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    case: swc_shear_n064_shift
+    expr: norm2(final.tend_hu - (roll(at('swc_shear_n064').final.tend_hu, 16, 8))) / max(norm2(at('swc_shear_n064').final.tend_hu), norm2(at('swc_shear_n064').final.tend_hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_translation_pair
+    quantity: errors.translation.tend_hv_l2_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    case: swc_shear_n064_shift
+    expr: norm2(final.tend_hv - (roll(at('swc_shear_n064').final.tend_hv, 16, 8))) / max(norm2(at('swc_shear_n064').final.tend_hu), norm2(at('swc_shear_n064').final.tend_hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_translation_pair
+    quantity: mass_drift_rel
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    per_case: true
+    expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
+    op: le
+    value: 1.0e-12
+  - test_id: l3_translation_pair
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    per_case: true
+    expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dy)
+    op: le
+    value: 1.0
+  - test_id: l3_translation_pair
+    quantity: cfl.max
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    per_case: true
+    expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dy))
+    op: le
+    value: 1.0
+  - test_id: l3_translation_pair
+    quantity: run.n_step
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l3_translation_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    per_case: true
+    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_translation_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    per_case: true
+    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_translation_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    per_case: true
+    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_translation_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    per_case: true
+    expr: maxabs(final.tend_hu - comparand.final.tend_hu) / max(maxabs(final.tend_hu), maxabs(comparand.final.tend_hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_translation_pair
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_shift
+    per_case: true
+    expr: maxabs(final.tend_hv - comparand.final.tend_hv) / max(maxabs(final.tend_hv), maxabs(comparand.final.tend_hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_restart_equivalence
+    quantity: restart.h
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    case: swc_shear_n064_cont
+    expr: maxabs(final.h - at('swc_shear_n064').final.h)
+    op: le
+    value: 0
+  - test_id: l3_restart_equivalence
+    quantity: restart.hu
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    case: swc_shear_n064_cont
+    expr: maxabs(final.hu - at('swc_shear_n064').final.hu)
+    op: le
+    value: 0
+  - test_id: l3_restart_equivalence
+    quantity: restart.hv
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    case: swc_shear_n064_cont
+    expr: maxabs(final.hv - at('swc_shear_n064').final.hv)
+    op: le
+    value: 0
+  - test_id: l3_restart_equivalence
+    quantity: restart.tend_hu
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    case: swc_shear_n064_cont
+    expr: maxabs(final.tend_hu - at('swc_shear_n064').final.tend_hu)
+    op: le
+    value: 0
+  - test_id: l3_restart_equivalence
+    quantity: restart.tend_hv
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    case: swc_shear_n064_cont
+    expr: maxabs(final.tend_hv - at('swc_shear_n064').final.tend_hv)
+    op: le
+    value: 0
+  - test_id: l3_restart_equivalence
+    quantity: run.n_step
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l3_restart_equivalence
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    per_case: true
+    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_restart_equivalence
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    per_case: true
+    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_restart_equivalence
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    per_case: true
+    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_restart_equivalence
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    per_case: true
+    expr: maxabs(final.tend_hu - comparand.final.tend_hu) / max(maxabs(final.tend_hu), maxabs(comparand.final.tend_hu), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_restart_equivalence
+    quantity: cross_target_state_agreement
+    target_cases:
+    - swc_shear_n064
+    - swc_shear_n064_cont
+    per_case: true
+    expr: maxabs(final.tend_hv - comparand.final.tend_hv) / max(maxabs(final.tend_hv), maxabs(comparand.final.tend_hv), 1)
+    op: le
+    value: 1.0e-10
+  - test_id: l0_interval_refusal_xfail
+    quantity: ok
+    target_cases:
+    - swc_guard_int0_n032
+    - swc_guard_intneg_n032
+    - swc_guard_dtneg_n032
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
+  - test_id: l0_interval_refusal_xfail
+    quantity: run.first_call_refused
+    target_cases:
+    - swc_guard_int0_n032
+    - swc_guard_intneg_n032
+    - swc_guard_dtneg_n032
+    per_case: true
+    expr: final.step + max(maxabs(final.h - initial.h), maxabs(final.hu - initial.hu), maxabs(final.hv - initial.hv))
+    op: eq
+    value: 0
+  - test_id: l0_extent_refusal_xfail
+    quantity: ok
+    target_cases:
+    - swc_guard_nx001_n032
+    - swc_guard_ny001_n032
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
+  - test_id: l0_extent_refusal_xfail
+    quantity: run.first_call_refused
+    target_cases:
+    - swc_guard_nx001_n032
+    - swc_guard_ny001_n032
+    per_case: true
+    expr: final.step + max(maxabs(final.h - initial.h), maxabs(final.hu - initial.hu), maxabs(final.hv - initial.hv))
+    op: eq
+    value: 0
+  - test_id: l0_member_refusal_xfail
+    quantity: ok
+    target_cases:
+    - swc_dry_n032
+    - swc_dry_n032_i020
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
+  - test_id: l0_member_refusal_xfail
+    quantity: run.state_moved
+    target_cases:
+    - swc_dry_n032
+    - swc_dry_n032_i020
+    per_case: true
+    expr: maxabs(final.h - initial.h)
+    op: gt
+    value: 0
+  - test_id: derived_member_nx0_xfail
+    quantity: ok
+    target_cases:
+    - derived_member_nx0
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
+  - test_id: derived_member_ny0_xfail
+    quantity: ok
+    target_cases:
+    - derived_member_ny0
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
+  - test_id: derived_member_cell_depth_xfail
+    quantity: ok
+    target_cases:
+    - derived_member_cell_depth_negative
+    - derived_member_cell_depth_zero
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
+  - test_id: derived_member_cell_depth_xfail
+    quantity: run.first_call_refused
+    target_cases:
+    - derived_member_cell_depth_negative
+    - derived_member_cell_depth_zero
+    per_case: true
+    expr: final.step + max(maxabs(final.h - initial.h), maxabs(final.hu - initial.hu), maxabs(final.hv - initial.hv))
+    op: eq
+    value: 0
+  - test_id: derived_member_dt_negative_xfail
+    quantity: ok
+    target_cases:
+    - derived_member_dt_negative
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
+  - test_id: derived_member_dt_negative_xfail
+    quantity: run.first_call_refused
+    target_cases:
+    - derived_member_dt_negative
+    per_case: true
+    expr: final.step + max(maxabs(final.h - initial.h), maxabs(final.hu - initial.hu), maxabs(final.hv - initial.hv))
+    op: eq
+    value: 0
+public_api:
+  published_operations:
+  - operation_id: shallow_water2d_coriolis_held_ssprk2__step
+  published_types: []
+  module_parameters:
+  - name: dp
+    value: float64
+  signatures:
+  - symbol: shallow_water2d_coriolis_held_ssprk2__step
+    signature:
+      kind: subroutine
+      name: shallow_water2d_coriolis_held_ssprk2__step
+      args:
+      - name: nx
+        rank: 0
+        intent: in
+        spec:
+          type: integer
+      - name: ny
+        rank: 0
+        intent: in
+        spec:
+          type: integer
+      - name: dx
+        rank: 0
+        intent: in
+        spec:
+          type: real
+          kind: dp
+      - name: dy
+        rank: 0
+        intent: in
+        spec:
+          type: real
+          kind: dp
+      - name: g
+        rank: 0
+        intent: in
+        spec:
+          type: real
+          kind: dp
+      - name: dt
+        rank: 0
+        intent: in
+        spec:
+          type: real
+          kind: dp
+      - name: t
+        rank: 0
+        intent: in
+        spec:
+          type: real
+          kind: dp
+      - name: step
+        rank: 0
+        intent: in
+        spec:
+          type: integer
+      - name: coriolis_interval
+        rank: 0
+        intent: in
+        spec:
+          type: real
+          kind: dp
+      - name: f
+        rank: 2
+        intent: in
+        spec:
+          type: real
+          kind: dp
+        dims:
+        - nx
+        - ny
+      - name: z_b
+        rank: 2
+        intent: in
+        spec:
+          type: real
+          kind: dp
+        dims:
+        - nx
+        - ny
+      - name: h
+        rank: 2
+        intent: inout
+        spec:
+          type: real
+          kind: dp
+        dims:
+        - nx
+        - ny
+      - name: hu
+        rank: 2
+        intent: inout
+        spec:
+          type: real
+          kind: dp
+        dims:
+        - nx
+        - ny
+      - name: hv
+        rank: 2
+        intent: inout
+        spec:
+          type: real
+          kind: dp
+        dims:
+        - nx
+        - ny
+      - name: tend_hu
+        rank: 2
+        intent: inout
+        spec:
+          type: real
+          kind: dp
+        dims:
+        - nx
+        - ny
+      - name: tend_hv
+        rank: 2
+        intent: inout
+        spec:
+          type: real
+          kind: dp
+        dims:
+        - nx
+        - ny
+      - name: ok
+        rank: 0
+        intent: out
+        spec:
+          type: logical
+drive:
+  step:
+    operation: shallow_water2d_coriolis_held_ssprk2__step
+    result: ok
+    arguments:
+      nx: inputs.grid.nx
+      ny: inputs.grid.ny
+      dx: derived.dx
+      dy: derived.dy
+      g: inputs.constants.g
+      dt: derived.dt
+      t: time
+      step: step
+      coriolis_interval: inputs.coriolis.interval
+      f: state.f
+      z_b: state.z_b
+      h: state.h
+      hu: state.hu
+      hv: state.hv
+      tend_hu: state.tend_hu
+      tend_hv: state.tend_hv
+      ok: state.ok
+  loop:
+    n_step: derived.n_step
+    dt: derived.dt
+    t_start: inputs.time.t_start
+    t_end: inputs.time.t_end
+  history:
+    h: inputs.history.every
+    hu: inputs.history.every
+    hv: inputs.history.every
+    tend_hu: inputs.history.every
+    tend_hv: inputs.history.every
+  restart_points:
+    every: inputs.restart_points.every
+  distribute:
+    axes:
+    - name: x
+      cells: inputs.grid.nx
+      min_block: 2
+    - name: y
+      cells: inputs.grid.ny
+      min_block: 2
