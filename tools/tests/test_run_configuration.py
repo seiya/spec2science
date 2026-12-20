@@ -644,6 +644,13 @@ class RunConfigurationTest(unittest.TestCase):
             (self.method_cfg(experiment="pair", case="m0"), other,
              "experiment 'still' != 'pair'"),
         ]
+        # the CLI takes it
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(other)):
+            self.assertEqual(rc.main([
+                "--target", "fortran_cpu", "--config", str(self.config(self.method_cfg())),
+                "--out", str(self.tmp / "cli"), "--repo-root", str(self.repo),
+                "--switch-from", str(prev)]), 0)
+        self.assertEqual(self.record("cli")["switch_from"]["run"], str(prev))
         self.assertEqual(self.run_tool({"base_case": "m0"}, "plain"), 0)
         # an edit of a keyed file: the selection would refuse; the switch speaks first
         tests = self.repo / SPEC_REF / "tests.md"
@@ -667,12 +674,6 @@ class RunConfigurationTest(unittest.TestCase):
                 with self.assertRaises(rc.ConfigurationRefused) as ctx:
                     self.run_method(cfg, f"y{i}", spec_ref, **kw)
                 self.assertIn(why, str(ctx.exception))
-        # the CLI takes it
-        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(other)):
-            self.assertEqual(rc.main([
-                "--target", "fortran_cpu", "--config", str(self.config(self.method_cfg())),
-                "--out", str(self.tmp / "cli"), "--repo-root", str(self.repo),
-                "--switch-from", str(prev)]), 2)   # the edited tests.md: no certified output
 
     # --- continuation -----------------------------------------------------------------------
 
