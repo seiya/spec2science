@@ -166,6 +166,32 @@ class ComposeInterfaceTests(unittest.TestCase):
         self.assertIn(f"{_DIR}/controlled_spec.md §6 Step rules: exactly one of dt_choices "
                       "and dt_max", str(ctx.exception))
 
+    def test_exchanges_are_checked_and_composed_into_nothing(self) -> None:
+        """Part 3: an Exchanges subsection leaves the interface as it is; an `argument` that is
+        no rank-0 real `in` dummy of `<spec_id>__step` stops Compile."""
+        from tools.interface_contract import _step_real_inputs
+        before = self._compose()
+        path = self.root / _DIR / "controlled_spec.md"
+        path.write_text(path.read_text(encoding="utf-8") + (
+            "\n## 6. Model parameters\n\n### 6.2 Step rules\n\n```yaml\ndt_choices: [\"1\"]\n"
+            "```\n\n### 6.3 Exchanges\n\n```yaml\nexchanges:\n  - id: x\n```\n"),
+            encoding="utf-8")
+        self.assertEqual(self._compose(), before)
+        self._edit("top_node", "  - id: x\n", "  - id: x\n    argument: k\n")
+        with self.assertRaises(InterfaceError) as ctx:
+            self._compose()
+        self.assertIn(f"{_DIR}/controlled_spec.md §6 Exchanges: x: argument 'k' is not a "
+                      "rank-0 real `in` dummy of the node's __step in §5.1 (those are [])",
+                      str(ctx.exception))
+        arg = {"name": "k", "intent": "in", "spec": {"type": "real"}}
+        api = {"signatures": [
+            {"symbol": "n__init", "signature": {"args": [{**arg, "name": "z"}]}},
+            {"symbol": "n__step", "signature": {"args": [
+                arg, {**arg, "name": "r", "rank": 1}, {**arg, "name": "d", "dims": ["2"]},
+                {**arg, "name": "i", "spec": {"type": "integer"}},
+                {**arg, "name": "o", "intent": "inout"}]}}]}
+        self.assertEqual(_step_real_inputs(api, "n"), frozenset({"k"}))
+
     def test_a_dependency_that_publishes_no_operation_is_refused(self) -> None:
         self._edit("dep_a", "dep_a__", "other__")
         with self.assertRaises(InterfaceError) as ctx:

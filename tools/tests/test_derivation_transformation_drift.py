@@ -697,7 +697,8 @@ def calibration_tuple() -> dict[str, str]:
 
 def interface_tuple() -> dict[str, str]:
     """What Compile composes (issue #816, W-1): the composer, and the readers of §5 / §5.1 it
-    composes from and refuses on, and of the §6 Step rules it refuses on (issue #865 Part 2).
+    composes from and refuses on, and of the §6 Step rules (issue #865 Part 2) and Exchanges
+    (Part 3) it refuses on.
     No gate re-reads a certified interface against them."""
     import tools.validate_pipeline_semantics as vps
     return {
@@ -731,7 +732,12 @@ PINNED_INTERFACE: dict[str, str] = {
     # grammar and the YAML loader the check calls (`tools/primary_evidence.py`,
     # `tools/yaml_cache.py`) are not members: a change there can change what Compile refuses
     # without moving this digest, while no byte of interface.yaml comes from either.
-    "interface-1": "ccf01bd0e714fc9ffcac576a19aa5626166cdd025a5c1d38a0e1b577056dc1d2",
+    "interface-1@5c7757a5": "ccf01bd0e714fc9ffcac576a19aa5626166cdd025a5c1d38a0e1b577056dc1d2",
+    # Re-pinned in place by issue #865 Part 3 PR-2: Compile checks a `### 6.<n> Exchanges`
+    # subsection the same way (the form, an `argument` that is a rank-0 real `in` dummy of
+    # `__step`, Step rules beside an `argument`) and writes nothing of it into
+    # `interface.yaml`. No spec of this repository or the SCALE Project has the subsection.
+    "interface-1": "52addcb246e07e8b5634ec054836f3fae26810fe66907e3d1226f1f02d8dba2e",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {

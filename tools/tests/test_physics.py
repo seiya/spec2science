@@ -750,6 +750,52 @@ class StepPlanGateTests(_Repo):
         (msg,) = self.violations()
         self.assertIn("(u) controlled_spec.md §6 Step rules:", msg)
 
+    def exchanges(self, body: str) -> None:
+        cs = self.repo / _SPEC / "controlled_spec.md"
+        cs.write_text(cs.read_text(encoding="utf-8").replace(
+            "## 7.", f"### 6.3 Exchanges\n```yaml\n{body}```\n## 7."), encoding="utf-8")
+
+    def test_an_exchange_interval_enters_the_plan(self) -> None:
+        """Part 3: the plan lands on the interval the exchange's argument is bound to (`a`,
+        1.0 here, a whole number of steps on every case but `_tend200`'s 1311 over 2.0); an
+        interval that is no number > 0 is refused unless the case is xfail-only (`_a000`)."""
+        self.exchanges("exchanges:\n  - id: e\n    argument: a\n    sampling: mean\n"
+                       "  - id: every_step\n")
+        got = self.violations()
+        self.assertEqual(len(got), 2, got)
+        self.assertIn("'advdiff1d_ref_nx128_shift000_dts100_amir': the step plan of the Step "
+                      "rules (controlled_spec.md §6) admits no step: exchange e: the interval "
+                      "inputs.physics.a is -1.0, not a number > 0", got[0])
+        self.assertIn("_tend200': drive.loop.n_step is 1311, and the step plan of the Step "
+                      "rules (controlled_spec.md §6), landing on t = 2.0 and on the exchange "
+                      "intervals [1.0], gives 1312", got[1])
+        self.case(_BASE)["inputs"]["physics"]["a"] = 0.1   # a fifth of the span: 82 -> 85
+        got = [m for m in self.violations() if "landing on t = 0.5" in m]
+        self.assertEqual(len(got), 2, got)   # the base and its continuation `_cont`
+        self.assertIn("gives 85 (dt = 1/170)", got[0])
+
+    def test_an_exchange_argument_not_bound_to_an_input_is_refused(self) -> None:
+        self.exchanges("exchanges:\n  - id: e\n    argument: dx\n")
+        (msg,) = self.violations()
+        self.assertIn("(u) drive.step: the dx argument is the interval of exchange 'e' "
+                      "(controlled_spec.md §6 Exchanges)", msg)
+        self.assertIn("`dx: inputs.<path>`", msg)
+        # an input the plan writes is the step itself, which every plan lands on
+        self.ir["drive"]["loop"]["dt"] = "inputs.time.dt"
+        self.ir["drive"]["step"]["arguments"]["dx"] = "inputs.time.dt"
+        (msg,) = self.violations()
+        self.assertIn("the dx argument is the interval of exchange 'e'", msg)
+        self.assertIn("(not the input drive.loop binds n_step or dt to)", msg)
+        self.ir["drive"]["loop"]["n_step"] = "inputs.time.n"
+        self.ir["drive"]["step"]["arguments"]["dx"] = "inputs.time.n"
+        (msg,) = self.violations()
+        self.assertIn("the dx argument is the interval of exchange 'e'", msg)
+
+    def test_a_malformed_exchanges_block_is_the_operator_s(self) -> None:
+        self.exchanges("exchanges: {e: 1}\n")
+        (msg,) = self.violations()
+        self.assertIn("(u) controlled_spec.md §6 Exchanges: the block is not", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

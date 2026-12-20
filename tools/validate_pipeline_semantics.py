@@ -2683,9 +2683,22 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
     expression of its own and certifies the method at a step the production run, which takes
     the host's plan, does not run by; or it moves an input the rules read, or the loop's times
     into `state.*`, and the plan is never asked. The inputs the rules read are not compared
-    with anything here (`TestContract.verify` reviews them)."""
+    with anything here (`TestContract.verify` reviews them).
+
+    On a node whose §6 also holds Exchanges (Part 3), the `argument` of each exchange that has
+    one is bound, in every `drive.step` entry, to an `inputs.<path>`, and the plan lands on the
+    interval it holds (`input_resolution.case_periods`). Without the binding the change does
+    not work: the plan reads the interval before it chooses the step, and a `derived` value may
+    read the step. The interval's value is compared with nothing: the production run reads the
+    same case."""
     from tools import physics
-    from tools.input_resolution import Refusal, case_events, loop_cases, resolve
+    from tools.input_resolution import (
+        Refusal,
+        case_events,
+        case_periods,
+        loop_cases,
+        resolve,
+    )
     from tools.primary_evidence import (
         _STATE_ROOT,
         PrimaryEvidenceError,
@@ -2694,7 +2707,7 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
         drive_block,
         drive_model,
     )
-    from tools.step_rules import StepRulesError, load_step_rules
+    from tools.step_rules import StepRulesError, load_exchanges, load_step_rules
 
     meta = ir.get("meta") if isinstance(ir.get("meta"), dict) else {}
     refs = meta.get("source_refs") if isinstance(meta.get("source_refs"), dict) else {}
@@ -2706,17 +2719,19 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
         cs_path = repo_root / cs_path
     try:
         rules = load_step_rules(cs_path)
+        exchanges = load_exchanges(cs_path)
     except StepRulesError as exc:
-        return [f"(u) controlled_spec.md §6 Step rules: {exc} (the operator's to correct)"]
+        return [f"(u) controlled_spec.md §6 {exc} (the operator's to correct)"]
     except (OSError, UnicodeError):
         return []
     if rules is None:
         return []
     try:
-        loop = drive_model(ir).block.loop if drive_block(ir) is not None else None
+        block = drive_model(ir).block if drive_block(ir) is not None else None
     except PrimaryEvidenceError:
         return []   # `drive_violations` reports a malformed drive
-    if not loop:
+    loop = block.loop if block is not None else None
+    if not loop or block is None:
         return [("(u) controlled_spec.md §6 states Step rules, and the IR's drive declares no "
                  "loop: bind drive.loop n_step, dt, t_start and t_end")]
     in_state = sorted(k for k, b in loop.items() if b.kind == _STATE_ROOT)
@@ -2724,6 +2739,23 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
         return [(f"(u) drive.loop {in_state} bound to state.*: on a node with Step rules "
                  "(controlled_spec.md §6) the host plans the step, so each of n_step, dt, "
                  "t_start and t_end is an inputs.* or derived.* value of the case")]
+    # The inputs the plan writes (`drive.loop`'s count and step, bound directly): an interval
+    # bound to one is the step itself, and a production run would plan against an interval
+    # the rewritten case no longer holds. An input a `derived` alias of the step reads is not
+    # written by the plan, so the run reads the interval the plan landed on; choosing that
+    # value is choosing the interval, which nothing compares (the docstring above).
+    planned = {loop[k].ref for k in ("n_step", "dt") if k in loop and loop[k].kind == "inputs"}
+    unbound = [(e.id, e.argument, entry.loc) for e in exchanges if e.argument is not None
+               for entry in block.step
+               if (b := entry.arguments.get(e.argument)) is None or b.kind != "inputs"
+               or b.ref in planned]
+    if unbound:
+        return [(f"(u) {loc}: the {arg} argument is the interval of exchange {eid!r} "
+                 "(controlled_spec.md §6 Exchanges), which the step plan reads before it "
+                 f"chooses the step: bind it to the case input holding the interval, "
+                 f"`{arg}: inputs.<path>`, the path the method's tests.md §3 states (not "
+                 "the input drive.loop binds n_step or dt to)")
+                for eid, arg, loc in unbound]
     try:
         spec_ref = cs_path.resolve().parent.relative_to(Path(repo_root).resolve()).as_posix()
         observations = physics.shared_observations(repo_root, spec_ref)
@@ -2739,7 +2771,14 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
     v: list[str] = []
     for cid, case in sorted(cases.items()):
         events = case_events(cid, case.context.t_end, mapped, observations, continuations)
-        plan = resolve(rules, case.context, events)
+        periods: tuple | Refusal = ()
+        for entry in block.step:
+            if (entry.cases is None or cid in entry.cases) \
+                    and not isinstance(periods, Refusal):
+                got = case_periods(case.context.inputs, entry.arguments, exchanges)
+                periods = got if isinstance(got, Refusal) else periods + got
+        plan = periods if isinstance(periods, Refusal) else \
+            resolve(rules, case.context, events, periods=periods)
         shown = ", ".join(repr(float(t)) for t in events)
         if isinstance(plan, Refusal):
             if cid not in subjects:
@@ -2749,10 +2788,14 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
             continue
         if case.n_step != plan.n_step:
             v.append(f"(u) case {cid!r}: drive.loop.n_step is {int(case.n_step)}, and the step "
-                     f"plan of the Step rules (controlled_spec.md §6), landing on t = {shown}, "
-                     f"gives {plan.n_step} (dt = {plan.dt}): write {plan.n_step}, as a number "
-                     "or as an expression that gives it (under dt_max, an observation at p/q "
-                     "of the run rounds the count up to a multiple of q)")
+                     f"plan of the Step rules (controlled_spec.md §6), landing on t = {shown}"
+                     + (f" and on the exchange intervals {[float(p) for p in periods]}"
+                        if periods else "") +
+                     f", gives {plan.n_step} (dt = {plan.dt}): write {plan.n_step}, as a "
+                     "number or as an expression that gives it (under dt_max, an observation "
+                     "at p/q of the run"
+                     + (", or an exchange interval of p/q of it," if periods else "") +
+                     " rounds the count up to a multiple of q)")
     return v
 
 

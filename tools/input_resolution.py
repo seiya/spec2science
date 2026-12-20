@@ -3,7 +3,8 @@
 `resolve` is the step plan: from a node's Step rules (`tools/step_rules.py`), one case's inputs
 and initial state, the case's `t_start` / `t_end` and the times the step must land on
 (`case_events`), it returns the step and the step count in exact fractions, or the reason no
-step is admitted. It decides nothing from anything else and writes nothing.
+step is admitted. The step also lands on the case's exchange intervals (`case_periods`, issue
+#865 Part 3). It decides nothing from anything else and writes nothing.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from tools.step_rules import DECIMAL, StepRules
+from tools.step_rules import DECIMAL, Exchange, StepRules
 
 
 @dataclass(frozen=True)
@@ -99,9 +100,42 @@ def case_events(case_id: str, t_end: float, experiment_cases: Mapping[str, Itera
     return tuple(sorted(events))
 
 
+def case_periods(inputs: Mapping[str, Any], bindings: Mapping[str, Any],
+                 exchanges: Iterable[Exchange]) -> tuple[Fraction, ...] | Refusal:
+    """The interval, in seconds, of each exchange of ``exchanges`` that has an `argument`, as
+    the case's ``inputs`` hold it: ``bindings`` are the `arguments` of the case's `drive.step`
+    entry (dummy -> `primary_evidence.Binding`), which bind the dummy to an `inputs.<path>`
+    (gate (u) requires it: the interval is read before the step is chosen, so a `derived` value
+    that may read the step cannot hold it). A continuation's ``inputs`` are its base's. An
+    interval that is no positive finite number is a refusal, as a step the rules admit none
+    of is (an `xfail` guard case over the interval is one)."""
+    from tools.primary_evidence import PrimaryEvidenceError, resolve_input_value
+
+    out: list[Fraction] = []
+    for exchange in exchanges:
+        if exchange.argument is None:
+            continue
+        binding = bindings.get(exchange.argument)
+        if binding is None or binding.kind != "inputs":
+            return Refusal(f"exchange {exchange.id}: the {exchange.argument} argument of "
+                           "drive.step is not bound to an inputs.<path>")
+        try:
+            value = resolve_input_value(inputs, binding.ref)
+        except PrimaryEvidenceError as exc:
+            return Refusal(f"exchange {exchange.id}: {exc}")
+        if np.ndim(value) != 0 or not float(value) > 0:
+            return Refusal(f"exchange {exchange.id}: the interval inputs.{binding.ref} is "
+                           f"{value!r}, not a number > 0")
+        out.append(_exact(value))
+    return tuple(out)
+
+
 def resolve(rules: StepRules, case: CaseContext, events: Iterable[Fraction],
-            explicit_dt: str | None = None) -> Plan | Refusal:
-    """The step plan of one case, or why none is admitted."""
+            explicit_dt: str | None = None, periods: Iterable[Fraction] = ()
+            ) -> Plan | Refusal:
+    """The step plan of one case, or why none is admitted. Each of ``periods`` (an exchange
+    interval, `case_periods`) is a whole number of steps, as each event time lies a whole
+    number of steps after `t_start`; a period is no event, and may exceed the span."""
     t0, t1 = _exact(case.t_start), _exact(case.t_end)
     span = t1 - t0
     if span <= 0:
@@ -118,8 +152,22 @@ def resolve(rules: StepRules, case: CaseContext, events: Iterable[Fraction],
             return Refusal(f"the explicit dt {explicit_dt!r} is not a positive decimal string")
         explicit = Fraction(explicit_dt.strip())
 
+    intervals = sorted(set(periods))
+
     def missed(dt: Fraction) -> list[Fraction]:
         return [t for t in sorted(times) if ((t - t0) / dt).denominator != 1]
+
+    def unaligned(dt: Fraction) -> list[Fraction]:
+        return [p for p in intervals if (p / dt).denominator != 1]
+
+    def off(dt: Fraction) -> str:
+        """What ``dt`` does not land on, '' when nothing."""
+        parts = []
+        if missed(dt):
+            parts.append(f"the event times {[_spell(t) for t in missed(dt)]}")
+        if unaligned(dt):
+            parts.append(f"the exchange intervals {[_spell(p) for p in unaligned(dt)]}")
+        return " and ".join(parts)
 
     def plan(dt: Fraction) -> Plan:
         return Plan(dt, int(span / dt), {t: int((t - t0) / dt) for t in sorted(times)})
@@ -129,17 +177,18 @@ def resolve(rules: StepRules, case: CaseContext, events: Iterable[Fraction],
             if explicit not in rules.dt_choices:
                 return Refusal(f"the explicit dt {explicit_dt} is not among dt_choices "
                                f"{[_spell(c) for c in rules.dt_choices]}")
-            if missed(explicit):
-                return Refusal(f"the explicit dt {explicit_dt} does not land on the event "
-                               f"times {[_spell(t) for t in missed(explicit)]}")
+            if off(explicit):
+                return Refusal(f"the explicit dt {explicit_dt} does not land on "
+                               f"{off(explicit)}")
             return plan(explicit)
         for choice in rules.dt_choices:
-            if not missed(choice):
+            if not off(choice):
                 return plan(choice)
         if not rules.dt_choices:
             return Refusal("dt_choices is empty: no step is admitted")
-        return Refusal("no dt of dt_choices lands on every event time: " + "; ".join(
-            f"{_spell(c)} misses {[_spell(t) for t in missed(c)]}" for c in rules.dt_choices))
+        return Refusal("no dt of dt_choices lands on every event time"
+                       + (" and exchange interval" if intervals else "") + ": "
+                       + "; ".join(f"{_spell(c)} misses {off(c)}" for c in rules.dt_choices))
 
     value = _evaluate_dt_max(rules, case)
     if isinstance(value, Refusal):
@@ -148,13 +197,14 @@ def resolve(rules: StepRules, case: CaseContext, events: Iterable[Fraction],
         if explicit > value:
             return Refusal(f"the explicit dt {explicit_dt} exceeds dt_max, whose float64 "
                            f"value is {float(value):.17g}")
-        if missed(explicit):
-            return Refusal(f"the explicit dt {explicit_dt} does not land on the event times "
-                           f"{[_spell(t) for t in missed(explicit)]}")
+        if off(explicit):
+            return Refusal(f"the explicit dt {explicit_dt} does not land on {off(explicit)}")
         return plan(explicit)
     lcm = 1
     for t in times:
         lcm = math.lcm(lcm, ((t - t0) / span).denominator)
+    for p in intervals:   # dt = span / n divides p when n is a multiple of (p / span)'s q
+        lcm = math.lcm(lcm, (p / span).denominator)
     n = lcm * -(-math.ceil(span / value) // lcm)   # integer ceiling: exact at any size
     return plan(span / n)
 

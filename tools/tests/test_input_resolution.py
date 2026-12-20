@@ -1,5 +1,5 @@
-"""Step rules and the host's step plan (`tools/step_rules.py`, `tools/input_resolution.py`, issue
-#865 Part 2)."""
+"""Step rules, Exchanges and the host's step plan (`tools/step_rules.py`,
+`tools/input_resolution.py`, issue #865 Parts 2 and 3)."""
 
 from __future__ import annotations
 
@@ -10,11 +10,23 @@ from pathlib import Path
 
 import numpy as np
 
-from tools.input_resolution import CaseContext, Plan, Refusal, case_events, resolve
+from tools.input_resolution import (
+    CaseContext,
+    Plan,
+    Refusal,
+    case_events,
+    case_periods,
+    resolve,
+)
+from tools.primary_evidence import Binding
 from tools.step_rules import (
+    Exchange,
     StepRules,
     StepRulesError,
+    exchange_violations,
+    load_exchanges,
     load_step_rules,
+    parse_exchanges,
     parse_step_rules,
     step_rules_fence,
     step_rules_violations,
@@ -46,7 +58,8 @@ class ResolveTests(unittest.TestCase):
         self.assertIn("does not land on the event times ['3']", refused.reason)
         self.assertIn("not among dt_choices",
                       resolve(_CHOICES, _case(), (), explicit_dt="0.5").reason)
-        self.assertIn("no dt of dt_choices", resolve(_CHOICES, _case(5.5), ()).reason)
+        self.assertIn("no dt of dt_choices lands on every event time: ",
+                      resolve(_CHOICES, _case(5.5), ()).reason)
         self.assertIn("dt_choices is empty",
                       resolve(parse_step_rules("dt_choices: []\n"), _case(), ()).reason)
 
@@ -110,6 +123,103 @@ class ResolveTests(unittest.TestCase):
         for spelled in ("1e-3", "0", "-0.1"):
             self.assertIn("not a positive decimal",
                           resolve(_DT_MAX, case, (), explicit_dt=spelled).reason)
+
+    def test_an_exchange_interval_is_a_whole_number_of_steps(self) -> None:
+        """Part 3: 2 s misses a 3 s interval, so 1 s is chosen and an explicit 2 s refused.
+        Under dt_max (5 steps over 0.3) an interval of a third of the span makes 6, one of
+        twice the span changes nothing, and one of 3/2 of it makes the multiple of 2; an
+        interval is no event (`event_steps` holds none, and one past t_end is no refusal)."""
+        self.assertEqual(resolve(_CHOICES, _case(), (), periods=(F(3),)),
+                         Plan(F(1), 6, {F(6): 6}))
+        self.assertIn("does not land on the exchange intervals ['3']",
+                      resolve(_CHOICES, _case(), (), "2", (F(3),)).reason)
+        self.assertIn("every event time and exchange interval: 2 misses the exchange "
+                      "intervals ['3']",
+                      resolve(parse_step_rules('dt_choices: ["2"]\n'), _case(), (),
+                              periods=(F(3),)).reason)
+        long = _case(0.3, dx=0.25, scale=0.5)
+        self.assertEqual(resolve(_DT_MAX, long, (), periods=(F(1, 10),)).n_step, 6)
+        self.assertEqual(resolve(_DT_MAX, long, (), periods=(F(3, 5),)),
+                         Plan(F(3, 50), 5, {F(3, 10): 5}))
+        self.assertEqual(resolve(_DT_MAX, long, (), periods=(F(9, 20),)).n_step, 6)
+        self.assertIn("does not land on the exchange intervals ['1/20 (0.05)']",
+                      resolve(_DT_MAX, long, (), "0.03", (F(1, 20),)).reason)
+
+
+class CasePeriodsTests(unittest.TestCase):
+    _EX = (Exchange("cor", "every", {}), Exchange("plain", None, {"to": "dyn"}))
+
+    def test_the_interval_is_the_bound_input(self) -> None:
+        bindings = {"every": Binding("inputs", "phys.every")}
+        self.assertEqual(case_periods({"phys": {"every": 0.02}}, bindings, self._EX),
+                         (F(1, 50),))
+        self.assertEqual(case_periods({}, {}, self._EX[1:]), ())
+
+    def test_an_interval_that_is_no_positive_number_is_a_refusal(self) -> None:
+        bindings = {"every": Binding("inputs", "phys.every")}
+        for value, said in ((0.0, "not a number > 0"), (-1.0, "not a number > 0"),
+                            ([0.1, 0.2], "not a number > 0"), ("x", "inputs.phys.every"),
+                            (float("inf"), "inputs.phys.every")):
+            with self.subTest(value=value):
+                got = case_periods({"phys": {"every": value}}, bindings, self._EX)
+                self.assertIsInstance(got, Refusal)
+                self.assertIn(said, got.reason)
+        self.assertIn("is not a key", case_periods({}, bindings, self._EX).reason)
+        self.assertIn("is not bound to an inputs.<path>", case_periods(
+            {}, {"every": Binding("derived", "k")}, self._EX).reason)
+
+
+class ExchangesTests(unittest.TestCase):
+    def _spec(self, exchanges: str, rules: bool = True) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "controlled_spec.md"
+        step = "### 6.1 Step rules\n```\ndt_choices: [\"1\"]\n```\n" if rules else ""
+        path.write_text(f"## 6. P\n{step}### 6.2 Exchanges\n```yaml\n{exchanges}```\n"
+                        "## 7. Q\n", encoding="utf-8")
+        return path
+
+    def test_the_block_is_read_and_its_other_keys_kept_opaque(self) -> None:
+        spec = self._spec("exchanges:\n  - id: cor\n    argument: every\n"
+                          "    sampling: cell_mean\n    quantities: [hu, hv]\n  - id: p\n")
+        self.assertEqual(load_exchanges(spec), (
+            Exchange("cor", "every", {"sampling": "cell_mean", "quantities": ["hu", "hv"]}),
+            Exchange("p", None, {})))
+        self.assertEqual(exchange_violations(spec, frozenset({"every"})), [])
+        tmp = self._spec("x: 1\n")
+        tmp.write_text("## 6. P\nprose\n", encoding="utf-8")
+        self.assertEqual(load_exchanges(tmp), ())
+        self.assertEqual(exchange_violations(tmp, frozenset()), [])
+
+    def test_compile_refuses_what_the_reader_refuses_and_a_wrong_argument(self) -> None:
+        for body, said in (
+                ("- id: a\n", "the block is not one key `exchanges:`"),
+                ("exchanges: {a: 1}\n", "the block is not one key `exchanges:`"),
+                ("exchanges:\n  - id: a\n  - id: a\n", "id 'a' is stated twice"),
+                ("exchanges:\n  - argument: k\n", "entry 1 has no `id` string"),
+                ("exchanges:\n  - id: a\n    argument: [k]\n", "`argument` is not a dummy"),
+                ("exchanges:\n  - a\n", "entry 1 is not a mapping")):
+            with self.subTest(body=body):
+                spec = self._spec(body)
+                (got,) = exchange_violations(spec, frozenset({"k"}))
+                self.assertIn(said, got)
+                with self.assertRaises(StepRulesError):
+                    load_exchanges(spec)
+                self.assertRaises(StepRulesError, parse_exchanges, body)
+        (got,) = exchange_violations(self._spec("exchanges:\n  - id: a\n    argument: k\n"),
+                                     frozenset({"dt"}))
+        self.assertIn("argument 'k' is not a rank-0 real `in` dummy of the node's __step", got)
+        (got,) = exchange_violations(
+            self._spec("exchanges:\n  - id: a\n    argument: k\n", rules=False),
+            frozenset({"k"}))
+        self.assertIn("needs a Step rules subsection", got)
+        broken = self._spec("exchanges:\n  - id: a\n    argument: k\n")
+        broken.write_text(broken.read_text().replace("### 6.1 Step rules\n",
+                                                     "### 6.1 Step rules\n```\nx\n```\n"))
+        self.assertTrue(step_rules_violations(broken))
+        self.assertEqual(exchange_violations(broken, frozenset({"k"})), [])
+        self.assertEqual(exchange_violations(self._spec("exchanges:\n  - id: a\n",
+                                                        rules=False), frozenset()), [])
 
 
 class EventsTests(unittest.TestCase):
