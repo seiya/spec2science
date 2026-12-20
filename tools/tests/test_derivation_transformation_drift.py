@@ -699,18 +699,16 @@ def interface_tuple() -> dict[str, str]:
     """What Compile composes (issue #816, W-1): the composer, and the readers of §5 / §5.1 it
     composes from and refuses on, and of the §6 Step rules it refuses on (issue #865 Part 2).
     No gate re-reads a certified interface against them."""
-    import tools.input_resolution as ir_
     import tools.validate_pipeline_semantics as vps
     return {
         **{rel: _file_digest(rel) for rel in (
-            "tools/interface_contract.py", "tools/structured_signatures.py")},
+            "tools/interface_contract.py", "tools/structured_signatures.py",
+            "tools/step_rules.py")},
         **{name: _source_digest(getattr(vps, name)) for name in (
             "published_surface_violations", "_section51_surface_violations",
             "_parse_public_api_from_controlled_spec",
             "_parse_canonical_interface_from_controlled_spec", "_section51_fence_body",
             "_extract_controlled_spec_section", "_extract_subsection_51")},
-        **{f"input_resolution.{name}": _source_digest(getattr(ir_, name)) for name in (
-            "step_rules_fence", "parse_step_rules", "step_rules_violations")},
     }
 
 
@@ -729,9 +727,10 @@ PINNED_INTERFACE: dict[str, str] = {
     # Re-pinned in place by issue #865 Part 2 PR-1: Compile checks a `### 6.<n> Step rules`
     # subsection of `controlled_spec.md` §6 and refuses a malformed one, writing nothing of it
     # into `interface.yaml`. No spec of this repository or the SCALE Project has the
-    # subsection, so every interface composed from the corpus is the same. (The rules'
-    # expression grammar is `tools/primary_evidence.py`'s, pinned in the execute tuple.)
-    "interface-1": "3a82a984c0b9eb46830050263f8c144f9c746324beb649d219f1ddd47c250af1",
+    # subsection, so every interface composed from the corpus is the same. The rules'
+    # expression grammar is `tools/primary_evidence.py`'s, which this tuple does not pin: no
+    # byte of interface.yaml comes from it, and every reader re-parses the rules.
+    "interface-1": "e0a8d49805990c74226add884259e2b68ac4c3a871a4bfe12ef7c4011e0e60e7",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {

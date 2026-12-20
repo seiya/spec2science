@@ -1,4 +1,5 @@
-"""Step rules and the host's step plan (`tools/input_resolution.py`, issue #865 Part 2)."""
+"""Step rules and the host's step plan (`tools/step_rules.py`, `tools/input_resolution.py`, issue
+#865 Part 2)."""
 
 from __future__ import annotations
 
@@ -7,16 +8,8 @@ from fractions import Fraction
 
 import numpy as np
 
-from tools.input_resolution import (
-    CaseContext,
-    Plan,
-    Refusal,
-    StepRulesError,
-    case_events,
-    parse_step_rules,
-    resolve,
-    step_rules_fence,
-)
+from tools.input_resolution import CaseContext, Plan, Refusal, case_events, resolve
+from tools.step_rules import StepRulesError, parse_step_rules, step_rules_fence
 
 F = Fraction
 
@@ -65,8 +58,13 @@ class ResolveTests(unittest.TestCase):
         case = _case(0.2, dx=0.25, scale=0.5)
         self.assertIn("is not after t_start", resolve(_DT_MAX, _case(-0.2), ()).reason)
         self.assertIn("is not after t_start", resolve(_DT_MAX, _case(0.0), ()).reason)
-        self.assertIn("outside (t_start, t_end]", resolve(_DT_MAX, case, (F(3, 10),)).reason)
-        self.assertIn("not a finite number > 0",
+        self.assertIn("outside [t_start, t_end]", resolve(_DT_MAX, case, (F(3, 10),)).reason)
+        self.assertIn("outside [t_start, t_end]", resolve(_DT_MAX, case, (F(-1, 10),)).reason)
+        # an observation of the initial state lands on step 0 of any step
+        self.assertEqual(resolve(_DT_MAX, case, (F(0),)).event_steps[F(0)], 0)
+        self.assertIn("not a number > 0", resolve(
+            parse_step_rules('dt_max: "inputs.d"\n'), _case(0.2, d=[0.1, 0.2]), ()).reason)
+        self.assertIn("not a number > 0",
                       resolve(_DT_MAX, _case(0.2, dx=0.25, scale=-1.0), ()).reason)
         self.assertIn("has no value on this case",
                       resolve(_DT_MAX, _case(0.2, dx=0.0, scale=1.0), ()).reason)
@@ -98,7 +96,13 @@ class GrammarTests(unittest.TestCase):
         self.assertIn("unknown keys ['dt']", self._refused('dt: "1"\ndt_max: "1"\n'))
         self.assertIn("not a positive decimal", self._refused('dt_choices: [1]\n'))
         self.assertIn("not a positive decimal", self._refused('dt_choices: ["0"]\n'))
-        self.assertIn("repeats", self._refused('dt_choices: ["1", "1.0"]\n'))
+        self.assertIn("not a positive decimal", self._refused('dt_choices: ["\u0663"]\n'))
+        self.assertIn("dt_choices is not a list", self._refused('dt_choices: "1"\n'))
+        self.assertIn("the block is not a mapping", self._refused('- dt_max: "1"\n'))
+        self.assertIn("intermediates is not a mapping", self._refused(
+            'intermediates: ["a"]\ndt_max: "1"\n'))
+        self.assertIn("at('<case>') is not admitted", self._refused(
+            'dt_max: "at(\'c\').inputs.d"\n'))
         self.assertIn("final.h is not admitted", self._refused('dt_max: "max(final.h)"\n'))
         self.assertIn("derived.b is not an intermediate written before it", self._refused(
             "intermediates: {a: 'derived.b', b: '1'}\ndt_max: 'derived.a'\n"))
@@ -107,6 +111,7 @@ class GrammarTests(unittest.TestCase):
         text = ("## 5. API\n\n### 6.1 Step rules\n\n```yaml\nx\n```\n"
                 "## 6. Parameters\n\n### 6.1 The input contract\n\n```yaml\nnot: rules\n```\n"
                 "### 6.2 Step rules\n\n```yaml\n# ## 7. a comment\ndt_max: '1'\n```\n"
+                "### 6.3 Another subsection\n\n```yaml\nnot: rules\n```\n"
                 "## 7. Prohibitions\n")
         self.assertEqual(step_rules_fence(text), ("# ## 7. a comment\ndt_max: '1'\n", None))
         self.assertEqual(step_rules_fence("## 6. Parameters\n\nprose\n"), (None, None))

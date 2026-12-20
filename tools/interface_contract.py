@@ -19,7 +19,7 @@ from typing import Any
 import yaml
 
 from tools import yaml_cache
-from tools.input_resolution import step_rules_violations
+from tools.step_rules import step_rules_violations
 
 INTERFACE_SCHEMA_VERSION = "1.0"
 
@@ -46,7 +46,7 @@ def compose_interface(
     spec_dir = str(spec_path).rstrip("/")
     public_api = _public_api(repo_root, kind, spec_id, f"{spec_dir}/controlled_spec.md")
     # The Step rules subsection (issue #865 Part 2) is checked here and composed into nothing:
-    # its readers take it from `controlled_spec.md` (`tools/input_resolution.py`).
+    # its readers take it from `controlled_spec.md` (`tools/step_rules.py`).
     step_rules = step_rules_violations(repo_root / spec_dir / "controlled_spec.md")
     if step_rules:
         raise InterfaceError([f"{spec_dir}/controlled_spec.md §6 {v}" for v in step_rules])
