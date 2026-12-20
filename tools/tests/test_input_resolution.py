@@ -3,13 +3,22 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from fractions import Fraction
+from pathlib import Path
 
 import numpy as np
 
 from tools.input_resolution import CaseContext, Plan, Refusal, case_events, resolve
-from tools.step_rules import StepRulesError, parse_step_rules, step_rules_fence
+from tools.step_rules import (
+    StepRules,
+    StepRulesError,
+    load_step_rules,
+    parse_step_rules,
+    step_rules_fence,
+    step_rules_violations,
+)
 
 F = Fraction
 
@@ -121,6 +130,7 @@ class GrammarTests(unittest.TestCase):
         self.assertIn("not a positive decimal", self._refused('dt_choices: ["0"]\n'))
         self.assertIn("not a positive decimal", self._refused('dt_choices: ["\u0663"]\n'))
         self.assertIn("dt_choices is not a list", self._refused('dt_choices: "1"\n'))
+        self.assertIn("dt_max is not a string expression", self._refused("dt_max: 1\n"))
         self.assertIn("the block is not a mapping", self._refused('- dt_max: "1"\n'))
         self.assertIn("intermediates is not a mapping", self._refused(
             'intermediates: ["a"]\ndt_max: "1"\n'))
@@ -144,6 +154,31 @@ class GrammarTests(unittest.TestCase):
             "## 6. P\n### 6.1 Step rules\n```\na\n```\n### 6.2 Step rules\n```\nb\n```\n")[1])
         self.assertIn("2 fenced blocks", step_rules_fence(
             "## 6. P\n### 6.1 Step rules\n```\na\n```\n```\nb\n```\n")[1])
+
+
+class CompileAndReaderTests(unittest.TestCase):
+    """Compile (`step_rules_violations`) and a reader (`load_step_rules`) take one block alike."""
+
+    def _spec(self, text: str) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "controlled_spec.md"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_both_refuse_or_admit_the_same_block(self) -> None:
+        good = self._spec("## 6. P\n### 6.1 Step rules\n```\ndt_choices: [\"1\"]\n```\n")
+        self.assertEqual(step_rules_violations(good), [])
+        self.assertEqual(load_step_rules(good), StepRules((), (F(1),), None))
+        self.assertIsNone(load_step_rules(self._spec("## 6. P\n\nprose\n")))
+        for text in ("## 6. P\n### 6.1 Step rules\n```\na: 1\n```\n### 6.2 Step rules\n",
+                     "## 6. P\n### 6.1 Step rules\nno fence\n",
+                     "## 6. P\n### 6.1 Step rules\n```\ndt: 1\n```\n"):
+            with self.subTest(text=text):
+                spec = self._spec(text)
+                self.assertTrue(step_rules_violations(spec))
+                with self.assertRaises(StepRulesError):
+                    load_step_rules(spec)
 
 
 if __name__ == "__main__":

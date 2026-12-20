@@ -38,6 +38,7 @@ _KEYS = frozenset({"intermediates", "dt_choices", "dt_max"})
 #: A positive decimal as `dt_choices` and an explicit `dt` spell it (ASCII digits).
 DECIMAL = re.compile(r"^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$")
 
+
 class StepRulesError(ValueError):
     """The Step rules block is malformed: `violations` says why, one entry per finding."""
 

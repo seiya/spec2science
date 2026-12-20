@@ -727,10 +727,11 @@ PINNED_INTERFACE: dict[str, str] = {
     # Re-pinned in place by issue #865 Part 2 PR-1: Compile checks a `### 6.<n> Step rules`
     # subsection of `controlled_spec.md` §6 and refuses a malformed one, writing nothing of it
     # into `interface.yaml`. No spec of this repository or the SCALE Project has the
-    # subsection, so every interface composed from the corpus is the same. The rules'
-    # expression grammar is `tools/primary_evidence.py`'s, which this tuple does not pin: no
-    # byte of interface.yaml comes from it, and every reader re-parses the rules.
-    "interface-1": "e0a8d49805990c74226add884259e2b68ac4c3a871a4bfe12ef7c4011e0e60e7",
+    # subsection, so every interface composed from the corpus is the same. The expression
+    # grammar and the YAML loader the check calls (`tools/primary_evidence.py`,
+    # `tools/yaml_cache.py`) are not members: a change there can change what Compile refuses
+    # without moving this digest, while no byte of interface.yaml comes from either.
+    "interface-1": "ccf01bd0e714fc9ffcac576a19aa5626166cdd025a5c1d38a0e1b577056dc1d2",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {
