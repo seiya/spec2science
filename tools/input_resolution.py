@@ -296,7 +296,12 @@ def resolve(rules: StepRules, case: CaseContext, events: Iterable[Fraction],
 
 
 def _evaluate_dt_max(rules: StepRules, case: CaseContext) -> Fraction | Refusal:
-    from tools.primary_evidence import CaseEnv, PrimaryEvidenceError, evaluate, parse_expr
+    from tools.primary_evidence import (
+        CaseEnv,
+        PrimaryEvidenceError,
+        evaluate,
+        parse_expr,
+    )
 
     derived: dict[str, Any] = {}
     env = CaseEnv(case_id=case.case_id, initial=dict(case.initial), final={},

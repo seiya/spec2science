@@ -8,8 +8,15 @@ from fractions import Fraction
 import numpy as np
 
 from tools.input_resolution import (
-    CaseContext, Plan, Refusal, StepRulesError, case_events, parse_step_rules, resolve,
-    step_rules_fence)
+    CaseContext,
+    Plan,
+    Refusal,
+    StepRulesError,
+    case_events,
+    parse_step_rules,
+    resolve,
+    step_rules_fence,
+)
 
 F = Fraction
 
