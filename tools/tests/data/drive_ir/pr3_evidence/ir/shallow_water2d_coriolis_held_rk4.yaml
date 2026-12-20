@@ -1236,6 +1236,8 @@ io_contract:
     quantities:
     - rotation.closed_form.final_rel
     - rotation.closed_form.history_rel
+    - rotation.tendency.final_rel
+    - rotation.tendency.history_rel
     - mass_drift_rel
     - cfl.max
     - run.n_step
@@ -1451,6 +1453,44 @@ io_contract:
       hv_ref: rr * (inputs.initial.mom_y0 * cos(ang) - inputs.initial.mom_x0 * sin(ang))
       momentum: sqrt(inputs.initial.mom_x0 ** 2 + inputs.initial.mom_y0 ** 2)
     expr: max(max(abs(smin(history.hu) - hu_ref), abs(smax(history.hu) - hu_ref), abs(smin(history.hv) - hv_ref), abs(smax(history.hv) - hv_ref))) / momentum
+    op: le
+    value: 1.0e-12
+  - test_id: l1_held_rotation_closed_form
+    quantity: rotation.tendency.final_rel
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    - swc_rot_n016_i0035
+    per_case: true
+    bind:
+      k: floor(inputs.coriolis.interval / derived.dt + 0.5)
+      me: floor((derived.n_step - 1) / k)
+      theta: inputs.coriolis.f0 * k * derived.dt
+      rr: (1 + theta ** 2) ** (me / 2)
+      ang: me * atan2(theta, 1)
+      tend_hu_ref: inputs.coriolis.f0 * rr * (inputs.initial.mom_y0 * cos(ang) - inputs.initial.mom_x0 * sin(ang))
+      tend_hv_ref: -inputs.coriolis.f0 * rr * (inputs.initial.mom_x0 * cos(ang) + inputs.initial.mom_y0 * sin(ang))
+      scale: abs(inputs.coriolis.f0) * sqrt(inputs.initial.mom_x0 ** 2 + inputs.initial.mom_y0 ** 2)
+    expr: max(maxabs(final.tend_hu - tend_hu_ref), maxabs(final.tend_hv - tend_hv_ref)) / scale
+    op: le
+    value: 1.0e-12
+  - test_id: l1_held_rotation_closed_form
+    quantity: rotation.tendency.history_rel
+    target_cases:
+    - swc_rot_n016
+    - swc_rot_n016_i003
+    - swc_rot_n016_i0035
+    per_case: true
+    bind:
+      k: floor(inputs.coriolis.interval / derived.dt + 0.5)
+      me: floor((history.tend_hu.step - 1) / k)
+      theta: inputs.coriolis.f0 * k * derived.dt
+      rr: (1 + theta ** 2) ** (me / 2)
+      ang: me * atan2(theta, 1)
+      tend_hu_ref: inputs.coriolis.f0 * rr * (inputs.initial.mom_y0 * cos(ang) - inputs.initial.mom_x0 * sin(ang))
+      tend_hv_ref: -inputs.coriolis.f0 * rr * (inputs.initial.mom_x0 * cos(ang) + inputs.initial.mom_y0 * sin(ang))
+      scale: abs(inputs.coriolis.f0) * sqrt(inputs.initial.mom_x0 ** 2 + inputs.initial.mom_y0 ** 2)
+    expr: max(max(abs(smin(history.tend_hu) - tend_hu_ref), abs(smax(history.tend_hu) - tend_hu_ref), abs(smin(history.tend_hv) - tend_hv_ref), abs(smax(history.tend_hv) - tend_hv_ref))) / scale
     op: le
     value: 1.0e-12
   - test_id: l1_held_rotation_closed_form

@@ -12,7 +12,7 @@
 ## 1. Test purpose
 This suite verifies the COMPOSITION of the Controlled Spec §5: that the Coriolis tendency is computed on the steps §5 states, from the state at the start of the call and with this call's `f` cell by cell, that it is held between two exchanges and added at every step with the factor `dt`, that the member `problem` `shallow_water2d_rusanov_p0_rk4` is called once per step with `dt` and its output is the state the tendency is added to, that the held tendency is state a restart point carries, and that a refusal of the guard of §5 or of the member is this step's refusal. The member's own discretization is the member's to certify; this suite calibrates every band on a reference that reproduces the member.
 
-It judges: the held rotation alone against its closed form, at the final state and at every sample, for an interval the run's step count is a multiple of, one it is not, and one whose ratio to `dt` rounds down to an integer (6-1); mass over every sample (6-2); the coupling under a non-uniform `f`, by two-sided bands calibrated against an independent reference, on a square and a rectangular grid (6-3); the four symmetry pairs of `docs/TESTS.md` with `f` and the held tendency transformed (6-4 to 6-7); the run continued from a restart point between two exchanges, in a process of its own, against the uninterrupted run (6-8); and the refusals: the interval at `0` and below and a negative step, which step 1 refuses at the first call; an extent the member refuses at the first call; and the member's wet-domain refusal mid-run, with the exchange on every step and on the first step only (6-9 to 6-11).
+It judges: the held rotation alone and the tendency it holds against their closed forms, at the final state and at every sample, for an interval the run's step count is a multiple of, one it is not, and one whose ratio to `dt` rounds down to an integer (6-1); mass over every sample (6-2); the coupling under a non-uniform `f`, by two-sided bands calibrated against an independent reference, on a square and a rectangular grid (6-3); the four symmetry pairs of `docs/TESTS.md` with `f` and the held tendency transformed (6-4 to 6-7); the run continued from a restart point between two exchanges, in a process of its own, against the uninterrupted run (6-8); and the refusals: the interval at `0` and below and a negative step, which step 1 refuses at the first call; an extent the member refuses at the first call; and the member's wet-domain refusal mid-run, with the exchange on every step and on the first step only (6-9 to 6-11).
 
 The conditions the composition judgments are built under:
 - **A uniform state for the closed form.** 6-1 runs on a flat bottom with uniform `h`, `hu`, `hv` and a uniform `f`, on which the member leaves the state unchanged, so the state is the held rotation's alone (2-6). Its second case runs an interval the step count is no multiple of, so the run ends `6` steps into an interval: a tendency added once per interval with the factor $k\,\Delta t$, and an exchange on the steps $k-1, 2k-1, \ldots$, each give the same state as §5 at the end of every whole interval and another one there. Its third case runs an interval whose ratio to `dt` reads `14.000000000000002` in floating point: a $k$ rounded up instead of to the nearest integer is `15` there instead of `14`; on the other two cases the ratio reads at or below its integer (`5.0` and `8.999999999999998`), and a $k$ rounded up is §5's.
@@ -87,6 +87,11 @@ Writing $R_s=(1+\theta^2)^{m_s/2}(1+\varphi_s^2)^{1/2}$ and $\Phi_s=m_s\,\mathrm
 $$
 hu=R_s\left(m_{x0}\cos\Phi_s+m_{y0}\sin\Phi_s\right),\qquad hv=R_s\left(m_{y0}\cos\Phi_s-m_{x0}\sin\Phi_s\right)
 $$
+The tendency held after $s\ge 1$ committed steps is the one computed at the last exchange, the call with the step argument $e_s=k\,n_s$, $n_s=\lfloor (s-1)/k\rfloor$, from the state at the start of that call, which is the form above at $e_s$ ($m_{e_s}=n_s$, $r_{e_s}=0$): $\mathrm{tend\_hu}+\mathrm{i}\,\mathrm{tend\_hv}=f_0\,hv-\mathrm{i}\,f_0\,hu=-\mathrm{i}f_0\,(hu+\mathrm{i}\,hv)$ there. Writing $R'_s=(1+\theta^2)^{n_s/2}$ and $\Phi'_s=n_s\,\mathrm{atan2}(\theta,1)$:
+$$
+\mathrm{tend\_hu}=f_0R'_s\left(m_{y0}\cos\Phi'_s-m_{x0}\sin\Phi'_s\right),\qquad \mathrm{tend\_hv}=-f_0R'_s\left(m_{x0}\cos\Phi'_s+m_{y0}\sin\Phi'_s\right)
+$$
+A sample is taken after a committed step only ($s\ge 1$), and the first call is an exchange, so the `0` of 2-5 held before it is compared with nothing.
 The three cases: `swc_rot_n016`, `coriolis.interval=0.02` ($\mathrm{n\_step}=50$, $k=5$, ten whole intervals); `swc_rot_n016_i003`, `coriolis.interval=0.03` ($\mathrm{n\_step}=60$, $k=9$: six whole intervals and `6` steps of a seventh); and `swc_rot_n016_i0035`, `coriolis.interval=0.035` ($\mathrm{n\_step}=80$, $k=14$: five whole intervals and `10` steps of a sixth), whose ratio $\mathrm{coriolis.interval}/\Delta t$ reads `14.000000000000002` in floating point, so that `nint` gives `14` and a rounding up `15`.
 
 ### 2-7. The refusal cases
@@ -180,7 +185,7 @@ A test is judged by the host's predicates over the captures alone (`docs/TESTS.m
 
 ### 5-2. Judged names
 `<v>` stands for each of `h`, `hu`, `hv`, `tend_hu`, `tend_hv`; `<t>` for each of `axis_exchange`, `mirror_x`, `mirror_y`, `translation`.
-- `rotation.closed_form.final_rel`, `rotation.closed_form.history_rel`
+- `rotation.closed_form.final_rel`, `rotation.closed_form.history_rel`, `rotation.tendency.final_rel`, `rotation.tendency.history_rel`
 - `mass_drift_rel`, `mass_drift_rel.history`
 - `extrema.h.min`, `cfl.max`
 - `coupling.hu_rms`, `coupling.hu_mean`, `coupling.hv_rms`, `coupling.hv_mean`
@@ -198,6 +203,8 @@ A test is judged by the host's predicates over the captures alone (`docs/TESTS.m
 Sums, means and extrema run over every cell of the case's grid; a `history` quantity runs over every sample of the case's `state_history` (the samples stacked on a leading axis), and a `final` / `initial` quantity reads the capture after the last committed step / before the first. $k=\mathrm{nint}(\mathrm{coriolis.interval}/\Delta t)$, an integer by §3, may be written $\lfloor \mathrm{coriolis.interval}/\Delta t+1/2\rfloor$.
 - `rotation.closed_form.final_rel`: $\max\left(\max_{i,j}|hu_{i,j}-\widehat{hu}|,\ \max_{i,j}|hv_{i,j}-\widehat{hv}|\right)/\sqrt{m_{x0}^2+m_{y0}^2}$ at the final state, with $\widehat{hu}$, $\widehat{hv}$ the closed form of 2-6 at $s=\mathrm{n\_step}$.
 - `rotation.closed_form.history_rel`: the same over every sample, with $s$ the sample's `step`, comparing the largest and the smallest value of `hu` and of `hv` over the cells of each sample with the closed form (the state is uniform).
+- `rotation.tendency.final_rel`: $\max\left(\max_{i,j}|\mathrm{tend\_hu}_{i,j}-\widehat{\mathrm{tend\_hu}}|,\ \max_{i,j}|\mathrm{tend\_hv}_{i,j}-\widehat{\mathrm{tend\_hv}}|\right)/\left(|f_0|\sqrt{m_{x0}^2+m_{y0}^2}\right)$ at the final state, with $\widehat{\mathrm{tend\_hu}}$, $\widehat{\mathrm{tend\_hv}}$ the held tendency of 2-6 at $s=\mathrm{n\_step}$.
+- `rotation.tendency.history_rel`: the same over every sample, with $s$ the sample's `step`, comparing the largest and the smallest value of `tend_hu` and of `tend_hv` over the cells of each sample with the closed form.
 - `mass_drift_rel`: $\left|\sum h^{final}-\sum h^{initial}\right|/\sum h^{initial}$.
 - `mass_drift_rel.history`: $\max_s\left|\sum h^{(s)}-\sum h^{initial}\right|/\sum h^{initial}$ over the samples $s$.
 - `extrema.h.min`: the smallest `h` of the initial state, the final state and every sample.
@@ -217,7 +224,7 @@ Every band is calibrated against the reference of 2-12. Each value moves by roun
 - $\mathrm{cfl.max}\le 1.0$ (the reference reads at most `0.449`), and `run.n_step` $=0$ on every target case of every `pass` test.
 - $\mathrm{mass\_drift\_rel}\le 1.0e{-12}$ and $\mathrm{mass\_drift\_rel.history}\le 1.0e{-12}$ (the reference reads at most `2.2e-16`).
 - $\mathrm{extrema.h.min}\ge 0.5$ on the shear-flow cases (the reference reads `0.984`).
-- `rotation.closed_form.final_rel` and `rotation.closed_form.history_rel` $\le 1.0e{-12}$ (the reference reads at most `2.0e-15`). Margins: the tendency recomputed at every step reads at least `3.4e-2`; the exchange on the steps $k-1, 2k-1, \ldots$ at least `7.5e-2`; the tendency added once per interval with the factor $k\,\Delta t$ reads `8.1e-2` over the samples of `swc_rot_n016` and `4.9e-2` at the final state of `swc_rot_n016_i003`; $k$ rounded up instead of to the nearest integer reads `8.9e-3` on `swc_rot_n016_i0035`; each more than $10^{9}$ times the bound.
+- `rotation.closed_form.final_rel`, `rotation.closed_form.history_rel`, `rotation.tendency.final_rel` and `rotation.tendency.history_rel` $\le 1.0e{-12}$ (the reference reads at most `2.0e-15`). Margins: the tendency recomputed at every step reads at least `3.4e-2`; the exchange on the steps $k-1, 2k-1, \ldots$ at least `7.5e-2`; the tendency added once per interval with the factor $k\,\Delta t$ reads `8.1e-2` over the samples of `swc_rot_n016` and `4.9e-2` at the final state of `swc_rot_n016_i003`; $k$ rounded up instead of to the nearest integer reads `8.9e-3` on `swc_rot_n016_i0035`; a tendency held multiplied by $\Delta t$ and added without the factor, which leaves the state as §5's, reads `1.0` in `rotation.tendency.*`; each more than $10^{9}$ times the bound.
 - `coupling.*` (6-3) are judged as two-sided bands of half-width `1.0e-6` times the reference value, rounded outward at the seventh significant digit, two distinct judged quantities each. The margins, the largest relative change over the four quantities on `swc_shear_n064` and on `swc_shear_n064_rect`: the tendency computed from the member's output instead of the state at the start of the call, `9.6e-4` and `3.3e-3`; the tendency added before the member instead of after it, `1.1e-3` and `8.5e-4`; the tendency recomputed at every step, `5.4e-2` and `8.5e-2`; the tendency added once per interval with the factor $k\,\Delta t$, `1.0e-2` and `9.9e-3`; the exchange on the steps $k-1, 2k-1, \ldots$, `0.58` and `0.55`; the member not called, `0.39` and `0.29`; `f` read as its mean, `0.76` and `0.77` — from `850` to `7.7e5` times the half-width. The method's member moves them too: the reference with the member's `RK4` step replaced by the `SSPRK2` step of `shallow_water2d_rusanov_p0_ssprk2` moves `coupling.hu_rms` by `1.7e-5`.
 
 | quantity | `swc_shear_n064` | `swc_shear_n064_rect` |
@@ -236,9 +243,9 @@ Every band is calibrated against the reference of 2-12. Each value moves by roun
 ### 6-1. `l1_held_rotation_closed_form`
 - `target_cases`: `swc_rot_n016`, `swc_rot_n016_i003`, `swc_rot_n016_i0035`
 - `level`: `L1`
-- `judgment`: the held rotation alone against its closed form at the final state and over every sample (2-6, 5-5); mass; `cfl.max`, `run.n_step`. The cross-target judgment is applied. The evaluation expression is `cross_target_state_agreement` over `h`, `hu`, `hv`, `tend_hu`, `tend_hv`, and the threshold is $\le 1.0e{-10}$.
+- `judgment`: the held rotation alone and the tendency it holds against their closed forms at the final state and over every sample (2-6, 5-5); mass; `cfl.max`, `run.n_step`. The cross-target judgment is applied. The evaluation expression is `cross_target_state_agreement` over `h`, `hu`, `hv`, `tend_hu`, `tend_hv`, and the threshold is $\le 1.0e{-10}$.
 - `expected_outcome`: `pass`
-- `quantities`: `rotation.closed_form.final_rel`, `rotation.closed_form.history_rel`, `mass_drift_rel`, `cfl.max`, `run.n_step`
+- `quantities`: `rotation.closed_form.final_rel`, `rotation.closed_form.history_rel`, `rotation.tendency.final_rel`, `rotation.tendency.history_rel`, `mass_drift_rel`, `cfl.max`, `run.n_step`
 
 ### 6-2. `l2_mass_conservation`
 - `target_cases`: `swc_shear_n064`, `swc_shear_n064_axis`, `swc_shear_n064_rect`, `swc_shear_n064_shift`, `swc_shear_n064_xmir`, `swc_shear_n064_ymir`
