@@ -1418,6 +1418,18 @@ class RunConfigurationTest(unittest.TestCase):
                 # the base case alone is planned: another case's own pair is not asked
                 self.assertEqual(rc.plan_case(ir, "m0", step, None)[1].n_step, 4)
 
+    def test_the_plan_reads_the_times_off_a_stand_in_loop(self) -> None:
+        """A span that is not positive is the plan's refusal, in its words (a stand-in step
+        over the span itself was refused by the evaluator as a step that is not > 0, naming
+        the stand-in)."""
+        from tools.step_rules import StepRules
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        for t_start in (2.0, 3.0):
+            with self.subTest(t_start=t_start), self.assertRaises(rc.ConfigurationRefused) as ctx:
+                rc.evaluate_configuration(self.shaped_ir("inputs"), "m0", {"t_start": t_start},
+                                          step)
+            self.assertIn(f"t_end 2.0 is not after t_start {t_start!r}", str(ctx.exception))
+
     def test_the_step_inputs_bound_to_the_loop_are_not_overridden(self) -> None:
         from tools.step_rules import StepRules
         step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})

@@ -489,7 +489,7 @@ def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str 
     from tools.input_resolution import Refusal, case_events, resolve
     from tools.primary_evidence import _DERIVED, drive_model
 
-    context, n_step = _plan_context(ir, base)
+    context, n_step, dt = _plan_context(ir, base)
     plan = resolve(step.rules, context,
                    case_events(base, context.t_end, step.mapped, step.observations),
                    explicit_dt)
@@ -519,17 +519,19 @@ def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str 
     return _with_case(ir, entry), plan
 
 
-#: The `derived` names `_plan_context` binds the loop's `n_step` and `dt` to in its probe.
-_PROBE_N, _PROBE_DT = "step_plan_probe_n_step", "step_plan_probe_dt"
+#: The prefix of the `derived` names `_plan_context` binds the loop to in its probe.
+_PROBE = "step_plan_probe_"
 
 
-def _plan_context(ir: dict[str, Any], base: str) -> tuple[Any, float]:
-    """(the `CaseContext` the step plan reads for ``base``, the case's own step count), with
-    the base case evaluated as one step over its span: `drive.loop`'s `n_step` and `dt` are
-    bound to stand-ins in a copy holding the base case alone. The plan reads neither, and an
-    override of `t_end` (or of an input `t_end` reads) leaves the case's own pair off the new
-    span until the plan rewrites it, which the evaluator's loop check would refuse first. The
-    case's own count is its `n_step` binding's value in that evaluation."""
+def _plan_context(ir: dict[str, Any], base: str) -> tuple[Any, float, float]:
+    """(the `CaseContext` the step plan reads for ``base``, the case's own step count and
+    step), with the base case evaluated under a stand-in loop: in a copy holding the base case
+    alone, `drive.loop` runs one step of 1 from 0 to 1 (`derived` stand-ins). The plan reads
+    none of the case's own pair, and an override of `t_end` (or of an input `t_end` reads)
+    leaves that pair off the new span until the plan rewrites it, which the evaluator's loop
+    check would refuse first; a span that is not positive is the plan's to refuse, in its own
+    words. The case's times, count and step are the values of its own `drive.loop` bindings
+    in that evaluation."""
     from tools.input_resolution import CaseContext
     from tools.primary_evidence import (
         _evaluate_cases,
@@ -546,10 +548,10 @@ def _plan_context(ir: dict[str, Any], base: str) -> tuple[Any, float]:
     probe["case"]["test_case_set"] = [entry]
     if not isinstance(entry.get("derived"), dict):
         entry["derived"] = {}
-    entry["derived"][_PROBE_N] = 1
-    entry["derived"][_PROBE_DT] = f"({loop['t_end'].text()}) - ({loop['t_start'].text()})"
-    probe["drive"]["loop"] = {**probe["drive"]["loop"], "n_step": f"derived.{_PROBE_N}",
-                              "dt": f"derived.{_PROBE_DT}"}
+    stand_in = {"n_step": 1, "dt": 1.0, "t_start": 0.0, "t_end": 1.0}
+    for key, value in stand_in.items():
+        entry["derived"][f"{_PROBE}{key}"] = value
+    probe["drive"]["loop"] = {key: f"derived.{_PROBE}{key}" for key in stand_in}
     values = _evaluate_cases(probe)[base]
     inputs = entry.get("inputs") if isinstance(entry.get("inputs"), dict) else {}
 
@@ -562,7 +564,7 @@ def _plan_context(ir: dict[str, Any], base: str) -> tuple[Any, float]:
     context = CaseContext(base, inputs, values.initial,
                           coordinate_arrays(schema, inputs, None, refusal_subject=True),
                           host("t_start"), host("t_end"))
-    return context, host("n_step")
+    return context, host("n_step"), host("dt")
 
 
 def planned_input_paths(ir: dict[str, Any]) -> frozenset[str]:
