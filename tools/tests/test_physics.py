@@ -547,6 +547,35 @@ class StepPlanGateTests(_Repo):
         self.assertEqual(len(got), 1, got)
         self.assertIn("'advdiff1d_guard_nx064_shift000_dts120': drive.loop.n_step is 70", got[0])
 
+    def test_a_case_with_a_later_t_start_is_planned_over_its_span(self) -> None:
+        case = self.case(_BASE)
+        case["inputs"]["time"] = {"t_start": 1.0, "t_end": 1.5}
+        case["derived"]["n_step"] = (
+            "ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)")
+        case["derived"]["dt"] = "(inputs.time.t_end - inputs.time.t_start) / derived.n_step"
+        self.assertEqual(self.violations(), [])
+        case["derived"]["n_step"] = 83
+        got = self.violations()   # the base and its continuation `_cont`
+        self.assertEqual(len(got), 2, got)
+        self.assertIn(f"{_BASE!r}: drive.loop.n_step is 83", got[0])
+        self.assertIn("landing on t = 1.5, gives 82", got[0])
+
+    def test_an_xfail_only_case_with_a_negative_count_leaves_the_others_judged(self) -> None:
+        """An xfail-only case may carry a negative coordinate count (the kernel's guard is the
+        subject): the plan of the other cases is still asked."""
+        guard = self.case("advdiff1d_refuse_nx001_shift000_dts100")
+        guard["inputs"]["grid"]["nx"] = -1
+        guard["derived"].update(n_step=1, dt=0.5)
+        self.case("advdiff1d_ref_nx128_shift000_dts100")["derived"]["n_step"] = 329
+        self.case("advdiff1d_ref_nx128_shift000_dts100")["derived"]["dt"] = (
+            "inputs.time.t_end / derived.n_step")
+        (msg,) = self.violations()
+        self.assertIn("'advdiff1d_ref_nx128_shift000_dts100': drive.loop.n_step is 329", msg)
+
+    def test_a_case_that_does_not_evaluate_is_drive_violations_finding(self) -> None:
+        self.case(_BASE)["derived"]["dx"] = "inputs.grid.absent / inputs.grid.nx"
+        self.assertEqual(self.violations(), [])
+
     def test_a_loop_in_state_or_no_loop_is_refused(self) -> None:
         self.ir["drive"]["loop"]["t_end"] = "state.t_end"
         (msg,) = self.violations()
