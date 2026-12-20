@@ -477,16 +477,16 @@ def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str 
     `derived` value that reads them reads the plan's. A certified case without overrides is
     left as it is (gate (u) held its count to the plan), so its case file stays the certified
     one. Raises `_PlanRefused`, and `PrimaryEvidenceError` when the case does not evaluate."""
-    from tools.input_resolution import Refusal, case_events, loop_cases, resolve
+    from tools.input_resolution import Refusal, case_events, resolve
     from tools.primary_evidence import _DERIVED, drive_model
 
-    case = loop_cases(ir)[base]
-    plan = resolve(step.rules, case.context,
-                   case_events(base, case.context.t_end, step.mapped, step.observations),
+    context, n_step = _plan_context(ir, base)
+    plan = resolve(step.rules, context,
+                   case_events(base, context.t_end, step.mapped, step.observations),
                    explicit_dt)
     if isinstance(plan, Refusal):
         raise _PlanRefused(plan.reason)
-    if explicit_dt is None and case.n_step == plan.n_step:
+    if explicit_dt is None and n_step == plan.n_step:
         return ir, plan
     entry = copy.deepcopy(next(c for c in ir["case"]["test_case_set"]
                                if isinstance(c, dict)
@@ -508,6 +508,52 @@ def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str 
             raise _PlanRefused(f"drive.loop.{key} is bound to {binding.kind}.{binding.ref}, "
                                "which the host's plan cannot set")
     return _with_case(ir, entry), plan
+
+
+#: The `derived` names `_plan_context` binds the loop's `n_step` and `dt` to in its probe.
+_PROBE_N, _PROBE_DT = "step_plan_probe_n_step", "step_plan_probe_dt"
+
+
+def _plan_context(ir: dict[str, Any], base: str) -> tuple[Any, float]:
+    """(the `CaseContext` the step plan reads for ``base``, the case's own step count), with
+    the base case evaluated as one step over its span: `drive.loop`'s `n_step` and `dt` are
+    bound to stand-ins in a copy holding the base case alone. The plan reads neither, and an
+    override of `t_end` (or of an input `t_end` reads) leaves the case's own pair off the new
+    span until the plan rewrites it, which the evaluator's loop check would refuse first. The
+    case's own count is its `n_step` binding's value in that evaluation."""
+    from tools.input_resolution import CaseContext
+    from tools.primary_evidence import (
+        _evaluate_cases,
+        coordinate_arrays,
+        drive_model,
+        resolve_input_value,
+        snapshot_schema,
+    )
+
+    loop = drive_model(ir).block.loop or {}
+    probe = copy.deepcopy(ir)
+    entry = next(c for c in probe["case"]["test_case_set"]
+                 if isinstance(c, dict) and str(c.get("case_id", "")).strip() == base)
+    probe["case"]["test_case_set"] = [entry]
+    if not isinstance(entry.get("derived"), dict):
+        entry["derived"] = {}
+    entry["derived"][_PROBE_N] = 1
+    entry["derived"][_PROBE_DT] = f"({loop['t_end'].text()}) - ({loop['t_start'].text()})"
+    probe["drive"]["loop"] = {**probe["drive"]["loop"], "n_step": f"derived.{_PROBE_N}",
+                              "dt": f"derived.{_PROBE_DT}"}
+    values = _evaluate_cases(probe)[base]
+    inputs = entry.get("inputs") if isinstance(entry.get("inputs"), dict) else {}
+
+    def host(key: str) -> float:
+        b = loop[key]
+        return float(resolve_input_value(inputs, b.ref) if b.kind == "inputs"
+                     else values.derived[b.ref])
+
+    schema = snapshot_schema(ir) or {}
+    context = CaseContext(base, inputs, values.initial,
+                          coordinate_arrays(schema, inputs, None, refusal_subject=True),
+                          host("t_start"), host("t_end"))
+    return context, host("n_step")
 
 
 def planned_input_paths(ir: dict[str, Any]) -> frozenset[str]:

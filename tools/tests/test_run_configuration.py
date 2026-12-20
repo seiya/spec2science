@@ -1384,6 +1384,49 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertEqual(plan.n_step, 3)
         self.assertEqual(evaluate_case_inputs(ir3)["m0"]["derived.dt"], 0.1)
 
+    @staticmethod
+    def shaped_ir(shape: str) -> dict[str, Any]:
+        """The toy loop IR (m0: t 1 -> 2, 4 steps of 0.25, `dmax` 0.25) with `drive.loop`'s
+        `n_step` and `dt` bound as the corpus binds them: `inputs` / `inputs` (the sample's
+        time-update components), or `derived` aliases of inputs (the SCALE Project's nodes)."""
+        ir = copy.deepcopy(_Built.get("loop")[0])
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"].update(dmax=0.25, dt=0.25)
+            if shape == "inputs":
+                case["derived"] = {"dt": "inputs.dt"}
+            else:
+                case["derived"] = {"n": "inputs.n_step", "dt": "inputs.dt"}
+        if shape == "inputs":
+            ir["drive"]["loop"]["dt"] = "inputs.dt"
+        else:
+            ir["drive"]["loop"]["n_step"] = "derived.n"
+        return ir
+
+    def test_t_end_moves_the_plan_on_each_binding_shape(self) -> None:
+        """The plan reads the overridden span before the case's own step pair is checked
+        against it, so `t_end` is overridden on a node whose loop binds both to inputs."""
+        from tools.step_rules import StepRules
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        for shape, n_key in (("inputs", "inputs.n_step"), ("alias", "derived.n")):
+            with self.subTest(shape=shape):
+                ir = self.shaped_ir(shape)
+                for dt, n in ((None, 8), ("0.125", 16)):
+                    _ir2, payload, plan = rc.evaluate_configuration(
+                        ir, "m0", {"t_end": 3.0}, step, dt)
+                    self.assertEqual((plan.n_step, payload[n_key]), (n, n))
+                    self.assertEqual(payload["inputs.t_end"], 3.0)
+                # the base case alone is planned: another case's own pair is not asked
+                self.assertEqual(rc.plan_case(ir, "m0", step, None)[1].n_step, 4)
+
+    def test_the_step_inputs_bound_to_the_loop_are_not_overridden(self) -> None:
+        from tools.step_rules import StepRules
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        for path in ("dt", "n_step"):
+            with self.subTest(path=path), self.assertRaises(rc.ConfigurationRefused) as ctx:
+                rc.evaluate_configuration(self.shaped_ir("inputs"), "m0", {path: 0.5}
+                                          if path == "dt" else {path: 2}, step)
+            self.assertIn(f"inputs.{path} is the step count or the step", str(ctx.exception))
+
     def test_an_input_an_intermediate_reads_is_read(self) -> None:
         self.certify_steps("intermediates: {m: 'inputs.dmax * 1.0'}\ndt_max: 'derived.m'\n")
         self.assertEqual(self.run_tool({"base_case": "m0", "inputs": {"dmax": 0.3}}), 0)
