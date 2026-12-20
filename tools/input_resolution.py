@@ -34,6 +34,9 @@ class CaseContext:
 
 @dataclass(frozen=True)
 class Plan:
+    """`dt` is exact: the span of the loop as the decimals its times are written as, over
+    `n_step`. A driver that computes `(t_end - t_start) / n_step` in float64 may differ from
+    `float(dt)` by an ulp; `n_step` is the plan's integer fact."""
     dt: Fraction
     n_step: int
     event_steps: dict[Fraction, int] = field(default_factory=dict)
@@ -49,11 +52,12 @@ def case_events(case_id: str, t_end: float, experiment_cases: Mapping[str, Itera
                 continuations: Mapping[str, str] | None = None) -> tuple[Fraction, ...]:
     """The times the step of `case_id` must land on, ascending: its `t_end`, and the
     observation times (decimal strings) of every experiment whose cases include it. A
-    continuation case (`continuations`: case -> base) takes its base's."""
-    cid = (continuations or {}).get(case_id, case_id)
+    continuation case (`continuations`: case -> base) runs its base's loop, so it takes the
+    events of both."""
+    ids = {case_id, (continuations or {}).get(case_id, case_id)}
     events = {_exact(t_end)}
     for experiment, cases in experiment_cases.items():
-        if cid in set(cases):
+        if ids & set(cases):
             events.update(Fraction(str(t).strip()) for t in observations.get(experiment, ()))
     return tuple(sorted(events))
 
@@ -112,7 +116,7 @@ def resolve(rules: StepRules, case: CaseContext, events: Iterable[Fraction],
     lcm = 1
     for t in times:
         lcm = math.lcm(lcm, ((t - t0) / span).denominator)
-    n = lcm * math.ceil(math.ceil(span / value) / lcm)
+    n = lcm * -(-math.ceil(span / value) // lcm)   # integer ceiling: exact at any size
     return plan(span / n)
 
 
