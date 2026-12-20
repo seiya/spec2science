@@ -783,7 +783,7 @@ def couplings(repo_root: Path, spec_ref: str) -> dict[str, Any]:
         _derived_closure_graph,
         _read_deps_yaml,
     )
-    from tools.step_rules import StepRulesError, load_exchanges
+    from tools.step_rules import load_exchanges
     from tools.workflow_conductor import resolve_node
 
     try:
@@ -791,11 +791,9 @@ def couplings(repo_root: Path, spec_ref: str) -> dict[str, Any]:
         direct = _component_direct_deps(
             _derived_closure_graph(repo_root, node_key, spec_path), node_key)
         exchanges = load_exchanges(Path(repo_root) / spec_path / "controlled_spec.md")
+    # (a malformed Exchanges block is a `StepRulesError`, a `ValueError`)
     except (ValueError, KeyError, OSError, UnicodeError, DerivationInputsUnresolvable) as exc:
         raise ConfigurationRefused(f"method {spec_ref!r}: {exc}") from None
-    except StepRulesError as exc:
-        raise ConfigurationRefused(f"method {spec_ref!r}: {'; '.join(exc.violations)}") \
-            from None
     members = {nk.split("/", 1)[1].split("@", 1)[0]: nk for nk in direct
                if nk.startswith("problem/")}
     deps = (_read_deps_yaml(repo_root, spec_path) or {}).get("dependencies")
