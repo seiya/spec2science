@@ -12,13 +12,14 @@
 ## 1. Test purpose
 This suite verifies the COMPOSITION of the Controlled Spec §5: that the Coriolis tendency is computed on the steps §5 states, from the state at the start of the call and with this call's `f` cell by cell, that it is held between two exchanges and added at every step with the factor `dt`, that the member `problem` `shallow_water2d_rusanov_p0_ssprk2` is called once per step with `dt` and its output is the state the tendency is added to, that the held tendency is state a restart point carries, and that a refusal of the guard of §5 or of the member is this step's refusal. The member's own discretization is the member's to certify; this suite calibrates every band on a reference that reproduces the member.
 
-It judges: the held rotation alone and the tendency it holds against their closed forms, at the final state and at every sample, for an interval the run's step count is a multiple of, one it is not, and one whose ratio to `dt` rounds down to an integer (6-1); mass over every sample (6-2); the coupling under a non-uniform `f`, by two-sided bands calibrated against an independent reference, on a square and a rectangular grid (6-3); the four symmetry pairs of `docs/TESTS.md` with `f` and the held tendency transformed (6-4 to 6-7); the run continued from a restart point between two exchanges, in a process of its own, against the uninterrupted run (6-8); and the refusals: the interval at `0` and below, which step 1 refuses at the first call, and a negative step, refused at the first call by step 1 or by the member; an extent the member refuses at the first call; and the member's wet-domain refusal mid-run, with the exchange on every step and on the first step only (6-9 to 6-11).
+It judges: the held rotation alone and the tendency it holds against their closed forms, at the final state and at every sample, for an interval the run's step count is a multiple of, one it is not, and one whose ratio to `dt` rounds down to an integer (6-1); mass over every sample (6-2); the coupling under a non-uniform `f`, by two-sided bands calibrated against an independent reference, on a square and a rectangular grid and over a non-flat bottom (6-3); the four symmetry pairs of `docs/TESTS.md` with `f` and the held tendency transformed (6-4 to 6-7); the run continued from a restart point between two exchanges, in a process of its own, against the uninterrupted run (6-8); and the refusals: the interval at `0` and below, which step 1 refuses at the first call, and a negative step, refused at the first call by step 1 or by the member; an extent the member refuses at the first call; and the member's wet-domain refusal mid-run, with the exchange on every step and on the first step only (6-9 to 6-11).
 
 The conditions the composition judgments are built under:
 - **A uniform state for the closed form.** 6-1 runs on a flat bottom with uniform `h`, `hu`, `hv` and a uniform `f`, on which the member leaves the state unchanged, so the state is the held rotation's alone (2-6). Its second case runs an interval the step count is no multiple of, so the run ends `6` steps into an interval: a tendency added once per interval with the factor $k\,\Delta t$, and an exchange on the steps $k-1, 2k-1, \ldots$, each give the same state as §5 at the end of every whole interval and another one there. Its third case runs an interval whose ratio to `dt` reads `14.000000000000002` in floating point: a $k$ rounded up instead of to the nearest integer is `15` there instead of `14`; on the other two cases the ratio reads at or below its integer (`5.0` and `8.999999999999998`), and a $k$ rounded up is §5's.
 - **Rotation on, non-flat, non-uniform `f`.** 6-2 to 6-8 run over the shear-flow state of 2-3, whose momentum is non-zero and varies along both axes, under the `f` of 2-4, which varies along both axes and is periodic on the doubly periodic domain. A flat state at rest makes the member the identity, and the order of the member and the tendency is then invisible; an `f` that varies along one axis only leaves a mutant reading one cell of `f` visible to one symmetry pair only.
 - **Cases of one shape with different `f`.** The four transformed cases of 2-9 have the shape of their base and a different `f`; a kernel that retains `f` from an earlier case of the same shape is seen by the pairs. The condition is that these cases share a shape, not that they are adjacent in any order.
 - **A rectangular case** (`nx != ny`, `L_x != L_y`) under 6-3: an `f`, or a packed state, indexed under exchanged extents reads the right cells on a square grid.
+- **A non-flat bottom** under 6-2 and 6-3 (2-13). Every other `pass` case runs on a flat bottom, where `z_b` is `0` in every cell: a kernel that passes the member another `z_b` than this call's (`0`, its mean, its transpose) is bit-identical there, and the wet-domain refusals of 2-7 still refuse under it.
 - **The member refusing on a step with an exchange and on one without.** 6-11 runs the member's wet-domain refusal with the exchange on every step and on the first step only (2-7), so a kernel that reads the member's result on one of the two paths only runs the other case to `n_step` with `ok = 1`.
 - **Margins stated before the judgments were run**, each beside its band in 5-5.
 
@@ -34,7 +35,7 @@ What this suite accepts as beyond a kernel judgment:
 ### 2-1. Basic constants
 - The domain lengths are `L_x=L_y=1.0`, except the rectangular case of 2-8 (`L_y=0.5`).
 - The representative water level is `H_0=1.0` and the gravitational acceleration is `g=9.81`, the revision's.
-- The bottom topography is `topography_profile=flat` (`z_b=0`) on every case, except the two wet-domain refusal cases of 2-7, which take `topography_profile=williamson_tc5_cone` with `x_c_fraction=3/4`, `y_c_fraction=2/3`: the cone of physics `shallow_water2d` revision `1`, stated here whole,
+- The bottom topography is `topography_profile=flat` (`z_b=0`) on every case, except `swc_shear_n064_cone` (2-13) and the two wet-domain refusal cases of 2-7, which take `topography_profile=williamson_tc5_cone` with `x_c_fraction=3/4`, `y_c_fraction=2/3`: the cone of physics `shallow_water2d` revision `1`, stated here whole,
   $$
   d_x(x)=\min\left(|x-x_c|,L_x-|x-x_c|\right),\quad
   d_y(y)=\min\left(|y-y_c|,L_y-|y-y_c|\right),\quad
@@ -121,6 +122,9 @@ The arguments of `shallow_water2d_coriolis_held_ssprk2__step` bind as follows: `
 ### 2-12. The reference
 The reference of 5-5 is an independent numpy implementation of the Controlled Spec §5 composition and of the member's §5 scheme (the hydrostatic reconstruction, the Rusanov flux of `p0` states, the periodic ghost and the `SSPRK2` step), written from the Controlled Specs alone. It reproduces the member's own references (the member's `tests.md` 5-5): `1.8612e-2` in `response.transverse_momentum.l2_rel_tend` on `swe2d_ref_n064_sx000_sy000_dts100`, `1.2428e-4` in `errors.analytic_h.l2_rel_tend` on `swe2d_flat_ref_n064_sx000_sy000_dts100`, and the refusal after `8` committed steps on `swe2d_dry_n032_sx000_sy000_dts500`.
 
+### 2-13. The case over the cone
+`swc_shear_n064_cone` is the shear-flow base on `nx=ny=64` with `topography_profile=williamson_tc5_cone`, `x_c_fraction=3/4`, `y_c_fraction=2/3` (the cone of 2-1); every other input, the `h` of 2-3 included, is the base's, so the free surface $h+z_b$ carries the cone's height $0.2H_0$ and the run raises gravity waves over it. $\lambda_0$ of §3 reads `h`, `hu` and `hv` alone, so the step plan is the base's ($\mathrm{n\_step}=190$, $k=19$). Measured on the reference of 5-5: the smallest depth over the run `0.764` and the largest `cfl.max` `0.4501`, so the run stays wet with margin and under its limit.
+
 ## 3. Execution-control rules
 - $t_{start}=0.0$, and $t_{end}=0.2$ on every case but `swc_guard_dtneg_n032` (`-0.2`).
 - `dt` and the step count are `derived` values of the case, which the host evaluates in this order: `dx` $=L_x/nx$, `dy` $=L_y/ny$, then `lam0`, `dt_raw`, `n_step` and `dt` by the following procedure.
@@ -136,7 +140,7 @@ The reference of 5-5 is an independent numpy implementation of the Controlled Sp
 | `swc_rot_n016` | $1.0263e{+2}$ | $46$ | $10$ | $50$ | $5$ |
 | `swc_rot_n016_i003` | $1.0263e{+2}$ | $46$ | $20$ | $60$ | $9$ |
 | `swc_rot_n016_i0035` | $1.0263e{+2}$ | $46$ | $40$ | $80$ | $14$ |
-| `swc_shear_n064` and its transformed cases, `swc_shear_n064_cont` | $4.1109e{+2}$ | $183$ | $10$ | $190$ | $19$ |
+| `swc_shear_n064` and its transformed cases, `swc_shear_n064_cone`, `swc_shear_n064_cont` | $4.1109e{+2}$ | $183$ | $10$ | $190$ | $19$ |
 | `swc_shear_n064_rect` | $5.1367e{+2}$ | $229$ | $10$ | $230$ | $23$ |
 | `swc_dry_n032` | $2.0065e{+2}$ | $18$ | $20$ | $20$ | $1$ |
 | `swc_dry_n032_i020` | $2.0065e{+2}$ | $18$ | $1$ | $18$ | $18$ |
@@ -147,8 +151,8 @@ The reference of 5-5 is an independent numpy implementation of the Controlled Sp
 - The Step rules of the Controlled Spec §6.1 read these inputs of every case, at these paths: `grid.nx`, `grid.ny`, `grid.L_x`, `grid.L_y`, `constants.g` and `time.dt_scale`. The exchange `coriolis_tendency` of the Controlled Spec §6.2 reads its interval at `coriolis.interval`: every `drive.step` entry binds the argument `coriolis_interval` to `inputs.coriolis.interval`, so the host's plan and the kernel read the same interval.
 - The extent cases of 2-7 state `n_step` and `dt` as numbers, those of the base at `nx=ny=32` (`100` and `2.0e-3`), so that the refused extent alone reaches the operation: a maximum over an axis of extent `1` is refused by the host. The Step rules give them, the interval cases at or below zero and the negative-step case no step (a maximum over an axis of extent `1`; an interval at or below zero; $t_{end}$ before $t_{start}$), which the host admits on a case that only `xfail` tests target.
 - The stop condition is $n=\mathrm{n\_step}$. The host's driver calls `shallow_water2d_coriolis_held_ssprk2__step` once per step for $n=1,\dots,\mathrm{n\_step}$, with `step` $=n-1$, and commits each step whose result `ok` is true. The state the host captures before the first step and after the last consists of `h`, `hu`, `hv`, `tend_hu`, `tend_hv`, `z_b`, `f` (`nx` × `ny` each) and the logical result `ok` (`0` before the first step), with the driver's time `t` and committed step count `step`. Every `every` committed steps the driver samples `h`, `hu`, `hv`, `tend_hu` and `tend_hv` with `t` and `step`; `z_b`, `f` and `ok` are not sampled. `every` is the case input `history.every` of the `history` line below: `3` on `swc_rot_n016` and `4` on `swc_rot_n016_i003` and `swc_rot_n016_i0035`, which sample between exchanges and on them; `19` on the shear-flow cases of `nx=ny=64`, the continuation included; `23` on the rectangular case; `0` (no sample) on the refusal cases. The driver commits a restart point every `restart_points.every` committed steps: `9` on `swc_shear_n064` and on its continuation, whose inputs are its base's, and `0`, no restart point, on every other case; the override cases of 4-3 whose base is `swc_shear_n064` carry `0`, as the line states.
-- history: h, hu, hv, tend_hu, tend_hv every = (history.every) swc_dry_n032 = 0, swc_dry_n032_i020 = 0, swc_guard_dtneg_n032 = 0, swc_guard_int0_n032 = 0, swc_guard_intneg_n032 = 0, swc_guard_nx001_n032 = 0, swc_guard_ny001_n032 = 0, swc_rot_n016 = 3, swc_rot_n016_i003 = 4, swc_rot_n016_i0035 = 4, swc_shear_n064 = 19, swc_shear_n064_axis = 19, swc_shear_n064_cont = 19, swc_shear_n064_rect = 23, swc_shear_n064_shift = 19, swc_shear_n064_xmir = 19, swc_shear_n064_ymir = 19
-- restart_points: every = (restart_points.every) swc_dry_n032 = 0, swc_dry_n032_i020 = 0, swc_guard_dtneg_n032 = 0, swc_guard_int0_n032 = 0, swc_guard_intneg_n032 = 0, swc_guard_nx001_n032 = 0, swc_guard_ny001_n032 = 0, swc_rot_n016 = 0, swc_rot_n016_i003 = 0, swc_rot_n016_i0035 = 0, swc_shear_n064 = 9, swc_shear_n064_axis = 0, swc_shear_n064_cont = 9, swc_shear_n064_rect = 0, swc_shear_n064_shift = 0, swc_shear_n064_xmir = 0, swc_shear_n064_ymir = 0
+- history: h, hu, hv, tend_hu, tend_hv every = (history.every) swc_dry_n032 = 0, swc_dry_n032_i020 = 0, swc_guard_dtneg_n032 = 0, swc_guard_int0_n032 = 0, swc_guard_intneg_n032 = 0, swc_guard_nx001_n032 = 0, swc_guard_ny001_n032 = 0, swc_rot_n016 = 3, swc_rot_n016_i003 = 4, swc_rot_n016_i0035 = 4, swc_shear_n064 = 19, swc_shear_n064_axis = 19, swc_shear_n064_cone = 19, swc_shear_n064_cont = 19, swc_shear_n064_rect = 23, swc_shear_n064_shift = 19, swc_shear_n064_xmir = 19, swc_shear_n064_ymir = 19
+- restart_points: every = (restart_points.every) swc_dry_n032 = 0, swc_dry_n032_i020 = 0, swc_guard_dtneg_n032 = 0, swc_guard_int0_n032 = 0, swc_guard_intneg_n032 = 0, swc_guard_nx001_n032 = 0, swc_guard_ny001_n032 = 0, swc_rot_n016 = 0, swc_rot_n016_i003 = 0, swc_rot_n016_i0035 = 0, swc_shear_n064 = 9, swc_shear_n064_axis = 0, swc_shear_n064_cone = 0, swc_shear_n064_cont = 9, swc_shear_n064_rect = 0, swc_shear_n064_shift = 0, swc_shear_n064_xmir = 0, swc_shear_n064_ymir = 0
 - restart: swc_shear_n064_cont = swc_shear_n064 @ 9
 - distribute: x = grid.nx (min_block 2), y = grid.ny (min_block 2)
 
@@ -157,7 +161,7 @@ The reference of 5-5 is an independent numpy implementation of the Controlled Sp
 | family_id | purpose | sweep | fixed |
 | --- | --- | --- | --- |
 | `swc_rot` | the held rotation alone against its closed form (2-6) | $nx=ny=16$ | `uniform_flow`, `flat`, `f0=5`, amplitudes `0`, `coriolis.interval=0.02` |
-| `swc_shear` | the coupling under the non-uniform `f` (2-3, 2-4) | $nx=ny=64$ | `shear_flow` base, `flat`, the `f` base, `coriolis.interval=0.02` |
+| `swc_shear` | the coupling under the non-uniform `f` (2-3, 2-4) | $nx=ny=64$ | `shear_flow` base, `flat` (the cone on `swc_shear_n064_cone`), the `f` base, `coriolis.interval=0.02` |
 | `swc_guard` | the refusals at the first call (2-7) | $nx=ny=32$ | the shear-flow base, `history.every=0` |
 | `swc_dry` | the member's refusal mid-run (2-7) | $nx=ny=32$ | the member's dry case, the `f` base |
 
@@ -169,6 +173,7 @@ The reference of 5-5 is an independent numpy implementation of the Controlled Sp
 - `swc_rot_n016_i0035`: base `swc_rot_n016`; overrides only `coriolis.interval` to `0.035` (2-6).
 - `swc_shear_n064_axis`, `swc_shear_n064_xmir`, `swc_shear_n064_ymir`, `swc_shear_n064_shift`: base `swc_shear_n064`; override only the inputs of 2-9.
 - `swc_shear_n064_rect`: base `swc_shear_n064`; overrides only `ny` to `48` and `L_y` to `0.5` (2-8).
+- `swc_shear_n064_cone`: base `swc_shear_n064`; overrides only `topography_profile` to `williamson_tc5_cone` with `x_c_fraction=3/4`, `y_c_fraction=2/3` (2-13).
 - `swc_guard_int0_n032`, `swc_guard_intneg_n032`, `swc_guard_dtneg_n032`, `swc_guard_nx001_n032`, `swc_guard_ny001_n032`: the shear-flow base at `nx=ny=32` with the inputs of 2-7.
 - `swc_dry_n032_i020`: base `swc_dry_n032`; overrides only `coriolis.interval` to `0.2`.
 - `swc_shear_n064_cont`: the continuation of 2-11; base `swc_shear_n064`, nothing overridden; it starts from the base's restart point at committed step `9` (§3, the `restart` line) and sorts after its base.
@@ -222,18 +227,18 @@ Sums, means and extrema run over every cell of the case's grid; a `history` quan
 ### 5-5. Default thresholds
 Every band is calibrated against the reference of 2-12. Each value moves by round-off alone under a conforming kernel: the member's discretization, the exchange rule and the held addition are each fixed by the Controlled Specs, and `dt` by §3. The margins below are the reference's own runs with one change of §5 at a time.
 
-- $\mathrm{cfl.max}\le 1.0$ (the reference reads at most `0.449`), and `run.n_step` $=0$ on every target case of every `pass` test.
+- $\mathrm{cfl.max}\le 1.0$ (the reference reads at most `0.4501`, on `swc_shear_n064_cone`), and `run.n_step` $=0$ on every target case of every `pass` test.
 - $\mathrm{mass\_drift\_rel}\le 1.0e{-12}$ and $\mathrm{mass\_drift\_rel.history}\le 1.0e{-12}$ (the reference reads at most `2.2e-16`).
-- $\mathrm{extrema.h.min}\ge 0.5$ on the shear-flow cases (the reference reads `0.984`).
+- $\mathrm{extrema.h.min}\ge 0.5$ on the shear-flow cases (the reference reads `0.984` on the flat ones and `0.764` on `swc_shear_n064_cone`).
 - `rotation.closed_form.final_rel`, `rotation.closed_form.history_rel`, `rotation.tendency.final_rel` and `rotation.tendency.history_rel` $\le 1.0e{-12}$ (the reference reads at most `2.9e-15` in `rotation.closed_form.*` and `2.2e-15` in `rotation.tendency.*`, both on `swc_rot_n016_i003`). Margins: the tendency recomputed at every step reads at least `3.4e-2`; the exchange on the steps $k-1, 2k-1, \ldots$ at least `7.5e-2`; the tendency added once per interval with the factor $k\,\Delta t$ reads `8.1e-2` over the samples of `swc_rot_n016` and `4.9e-2` at the final state of `swc_rot_n016_i003`; $k$ rounded up instead of to the nearest integer reads `8.9e-3` on `swc_rot_n016_i0035`; a tendency held multiplied by $\Delta t$ and added without the factor, which leaves the state as §5's, reads `1.0` in `rotation.tendency.*`; each more than $10^{9}$ times the bound.
-- `coupling.*` (6-3) are judged as two-sided bands of half-width `1.0e-6` times the reference value, rounded outward at the seventh significant digit, two distinct judged quantities each. The margins, the largest relative change over the four quantities on `swc_shear_n064` and on `swc_shear_n064_rect`: the tendency computed from the member's output instead of the state at the start of the call, `9.6e-4` and `3.3e-3`; the tendency added before the member instead of after it, `1.1e-3` and `8.5e-4`; the tendency recomputed at every step, `5.4e-2` and `8.5e-2`; the tendency added once per interval with the factor $k\,\Delta t$, `1.0e-2` and `9.9e-3`; the exchange on the steps $k-1, 2k-1, \ldots$, `0.58` and `0.55`; the member not called, `0.39` and `0.29`; `f` read as its mean, `0.76` and `0.77` — from `850` to `7.7e5` times the half-width. The method's member moves them too: the reference with the member's `SSPRK2` step replaced by the `RK4` step of `shallow_water2d_rusanov_p0_rk4` moves `coupling.hu_rms` by `1.7e-5`.
+- `coupling.*` (6-3) are judged as two-sided bands of half-width `1.0e-6` times the reference value, rounded outward at the seventh significant digit, two distinct judged quantities each. The margins, the largest relative change over the four quantities on `swc_shear_n064` and on `swc_shear_n064_rect`: the tendency computed from the member's output instead of the state at the start of the call, `9.6e-4` and `3.3e-3`; the tendency added before the member instead of after it, `1.1e-3` and `8.5e-4`; the tendency recomputed at every step, `5.4e-2` and `8.5e-2`; the tendency added once per interval with the factor $k\,\Delta t$, `1.0e-2` and `9.9e-3`; the exchange on the steps $k-1, 2k-1, \ldots$, `0.58` and `0.55`; the member not called, `0.39` and `0.29`; `f` read as its mean, `0.76` and `0.77` — from `850` to `7.7e5` times the half-width. The method's member moves them too: the reference with the member's `SSPRK2` step replaced by the `RK4` step of `shallow_water2d_rusanov_p0_rk4` moves `coupling.hu_rms` by `1.7e-5`. On `swc_shear_n064_cone`: the member passed `0` in place of `z_b`, or its mean (a constant bottom, the same state), moves them by `0.14`, and `z_b` transposed by `0.13` — at least `1.3e5` times the half-width; the member's step replaced as above moves them by `2.7e-4`.
 
-| quantity | `swc_shear_n064` | `swc_shear_n064_rect` |
-| --- | --- | --- |
-| `coupling.hu_rms` | $[3.881336e{-2},\ 3.881345e{-2}]$ | $[3.183280e{-2},\ 3.183288e{-2}]$ |
-| `coupling.hu_mean` | $[8.473651e{-3},\ 8.473669e{-3}]$ | $[9.097806e{-3},\ 9.097825e{-3}]$ |
-| `coupling.hv_rms` | $[6.440199e{-2},\ 6.440213e{-2}]$ | $[6.515356e{-2},\ 6.515370e{-2}]$ |
-| `coupling.hv_mean` | $[-6.040472e{-2},\ -6.040459e{-2}]$ | $[-6.200239e{-2},\ -6.200225e{-2}]$ |
+| quantity | `swc_shear_n064` | `swc_shear_n064_rect` | `swc_shear_n064_cone` |
+| --- | --- | --- | --- |
+| `coupling.hu_rms` | $[3.881336e{-2},\ 3.881345e{-2}]$ | $[3.183280e{-2},\ 3.183288e{-2}]$ | $[4.064804e{-2},\ 4.064813e{-2}]$ |
+| `coupling.hu_mean` | $[8.473651e{-3},\ 8.473669e{-3}]$ | $[9.097806e{-3},\ 9.097825e{-3}]$ | $[9.859233e{-3},\ 9.859254e{-3}]$ |
+| `coupling.hv_rms` | $[6.440199e{-2},\ 6.440213e{-2}]$ | $[6.515356e{-2},\ 6.515370e{-2}]$ | $[6.814571e{-2},\ 6.814586e{-2}]$ |
+| `coupling.hv_mean` | $[-6.040472e{-2},\ -6.040459e{-2}]$ | $[-6.200239e{-2},\ -6.200225e{-2}]$ | $[-5.562658e{-2},\ -5.562646e{-2}]$ |
 
 - Every symmetry-pair residual `errors.<t>.<v>_l2_rel` is $\le 2.0e{-11}$ (the member's bound; the reference reads at most `2.9e-15`).
 - `restart.<v>` $\le 0$: the two final states are equal exactly.
@@ -249,16 +254,16 @@ Every band is calibrated against the reference of 2-12. Each value moves by roun
 - `quantities`: `rotation.closed_form.final_rel`, `rotation.closed_form.history_rel`, `rotation.tendency.final_rel`, `rotation.tendency.history_rel`, `mass_drift_rel`, `cfl.max`, `run.n_step`
 
 ### 6-2. `l2_mass_conservation`
-- `target_cases`: `swc_shear_n064`, `swc_shear_n064_axis`, `swc_shear_n064_rect`, `swc_shear_n064_shift`, `swc_shear_n064_xmir`, `swc_shear_n064_ymir`
+- `target_cases`: `swc_shear_n064`, `swc_shear_n064_axis`, `swc_shear_n064_cone`, `swc_shear_n064_rect`, `swc_shear_n064_shift`, `swc_shear_n064_xmir`, `swc_shear_n064_ymir`
 - `level`: `L2`
 - `judgment`: mass over every sample and at the final state; the smallest depth; `cfl.max`, `run.n_step`. The cross-target judgment is applied. The evaluation expression is `cross_target_state_agreement` over `h`, `hu`, `hv`, `tend_hu`, `tend_hv`, and the threshold is $\le 1.0e{-10}$.
 - `expected_outcome`: `pass`
 - `quantities`: `mass_drift_rel.history`, `mass_drift_rel`, `extrema.h.min`, `cfl.max`, `run.n_step`
 
 ### 6-3. `l3_coupling_nonuniform_f`
-- `target_cases`: `swc_shear_n064`, `swc_shear_n064_rect`
+- `target_cases`: `swc_shear_n064`, `swc_shear_n064_cone`, `swc_shear_n064_rect`
 - `level`: `L3`
-- `judgment`: the four `coupling.*` bands of 5-5 on the square and the rectangular grid, mass, `cfl.max`, `run.n_step`. The cross-target judgment is applied. The evaluation expression is `cross_target_state_agreement` over `h`, `hu`, `hv`, `tend_hu`, `tend_hv`, and the threshold is $\le 1.0e{-10}$.
+- `judgment`: the four `coupling.*` bands of 5-5 on the square and the rectangular grid and over the cone, mass, `cfl.max`, `run.n_step`. The cross-target judgment is applied. The evaluation expression is `cross_target_state_agreement` over `h`, `hu`, `hv`, `tend_hu`, `tend_hv`, and the threshold is $\le 1.0e{-10}$.
 - `expected_outcome`: `pass`
 - `quantities`: `coupling.hu_rms.lower`, `coupling.hu_rms.upper`, `coupling.hu_mean.lower`, `coupling.hu_mean.upper`, `coupling.hv_rms.lower`, `coupling.hv_rms.upper`, `coupling.hv_mean.lower`, `coupling.hv_mean.upper`, `mass_drift_rel`, `cfl.max`, `run.n_step`
 

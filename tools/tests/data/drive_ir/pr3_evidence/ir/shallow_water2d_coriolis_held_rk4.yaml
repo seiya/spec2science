@@ -882,6 +882,64 @@ case:
       dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
       n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_shear_n064_cone
+    inputs:
+      grid:
+        nx: 64
+        ny: 64
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: shear_flow
+        eta_x: 0.01
+        eta_phase_x: 0.1
+        eta_y: 0.006
+        eta_phase_y: 0.3
+        mom_x0: 0.05
+        mom_x1: 0.04
+        mom_phase_y: 0.4
+        mom_y0: -0.03
+        mom_y1: 0.05
+        mom_phase_x: 0.15
+      topography:
+        topography_profile: williamson_tc5_cone
+        x_c_fraction: 0.75
+        y_c_fraction: 0.6666666666666666
+      coriolis:
+        interval: 0.02
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      history:
+        every: 19
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_rk4_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x)) + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: 0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) ** 2 + min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)) ** 2) / (min(inputs.grid.L_x, inputs.grid.L_y) / 6))
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 10 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 10)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swc_shear_n064_cont
     inputs:
       grid:
@@ -1245,6 +1303,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1259,6 +1318,7 @@ io_contract:
   - test_id: l3_coupling_nonuniform_f
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     expected_outcome: pass
     quantities:
@@ -1588,6 +1648,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1601,6 +1662,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1614,6 +1676,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1627,6 +1690,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1640,6 +1704,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1653,6 +1718,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1666,6 +1732,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1679,6 +1746,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1692,6 +1760,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1705,6 +1774,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1718,6 +1788,7 @@ io_contract:
     target_cases:
     - swc_shear_n064
     - swc_shear_n064_axis
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     - swc_shear_n064_shift
     - swc_shear_n064_xmir
@@ -1730,6 +1801,7 @@ io_contract:
     quantity: coupling.hu_rms.lower
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: sqrt(mean(final.hu ** 2))
@@ -1738,10 +1810,12 @@ io_contract:
       per_case:
         swc_shear_n064: 0.03881271
         swc_shear_n064_rect: 0.03183135
+        swc_shear_n064_cone: 0.0406588
   - test_id: l3_coupling_nonuniform_f
     quantity: coupling.hu_rms.upper
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: sqrt(mean(final.hu ** 2))
@@ -1750,10 +1824,12 @@ io_contract:
       per_case:
         swc_shear_n064: 0.0388128
         swc_shear_n064_rect: 0.03183143
+        swc_shear_n064_cone: 0.04065889
   - test_id: l3_coupling_nonuniform_f
     quantity: coupling.hu_mean.lower
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: mean(final.hu)
@@ -1762,10 +1838,12 @@ io_contract:
       per_case:
         swc_shear_n064: 0.008473287
         swc_shear_n064_rect: 0.00909815
+        swc_shear_n064_cone: 0.009858378
   - test_id: l3_coupling_nonuniform_f
     quantity: coupling.hu_mean.upper
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: mean(final.hu)
@@ -1774,10 +1852,12 @@ io_contract:
       per_case:
         swc_shear_n064: 0.008473305
         swc_shear_n064_rect: 0.009098169
+        swc_shear_n064_cone: 0.009858399
   - test_id: l3_coupling_nonuniform_f
     quantity: coupling.hv_rms.lower
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: sqrt(mean(final.hv ** 2))
@@ -1786,10 +1866,12 @@ io_contract:
       per_case:
         swc_shear_n064: 0.06440212
         swc_shear_n064_rect: 0.06515403
+        swc_shear_n064_cone: 0.0681495
   - test_id: l3_coupling_nonuniform_f
     quantity: coupling.hv_rms.upper
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: sqrt(mean(final.hv ** 2))
@@ -1798,10 +1880,12 @@ io_contract:
       per_case:
         swc_shear_n064: 0.06440226
         swc_shear_n064_rect: 0.06515417
+        swc_shear_n064_cone: 0.06814965
   - test_id: l3_coupling_nonuniform_f
     quantity: coupling.hv_mean.lower
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: mean(final.hv)
@@ -1810,10 +1894,12 @@ io_contract:
       per_case:
         swc_shear_n064: -0.06040507
         swc_shear_n064_rect: -0.06200247
+        swc_shear_n064_cone: -0.05562627
   - test_id: l3_coupling_nonuniform_f
     quantity: coupling.hv_mean.upper
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: mean(final.hv)
@@ -1822,10 +1908,12 @@ io_contract:
       per_case:
         swc_shear_n064: -0.06040494
         swc_shear_n064_rect: -0.06200234
+        swc_shear_n064_cone: -0.05562614
   - test_id: l3_coupling_nonuniform_f
     quantity: mass_drift_rel
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
@@ -1835,6 +1923,7 @@ io_contract:
     quantity: cfl.max
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dy)
@@ -1844,6 +1933,7 @@ io_contract:
     quantity: cfl.max
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dy))
@@ -1853,6 +1943,7 @@ io_contract:
     quantity: run.n_step
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: final.step - derived.n_step
@@ -1862,6 +1953,7 @@ io_contract:
     quantity: cross_target_state_agreement
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1)
@@ -1871,6 +1963,7 @@ io_contract:
     quantity: cross_target_state_agreement
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1)
@@ -1880,6 +1973,7 @@ io_contract:
     quantity: cross_target_state_agreement
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1)
@@ -1889,6 +1983,7 @@ io_contract:
     quantity: cross_target_state_agreement
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: maxabs(final.tend_hu - comparand.final.tend_hu) / max(maxabs(final.tend_hu), maxabs(comparand.final.tend_hu), 1)
@@ -1898,6 +1993,7 @@ io_contract:
     quantity: cross_target_state_agreement
     target_cases:
     - swc_shear_n064
+    - swc_shear_n064_cone
     - swc_shear_n064_rect
     per_case: true
     expr: maxabs(final.tend_hv - comparand.final.tend_hv) / max(maxabs(final.tend_hv), maxabs(comparand.final.tend_hv), 1)
