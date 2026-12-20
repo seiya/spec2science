@@ -63,14 +63,19 @@ What it does, in order (each refusal exits 2 before anything runs):
    the observation times of the experiments the method's `experiment_cases:` lines map the
    base case to (the shared `tests.md` experiments block). `dt` is the explicit step; without
    it the plan takes its default. When `dt` is given or the plan's step count is not the
-   case's (an override of an input the rules read), the case's `drive.loop` `n_step` and `dt`
-   are rewritten to the plan's values, in the input or the `derived` entry each is bound to,
-   before the evaluator runs; a certified case without overrides is left as it is, so its case
-   file is the certified one. Refused: whatever the plan refuses (a `dt` not among
-   `dt_choices`, above `dt_max`, or landing on no observation time; an observation outside
-   the run), named as the plan names it, and `dt` on a node without Step rules. The plan
-   records which step each observation time falls on; whether the state is written at that
-   step is `history.every`'s, an input like any other.
+   case's (an override of an input the rules read, `t_end` among them), the case's
+   `drive.loop` `n_step` and `dt` are rewritten to the plan's values, in the input or the
+   `derived` entry each is bound to, before the evaluator runs (the plan reads the case
+   evaluated as one step over its span, so the case's own pair is not checked against an
+   overridden span); a certified case with neither overrides nor `dt` is left as it is, so
+   its case file is the certified one. Refused: whatever the plan refuses (a `dt` not among
+   `dt_choices`, above `dt_max`, or missing `t_end` or any observation time; an observation
+   outside the run; a base case the rules give no step, such as a guard case only `xfail`
+   tests target), named as the plan names it; an override of an input `drive.loop` binds
+   `n_step` or `dt` to, and one only a `derived` entry the plan rewrote reads (an alias of
+   the step), which the plan would overwrite; and `dt` on a node without Step rules. The
+   plan records which step each observation time falls on; whether the state is written at
+   that step is the stride `drive.history` binds the variable to, an input like any other.
 3. Writes `<out>/case_inputs/<base_case>.json` — the BASE's id, because a driver rendered in
    the list form stops on an id it does not know — then runs the certified binary with
    `--cases <out>/cases <base_case>` in `<out>` (the program reads the path's directory alone,
@@ -1223,9 +1228,10 @@ def main(argv: list[str] | None = None) -> int:
                          "with a configuration of the method form, whose method names the node")
     ap.add_argument("--target", required=True, help="the target profile id (spec/targets/)")
     ap.add_argument("--config", required=True, type=Path,
-                    help="YAML: base_case: <case_id>, inputs: {<dotted path>: <number>}; or "
-                         "physics: {physics_id, revision}, experiment, method, [case], "
-                         "[inputs]")
+                    help="YAML: base_case: <case_id>, inputs: {<dotted path>: <number>}, "
+                         "[dt: \"<decimal>\"]; or physics: {physics_id, revision}, experiment, "
+                         "method, [case], [inputs], [dt]. dt is the explicit step, on a node "
+                         "whose controlled_spec.md §6 states Step rules only")
     ap.add_argument("--out", required=True, type=Path,
                     help="a new or empty directory outside workspace/")
     ap.add_argument("--restart-from", type=Path, default=None,
