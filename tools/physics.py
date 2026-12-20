@@ -189,8 +189,9 @@ def experiment_observations(text: str) -> dict[str, tuple[str, ...]]:
 
     An experiment observed at its `t_end` alone is not listed. No section, or a section with no
     fenced block: {}. Raises `ExperimentBlockError` when the section holds more than one block,
-    or the block is not that mapping, or a time is no decimal string (which `Fraction` would
-    misread or refuse). Other keys are not refused: the block is the operator's."""
+    or the block is not that mapping, or an experiment id is no string (YAML reads `on` as a
+    boolean, which no `experiment_cases:` line would match), or a time is no decimal string
+    (which `Fraction` would misread or refuse). Other keys are not refused: the block is the operator's."""
     from tools.step_rules import DECIMAL
 
     section: list[str] | None = None
@@ -226,7 +227,7 @@ def experiment_observations(text: str) -> dict[str, tuple[str, ...]]:
     out: dict[str, tuple[str, ...]] = {}
     for name, entry in experiments.items():
         times = entry.get("observe_at") if isinstance(entry, dict) else None
-        if not (isinstance(times, list) and all(
+        if not (isinstance(name, str) and isinstance(times, list) and all(
                 isinstance(t, str) and DECIMAL.match(t.strip()) for t in times)):
             raise ExperimentBlockError(
                 f"experiments.{name}: not `{{observe_at: [<decimal>, ...]}}`, a list of decimal "

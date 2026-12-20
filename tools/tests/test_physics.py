@@ -453,6 +453,7 @@ class ExperimentBlockTests(unittest.TestCase):
                 ("experiments:\n  e1: {observe_at: [\"1/10\"]}\n", "decimal strings"),
                 ("experiments:\n  e1: {at: [\"0.1\"]}\n", "decimal strings"),
                 ("experiments: [e1]\n", "not one mapping"),
+                ("experiments:\n  on: {observe_at: [\"0.1\"]}\n", "experiments.True: not"),
                 ("experiments: [\n", "not YAML")):
             with self.subTest(body=body), self.assertRaisesRegex(
                     physics.ExperimentBlockError, needle):
