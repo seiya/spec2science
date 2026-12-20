@@ -57,12 +57,13 @@ class ResolveTests(unittest.TestCase):
     def test_refusals(self) -> None:
         case = _case(0.2, dx=0.25, scale=0.5)
         self.assertIn("is not after t_start", resolve(_DT_MAX, _case(-0.2), ()).reason)
+        self.assertIn("is not after t_start", resolve(_DT_MAX, _case(0.0), ()).reason)
         self.assertIn("outside (t_start, t_end]", resolve(_DT_MAX, case, (F(3, 10),)).reason)
         self.assertIn("not a finite number > 0",
                       resolve(_DT_MAX, _case(0.2, dx=0.25, scale=-1.0), ()).reason)
         self.assertIn("has no value on this case",
                       resolve(_DT_MAX, _case(0.2, dx=0.0, scale=1.0), ()).reason)
-        self.assertIn("the case has no input inputs.scale",
+        self.assertIn("inputs.scale is not a key of this case's inputs",
                       resolve(_DT_MAX, _case(0.2, dx=0.25), ()).reason)
         self.assertIn("not a positive decimal",
                       resolve(_DT_MAX, case, (), explicit_dt="1e-3").reason)
@@ -102,6 +103,10 @@ class GrammarTests(unittest.TestCase):
                 "## 7. Prohibitions\n")
         self.assertEqual(step_rules_fence(text), ("# ## 7. a comment\ndt_max: '1'\n", None))
         self.assertEqual(step_rules_fence("## 6. Parameters\n\nprose\n"), (None, None))
+        self.assertEqual(step_rules_fence(
+            "## 5. API\n### 6.1 Step rules\n```\ndt_max: '1'\n```\n"), (None, None))
+        self.assertIn("more than one Step rules subsection", step_rules_fence(
+            "## 6. P\n### 6.1 Step rules\n```\na\n```\n### 6.2 Step rules\n```\nb\n```\n")[1])
         self.assertIn("2 fenced blocks", step_rules_fence(
             "## 6. P\n### 6.1 Step rules\n```\na\n```\n```\nb\n```\n")[1])
 

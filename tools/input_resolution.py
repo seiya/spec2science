@@ -296,8 +296,7 @@ def resolve(rules: StepRules, case: CaseContext, events: Iterable[Fraction],
 
 
 def _evaluate_dt_max(rules: StepRules, case: CaseContext) -> Fraction | Refusal:
-    from tools.primary_evidence import (
-        CONSTANTS, CaseEnv, PrimaryEvidenceError, evaluate, expr_names, parse_expr)
+    from tools.primary_evidence import CaseEnv, PrimaryEvidenceError, evaluate, parse_expr
 
     derived: dict[str, Any] = {}
     env = CaseEnv(case_id=case.case_id, initial=dict(case.initial), final={},
@@ -305,17 +304,6 @@ def _evaluate_dt_max(rules: StepRules, case: CaseContext) -> Fraction | Refusal:
     assert rules.dt_max is not None
     for name, text in (*rules.intermediates, ("dt_max", rules.dt_max)):
         tree = parse_expr(text)
-        for ref in expr_names(tree):
-            if ref.kind == "inputs" and not _has_input(case.inputs, ref.name):
-                return Refusal(f"Step rules {name}: the case has no input inputs.{ref.name} "
-                               "(the path the rules read is the case input's path)")
-            if ref.kind == "capture" and ref.name not in case.initial:
-                return Refusal(f"Step rules {name}: the case has no initial state of "
-                               f"{ref.name}")
-            if ref.kind == "name" and ref.name not in case.coordinates \
-                    and ref.name not in CONSTANTS:
-                return Refusal(f"Step rules {name}: {ref.name!r} is not a coordinate or a "
-                               "constant")
         try:
             derived[name] = evaluate(tree, env)
         except PrimaryEvidenceError as exc:
@@ -324,15 +312,6 @@ def _evaluate_dt_max(rules: StepRules, case: CaseContext) -> Fraction | Refusal:
     if np.ndim(value) != 0 or not math.isfinite(float(value)) or not float(value) > 0:
         return Refusal(f"Step rules dt_max is {value!r}, not a finite number > 0")
     return Fraction(float(value))
-
-
-def _has_input(inputs: Any, dotted: str) -> bool:
-    cur = inputs
-    for seg in dotted.split("."):
-        if not isinstance(cur, dict) or seg not in cur:
-            return False
-        cur = cur[seg]
-    return True
 
 
 def _exact(value: float) -> Fraction:
