@@ -2748,7 +2748,7 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
                          "test other than an `xfail` one targets runs by the plan")
             continue
         if case.n_step != plan.n_step:
-            v.append(f"(u) case {cid!r}: drive.loop.n_step is {case.n_step:g}, and the step "
+            v.append(f"(u) case {cid!r}: drive.loop.n_step is {int(case.n_step)}, and the step "
                      f"plan of the Step rules (controlled_spec.md §6), landing on t = {shown}, "
                      f"gives {plan.n_step} (dt = {plan.dt}): write {plan.n_step}, as a number "
                      "or as an expression that gives it (under dt_max, an observation at p/q "
