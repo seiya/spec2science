@@ -37,10 +37,14 @@ def one(f):
     lines=[l for l in r.stdout.splitlines() if l.startswith(('GATE','TESTS','  MOVED'))]
     return sid,r.returncode,lines,r.stderr[-400:] if r.returncode else ''
 # shallow_water2d_rotating and shallow_water2d_channel_subcycled compose a problem: their benches
-# are ../system_tier_evidence/bench.py and ../subcycle_evidence/bench.py
+# are ../system_tier_evidence/bench.py and ../subcycle_evidence/bench.py. The two methods of physics
+# shallow_water2d r1 (issue #865 PR-3) have no kernel here yet: no hand-written model, and none
+# certified until their first run.
 fs=[f for f in sorted(glob.glob(f'{S}/ir/*.yaml'))
     if os.path.basename(f) not in ('coriolis.yaml','shallow_water2d_rotating.yaml',
-                                   'shallow_water2d_channel_subcycled.yaml')]
+                                   'shallow_water2d_channel_subcycled.yaml',
+                                   'shallow_water2d_rusanov_p0_ssprk2.yaml',
+                                   'shallow_water2d_rusanov_p0_rk4.yaml')]
 with cf.ThreadPoolExecutor(6) as ex:
     for sid,rc,lines,err in ex.map(one,fs):
         print(sid,'rc',rc,' | '.join(lines),err,flush=True)

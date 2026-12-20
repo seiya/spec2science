@@ -306,7 +306,7 @@ class DriveAgreementTest(unittest.TestCase):
                 self.assertEqual(refusals, [])
                 self.assertEqual(layouts, pe.distribute_layouts(ir))
                 with_axes += bool(layouts)
-        self.assertEqual(with_axes, 12 + 2 + 2)   # 12 bench nodes, 2 variants, coriolis, swe2d
+        self.assertEqual(with_axes, 14 + 2 + 2)   # 14 bench nodes, 2 variants, coriolis, swe2d
         for new in ("V", "stage_t"):
             variables = {v["name"]: v["shape_expr"]
                          for v in pe.snapshot_schema(irs[f"rk4_{new}"])["variables"]}
@@ -405,6 +405,8 @@ _CENSUS = {
     "dynamics_shallow_water_time_update_2d_ssprk2": (8, 7, 1, 8, 8, 8, 8),
     "advdiff1d_linear": (8, 8, 0, 8, 0, 8, 0),
     "shallow_water2d": (25,) * 7,
+    "shallow_water2d_rusanov_p0_ssprk2": (25,) * 7,
+    "shallow_water2d_rusanov_p0_rk4": (25,) * 7,
     "shallow_water2d_channel": (35,) * 7,
     # the wave case (`ny = 4`, min_block 2) is replicated where the grid splits `y` in three or more
     "shallow_water2d_rotating": (18, 18, 17, 18, 17, 18, 18),
@@ -438,6 +440,8 @@ _LAYOUTS = {
     "shallow_water2d_channel": {n: (_C(0), _C(1)) for n in ("h", "hu", "hv")},
     "shallow_water2d_rotating": {n: (_C(0), _C(1)) for n in ("h", "hu", "hv", "z_b", "f")},
     "shallow_water2d_channel_subcycled": {n: (_C(0), _C(1)) for n in ("h", "hu", "hv")},
+    "shallow_water2d_rusanov_p0_ssprk2": {n: (_C(0), _C(1)) for n in ("h", "hu", "hv", "z_b")},
+    "shallow_water2d_rusanov_p0_rk4": {n: (_C(0), _C(1)) for n in ("h", "hu", "hv", "z_b")},
 }
 
 
