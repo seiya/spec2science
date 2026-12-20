@@ -186,9 +186,9 @@ def resolve(rules: StepRules, case: CaseContext, events: Iterable[Fraction],
                 return plan(choice)
         if not rules.dt_choices:
             return Refusal("dt_choices is empty: no step is admitted")
-        return Refusal("no dt of dt_choices lands on every event time and exchange "
-                       "interval: " + "; ".join(f"{_spell(c)} misses {off(c)}"
-                                                for c in rules.dt_choices))
+        return Refusal("no dt of dt_choices lands on every event time"
+                       + (" and exchange interval" if intervals else "") + ": "
+                       + "; ".join(f"{_spell(c)} misses {off(c)}" for c in rules.dt_choices))
 
     value = _evaluate_dt_max(rules, case)
     if isinstance(value, Refusal):

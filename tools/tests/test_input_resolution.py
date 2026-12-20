@@ -58,7 +58,8 @@ class ResolveTests(unittest.TestCase):
         self.assertIn("does not land on the event times ['3']", refused.reason)
         self.assertIn("not among dt_choices",
                       resolve(_CHOICES, _case(), (), explicit_dt="0.5").reason)
-        self.assertIn("no dt of dt_choices", resolve(_CHOICES, _case(5.5), ()).reason)
+        self.assertIn("no dt of dt_choices lands on every event time: ",
+                      resolve(_CHOICES, _case(5.5), ()).reason)
         self.assertIn("dt_choices is empty",
                       resolve(parse_step_rules("dt_choices: []\n"), _case(), ()).reason)
 
@@ -132,7 +133,8 @@ class ResolveTests(unittest.TestCase):
                          Plan(F(1), 6, {F(6): 6}))
         self.assertIn("does not land on the exchange intervals ['3']",
                       resolve(_CHOICES, _case(), (), "2", (F(3),)).reason)
-        self.assertIn("2 misses the exchange intervals ['3']",
+        self.assertIn("every event time and exchange interval: 2 misses the exchange "
+                      "intervals ['3']",
                       resolve(parse_step_rules('dt_choices: ["2"]\n'), _case(), (),
                               periods=(F(3),)).reason)
         long = _case(0.3, dx=0.25, scale=0.5)
