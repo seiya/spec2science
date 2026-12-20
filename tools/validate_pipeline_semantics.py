@@ -2789,8 +2789,9 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
                         if periods else "") +
                      f", gives {plan.n_step} (dt = {plan.dt}): write {plan.n_step}, as a "
                      "number or as an expression that gives it (under dt_max, an observation "
-                     "at p/q of the run, or an exchange interval of p/q of it, rounds the "
-                     "count up to a multiple of q)")
+                     "at p/q of the run"
+                     + (", or an exchange interval of p/q of it," if periods else "") +
+                     " rounds the count up to a multiple of q)")
     return v
 
 
