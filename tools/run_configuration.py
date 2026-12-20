@@ -544,8 +544,8 @@ def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str 
 
     context, n_step, dt = _plan_context(ir, base)
     periods: tuple[Any, ...] | Refusal = ()
-    for entry in drive_model(ir).block.entries_for(base):
-        if entry.role == "step" and not isinstance(periods, Refusal):
+    for entry in drive_model(ir).block.step:
+        if (entry.cases is None or base in entry.cases) and not isinstance(periods, Refusal):
             got = case_periods(context.inputs, entry.arguments, step.exchanges)
             periods = got if isinstance(got, Refusal) else periods + got
     if isinstance(periods, Refusal):

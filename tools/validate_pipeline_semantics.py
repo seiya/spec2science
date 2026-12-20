@@ -2739,8 +2739,11 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
         return [(f"(u) drive.loop {in_state} bound to state.*: on a node with Step rules "
                  "(controlled_spec.md §6) the host plans the step, so each of n_step, dt, "
                  "t_start and t_end is an inputs.* or derived.* value of the case")]
-    # the inputs the plan writes (`drive.loop`'s count and step): an interval bound to one
-    # is the step itself, which the plan would always land on
+    # The inputs the plan writes (`drive.loop`'s count and step, bound directly): an interval
+    # bound to one is the step itself, and a production run would plan against an interval
+    # the rewritten case no longer holds. An input a `derived` alias of the step reads is not
+    # written by the plan, so the run reads the interval the plan landed on; choosing that
+    # value is choosing the interval, which nothing compares (the docstring above).
     planned = {loop[k].ref for k in ("n_step", "dt") if k in loop and loop[k].kind == "inputs"}
     unbound = [(e.id, e.argument, entry.loc) for e in exchanges if e.argument is not None
                for entry in block.step
@@ -2769,8 +2772,9 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
     for cid, case in sorted(cases.items()):
         events = case_events(cid, case.context.t_end, mapped, observations, continuations)
         periods: tuple | Refusal = ()
-        for entry in block.entries_for(cid):
-            if entry.role == "step" and not isinstance(periods, Refusal):
+        for entry in block.step:
+            if (entry.cases is None or cid in entry.cases) \
+                    and not isinstance(periods, Refusal):
                 got = case_periods(case.context.inputs, entry.arguments, exchanges)
                 periods = got if isinstance(got, Refusal) else periods + got
         plan = periods if isinstance(periods, Refusal) else \
