@@ -26,7 +26,7 @@ The three sections are those of the IR (`phase_01_test_contract_ir_schema.md`). 
 
 ## On-failure behavior
 Every failure is the specification's, and no re-run repairs it, so the conductor stops the run `fail_closed` in both workflow modes and launches nothing:
-- `compile_interface_violation: <findings>` — §5 publishes no operation, §5.1 is absent or cannot be rendered in a language a node could be generated in, §5 and §5.1 disagree, a dependency publishes no operation, or the §6 Step rules subsection is malformed (`tools/input_resolution.py`: two such subsections, not one fenced block, an unknown key, not exactly one of `dt_choices` and `dt_max`, a `dt_choices` entry that is not a positive decimal string, or an expression outside the grammar).
+- `compile_interface_violation: <findings>` — §5 publishes no operation, §5.1 is absent or cannot be rendered in a language a node could be generated in, §5 and §5.1 disagree, a dependency publishes no operation, or the §6 Step rules subsection breaks its form (`docs/CONTROLLED_SPEC.md` §6; the check is `tools/step_rules.py`).
 - `compile_dependency_graph_<reason>` — `deps.yaml` and the catalog resolve to no dependency graph, an adopted `profile` that does not resolve included.
 
 The run's `reason_detail` keeps the first 200 characters; `interface_meta.json#last_fail_reason` carries every finding. The remedy is to fix the named document and start a new run, or `--resume` the stopped one.

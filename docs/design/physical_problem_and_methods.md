@@ -123,11 +123,17 @@ For methods using the split specification, the resolved schedule replaces the [r
 
 ### Shared and method-specific tests
 
-The shared profile identifies each physical behavior, experiment, comparison, conditions of applicability and relations between cases. Its experiments, comparisons, applicability and relations are prose; the one host-readable part is the observation times of each experiment, which become events of the step plan of every case a method maps the experiment to (`experiment_cases:`, `docs/TESTS.md`). Retain cases that depend on initialization. During verification the host evaluates the independent projection supplied by `TestContract.generate` and checks that the step count of each certified case is the one the step rules give.
+The shared profile identifies each physical behavior, experiment, comparison, conditions of applicability and relations between cases in host-readable form. The host resolves the comparison as a whole before `TestContract` lookup wherever possible. Retain cases that depend on initialization. During verification the host evaluates the independent projection supplied by `TestContract.generate`, checks admissibility and any resulting step plan, and publishes final decisions.
 
-Keep standalone comparisons on supported cases. A conditional comparison may be inapplicable with a reason stated in the method's profile. Missing rules, an infeasible unconditional comparison or an untested physical behavior in the claimed scope block certification. [TestContract.verify](../workflow/phases/phase_01_test_contract_verify.md) reviews the coverage of the shared profile by the method's and the scientific interpretation.
+| Condition | Required evidence |
+|---|---|
+| A complete set is feasible | Require all cases, mappings and bounds. Check resolved physical inputs, transformations, observables and times against the shared experiment. Correct an invalid mapping if another works. |
+| An individual request is unsupported | Include the request, expected reason and a supported control in the contract. Exercise the production input resolution with the candidate build. Check both rejection and control acceptance. |
+| Requests are individually feasible but no combination meets the relations | Record the incompatible relation. Keep individual requests valid. For example, grids of $64$ and $128$ cells cannot supply three levels at a ratio of two. |
 
-The host does not check that coverage, record the evidence of an unsupported request or record an incompatible relation between requests. Both profiles are written by the operator, and the host already holds the IR's test identifiers equal to the method profile's. A static incompatibility is the input resolution's refusal, a deterministic computation of the host. An initialization-dependent refusal is an `xfail` test of the guard that refuses it ([`docs/TESTS.md`](../TESTS.md)). None of the three moves a leaf closer to reporting its task done.
+In Part 1 the shared profile is prose and the host resolves none of it: a method maps each experiment it runs to its cases (`experiment_cases:`, `docs/TESTS.md`), and the host-readable form and the coverage check below arrive with Part 2.
+
+Keep standalone comparisons on supported cases. A conditional comparison may be inapplicable with a recorded reason. Missing rules, an infeasible unconditional comparison or an untested physical behavior in the claimed scope block certification. The host checks [coverage](../../tools/validate_pipeline_semantics.py) against both profiles. [TestContract.verify](../workflow/phases/phase_01_test_contract_verify.md) reviews the scientific interpretation.
 
 Reject static incompatibilities before launch. For initialization-dependent requests, require the prescribed refusal and zero steps for an inadmissible projection. If only the resulting schedule fails, require successful initialization and rejection before advancing. A missing certificate cannot satisfy a refusal test. Exercise reachable [operation guards](../TESTS.md#coverage-rules-per-spec_kind) separately, including through production callers.
 
