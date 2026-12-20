@@ -574,6 +574,106 @@ class RunConfigurationTest(unittest.TestCase):
                     self.run_method(doc, f"x{i}", spec_ref, restart_from=source)
                 self.assertIn("['method']", str(ctx.exception))
 
+    def test_a_method_bound_to_roles_its_revision_does_not_name_is_refused(self) -> None:
+        """Part 3: at launch, before the selection, a method's `role:` members are checked
+        against its physics revision's `roles:` (`physics.role_violations`, whose findings
+        `test_physics` covers); an edit of a keyed file does not get its refusal first."""
+        self.certify_method()
+        tests = self.repo / SPEC_REF / "tests.md"
+        tests.write_text(tests.read_text() + "\n# edited\n")
+        with mock.patch("tools.physics.role_violations", return_value=["a", "b"]) as seen:
+            why = self.refused_method(self.method_cfg())
+        self.assertEqual(seen.call_args.args[1], SPEC_REF)
+        self.assertIn("binds its roles to members its physics revision does not name "
+                      "(spec_catalog.yaml `roles:`): a; b", why)
+
+    def test_the_record_carries_the_method_s_couplings(self) -> None:
+        self.certify_method()
+        self.assertEqual(self.run_method(self.method_cfg()), 0)
+        got = self.record()["couplings"]
+        self.assertEqual((got["roles"], got["exchanges"]), ({}, []))
+        self.assertEqual(got, rc.couplings(self.repo, "drv_toy"))
+        self.assertIsNone(self.record()["switch_from"])
+        self.assertEqual(self.run_tool({"base_case": "m0"}, "plain"), 0)
+        self.assertIsNone(self.record("plain")["couplings"])
+
+    def test_switch_from_checks_the_files_before_the_selection(self) -> None:
+        """`--switch-from`, first stage: the earlier run's physics revision, experiment, roles
+        (exactly one changed), direct components and exchanges (their keys but `argument`)
+        against this method's files, before the selection, so the reason is the switch's even
+        where the certification no longer resolves."""
+        self.certify_method()
+        mine = {"roles": {"dynamics": "problem/a@0.1.0", "radiation": "problem/r@0.1.0"},
+                "components": ["component/c@0.1.0"],
+                "exchanges": [{"id": "x", "keys": {"sampling": "cell_mean", "to": "dynamics"}}]}
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(mine)):
+            self.assertEqual(self.run_method(self.method_cfg(), "a"), 0)
+        self.assertEqual(self.record("a")["couplings"]["exchanges"],
+                         [{"id": "x", "keys": {"sampling": "cell_mean", "to": "dynamics"},
+                           "interval": None, "steps": None}])
+        prev = self.tmp / "a"
+        other = copy.deepcopy(mine)
+        other["roles"]["dynamics"] = "problem/b@0.1.0"
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(other)):
+            self.assertEqual(self.run_method(self.method_cfg(), "b", switch_from=prev), 0)
+        self.assertEqual(self.record("b")["switch_from"],
+                         {"run": str(prev), "node_key": NODE, "roles": mine["roles"],
+                          "result": "matched"})
+
+        def edit(path: str, value: Any) -> dict[str, Any]:
+            doc = copy.deepcopy(other)
+            *head, last = path.split(".")
+            holder: Any = doc
+            for part in head:
+                holder = holder[int(part)] if part.isdigit() else holder[part]
+            holder[last] = value
+            return doc
+
+        rows = [
+            (self.method_cfg(), copy.deepcopy(mine), "0 roles change ([]), not one"),
+            (self.method_cfg(), edit("roles.radiation", "problem/s@0.1.0"),
+             "2 roles change (['dynamics', 'radiation']), not one"),
+            (self.method_cfg(), edit("roles", {"dynamics": "problem/b@0.1.0"}),
+             "roles ['dynamics', 'radiation'] != ['dynamics']"),
+            (self.method_cfg(), edit("components", []),
+             "direct components ['component/c@0.1.0'] != []"),
+            (self.method_cfg(), edit("exchanges", []), "exchanges ['x'] != []"),
+            (self.method_cfg(), edit("exchanges.0.keys.sampling", "center"),
+             "exchange x: sampling 'cell_mean' != 'center'"),
+            (self.method_cfg(), edit("exchanges.0.keys.extra", 1), "exchange x: extra None != 1"),
+            (self.method_cfg(experiment="pair", case="m0"), other,
+             "experiment 'still' != 'pair'"),
+        ]
+        self.assertEqual(self.run_tool({"base_case": "m0"}, "plain"), 0)
+        # an edit of a keyed file: the selection would refuse; the switch speaks first
+        tests = self.repo / SPEC_REF / "tests.md"
+        tests.write_text(tests.read_text() + "\n# edited\n")
+        for i, (cfg, coupling, why) in enumerate(rows):
+            with self.subTest(why=why):
+                with mock.patch.object(rc, "couplings", return_value=coupling), \
+                        self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    self.run_method(cfg, f"x{i}", switch_from=prev)
+                self.assertIn(f"--switch-from {prev}: unavailable: {why}", str(ctx.exception))
+                self.assertFalse((self.tmp / f"x{i}").exists())
+        # the form and the source
+        for i, (cfg, spec_ref, kw, why) in enumerate((
+                ({"base_case": "m0"}, SPEC_REF, {"switch_from": prev}, "base_case form"),
+                (self.method_cfg(), None, {"switch_from": prev, "restart_from": prev},
+                 "both given"),
+                (self.method_cfg(), None, {"switch_from": self.tmp / "none"}, "unreadable"),
+                (self.method_cfg(), None, {"switch_from": self.tmp / "plain"},
+                 "names no method and no couplings"))):
+            with self.subTest(why=why):
+                with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    self.run_method(cfg, f"y{i}", spec_ref, **kw)
+                self.assertIn(why, str(ctx.exception))
+        # the CLI takes it
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(other)):
+            self.assertEqual(rc.main([
+                "--target", "fortran_cpu", "--config", str(self.config(self.method_cfg())),
+                "--out", str(self.tmp / "cli"), "--repo-root", str(self.repo),
+                "--switch-from", str(prev)]), 2)   # the edited tests.md: no certified output
+
     # --- continuation -----------------------------------------------------------------------
 
     def _continue(self, first: str, k: int, out: str, cfg: dict[str, Any] | None = None,
@@ -1428,6 +1528,18 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertIn("exchange x: the interval inputs.mode is 0.0, not a number > 0",
                       str(ctx.exception))
         self.assertEqual(rc.plan_case(ir, "m0", step._replace(exchanges=()), None)[0], ir)
+        # the record's interval and its step count, and the switch's second stage
+        ir2, _payload, plan = rc.evaluate_configuration(ir, "m0", {"mode": 0.5}, step)
+        step2 = step._replace(exchanges=(*step.exchanges, Exchange("y", None, {})))
+        got = rc.exchange_intervals(ir2, "m0", step2, plan)
+        self.assertEqual(got, {"x": {"interval": "1/2", "steps": 2},
+                               "y": {"interval": None, "steps": None}})
+        self.assertEqual(rc.exchange_intervals(ir2, "m0", None, plan), {})
+        rec = {"couplings": {"exchanges": [{"id": "x", "interval": "1/2"}, {"id": "y"}]}}
+        rc.check_switch_intervals(Path("p"), rec, got)
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.check_switch_intervals(Path("p"), rec, {**got, "x": {"interval": "1/10"}})
+        self.assertIn("unavailable: exchange x: interval 1/2 != 1/10", str(ctx.exception))
 
     def test_step_inputs_carry_the_node_s_exchanges(self) -> None:
         from tools.step_rules import Exchange
