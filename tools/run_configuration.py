@@ -73,9 +73,12 @@ What it does, in order (each refusal exits 2 before anything runs):
    `dt_choices`, above `dt_max`, or missing `t_end` or any observation time; an observation
    outside the run; a base case the rules give no step, such as a guard case only `xfail`
    tests target), named as the plan names it; an override of an input `drive.loop` binds
-   `n_step` or `dt` to, and one the case file reaches only through the `derived` entries the
-   plan rewrote (an alias of the step, a `dt_raw` its count read) when the plan rewrites
-   them, which it would overwrite; and `dt` on a node without Step rules. The
+   `n_step` or `dt` to; an override that moves neither the plan's count and step nor any key
+   of the case file, which the leave-one-out of step 2 finds — once the plan rewrites the
+   step, an input only an alias of the step or the raw step its count was computed from
+   reads is one, and so is an input of the rules the plan does not move by (under `dt`, or a
+   change the count's rounding absorbs); and `dt` on a node without Step rules. On such a
+   node an input the step rules read is not exempt as read by name. The
    plan records which step each observation time falls on; whether the state is written at
    that step is the stride `drive.history` binds the variable to, an input like any other.
 3. Writes `<out>/case_inputs/<base_case>.json` — the BASE's id, because a driver rendered in
@@ -442,9 +445,8 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
     # file's other keys: the step keys hold the plan's values when the case is rewritten and
     # the case's own (an ulp off, `(t_end - t_start) / n` against the plan's exact step) when
     # it is kept, which must not read as an effect of the override left out.
-    loop = drive_model(ir).block.loop or {}
-    step_keys = {f"{loop[k].kind}.{loop[k].ref}" for k in ("n_step", "dt")
-                 if step is not None and k in loop}
+    loop = (drive_model(ir).block.loop or {}) if step is not None else {}
+    step_keys = {f"{loop[k].kind}.{loop[k].ref}" for k in ("n_step", "dt") if k in loop}
 
     def effect(case_file: dict[str, Any], plan: Any) -> Any:
         if step is None:
@@ -468,12 +470,14 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
     # Read by name in the case as it runs. On a node with Step rules only the `derived`
     # entries the case file reaches count: the plan's rewrite cuts the step's chain (an alias
     # `inputs.time.dt`, a `dt_raw` its count read), and an input only such an entry reads is
-    # overwritten, which the leave-one-out finds.
+    # overwritten, which the leave-one-out finds. The inputs the Step rules read are not
+    # exempt either: an override of one counts when it moves the plan (`effect` holds the
+    # plan's count and step), and not when the plan stays (an explicit `dt`, a count `ceil`
+    # absorbs).
     running = _cases_by_id(ir2)[base]
     if step is not None:
         running = {**running, "derived": _reached_derived(running.get("derived"), evaluated)}
-    read = read_input_paths(ir2, running, evaluated) | (
-        step_rule_input_paths(step.rules) if step is not None else frozenset())
+    read = read_input_paths(ir2, running, evaluated)
     for path in sorted(overrides):
         if path in read:
             continue
@@ -484,14 +488,17 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
             without = payload(rest)
         except (PrimaryEvidenceError, _PlanRefused):
             continue   # the configuration is valid only with it: it changes what is read
+        if without == effect(evaluated, plan) and step is not None:
+            raise ConfigurationRefused(
+                f"inputs.{path}: the run is the same with and without it: neither the host's "
+                "step plan (the Step rules of controlled_spec.md §6, which set drive.loop's "
+                "n_step and dt) nor any key of the case file moves with it")
         if without == effect(evaluated, plan):
             raise ConfigurationRefused(
                 f"inputs.{path}: no key of the case file is that input, no initial_state or "
                 "derived expression and no coordinate of the case reads it, and the case file "
                 "is the same with and without it: the override changes nothing the binary "
-                "reads" + ("" if step is None else
-                           " (on a node with Step rules the host's step plan sets drive.loop's "
-                           "n_step and dt: give `dt`, or override an input the rules read)"))
+                "reads")
     return ir2, evaluated, plan
 
 
@@ -612,18 +619,6 @@ def planned_input_paths(ir: dict[str, Any]) -> frozenset[str]:
     loop = drive_model(ir).block.loop or {}
     return frozenset(loop[k].ref for k in ("n_step", "dt")
                      if k in loop and loop[k].kind == "inputs")
-
-
-def step_rule_input_paths(rules: Any) -> frozenset[str]:
-    """The `inputs.*` paths the Step rules' expressions read: an override of one moves the
-    plan, and is never refused as a no-op. Under `dt_choices` the plan evaluates no
-    expression (`input_resolution.resolve`), so there are none."""
-    from tools.primary_evidence import expr_names, parse_expr
-    if rules.dt_max is None:
-        return frozenset()
-    texts = [text for _name, text in rules.intermediates] + [rules.dt_max]
-    return frozenset(r.name for text in texts for r in expr_names(parse_expr(text))
-                     if r.kind == "inputs")
 
 
 def step_inputs(repo_root: Path, spec_path: str) -> StepInputs | None:

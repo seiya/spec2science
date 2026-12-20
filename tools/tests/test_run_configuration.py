@@ -1280,10 +1280,9 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertEqual((case["inputs.n_step"], case["derived.dt"]), (8, 0.125))
         self.assertEqual(self.snap("out", "m0")["step"], 8.0)
         self.assertEqual(self.record()["plan"]["n_step"], 8)
-        # an override the rules read is no no-op where the plan keeps the count
-        self.assertEqual(self.run_tool({"base_case": "m0", "inputs": {"dmax": 0.3}}, "same"),
-                         0)
-        self.assertEqual(self.case_file("same")["inputs.n_step"], 4)
+        # an override the rules read that the plan's count absorbs changes nothing
+        self.assertIn("the run is the same with and without it",
+                      self.refused({"base_case": "m0", "inputs": {"dmax": 0.3}}, "same"))
         # the count the plan sets is not overridden
         self.assertIn("the host's step plan sets both",
                       self.refused({"base_case": "m0", "inputs": {"n_step": 8}}, "x"))
@@ -1461,7 +1460,7 @@ class RunConfigurationTest(unittest.TestCase):
         with self.assertRaises(rc.ConfigurationRefused) as ctx:
             rc.evaluate_configuration(self.shaped_ir("alias"), "m0",
                                       {"dt": 0.125, "n_step": 8}, step)
-        self.assertIn("the host's step plan sets drive.loop's n_step and dt", str(ctx.exception))
+        self.assertIn("inputs.dt: the run is the same with and without it", str(ctx.exception))
         # an alias override where the kept case's step is an ulp off the plan's: over 0.3 in
         # three steps the case gives 0.09999999999999999, the rewritten one 0.1
         ir = self.shaped_ir("alias")
@@ -1473,7 +1472,8 @@ class RunConfigurationTest(unittest.TestCase):
                          0.09999999999999999)
         with self.assertRaises(rc.ConfigurationRefused) as ctx:
             rc.evaluate_configuration(ir, "m0", {"n_step": 6}, choices)
-        self.assertIn("inputs.n_step: no key of the case file", str(ctx.exception))
+        self.assertIn("inputs.n_step: the run is the same with and without it",
+                      str(ctx.exception))
         # an override the plan moves the step by, beside one that changes nothing
         ir = copy.deepcopy(_Built.get("loop")[0])
         for case in ir["case"]["test_case_set"]:
@@ -1481,7 +1481,8 @@ class RunConfigurationTest(unittest.TestCase):
             case["derived"]["dt"] = "(inputs.t_end - inputs.t_start) / inputs.n_step"
         with self.assertRaises(rc.ConfigurationRefused) as ctx:
             rc.evaluate_configuration(ir, "m0", {"dmax": 0.125, "unused": 8}, step)
-        self.assertIn("inputs.unused: no key of the case file", str(ctx.exception))
+        self.assertIn("inputs.unused: the run is the same with and without it",
+                      str(ctx.exception))
 
     def test_an_override_only_the_rewritten_count_reads_is_refused(self) -> None:
         """The sample's chain (`n = ceil(span / derived.raw)`, `raw` reading `inputs.cfl`, which
@@ -1498,10 +1499,19 @@ class RunConfigurationTest(unittest.TestCase):
         step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
         with self.assertRaises(rc.ConfigurationRefused) as ctx:
             rc.evaluate_configuration(ir, "m0", {"cfl": 0.5}, step)
-        self.assertIn("inputs.cfl: no key of the case file", str(ctx.exception))
+        self.assertIn("inputs.cfl: the run is the same with and without it", str(ctx.exception))
         # the rules reading it, it moves the plan
         step = rc.StepInputs(StepRules((), None, "inputs.dmax * inputs.cfl"), {}, {})
         self.assertEqual(rc.evaluate_configuration(ir, "m0", {"cfl": 0.5}, step)[2].n_step, 8)
+
+    def test_the_derived_entries_the_case_file_reaches(self) -> None:
+        """From each `derived.*` key of the case file, through the `derived` entries their
+        expressions read; an entry nothing reaches (a raw step the plan cut) is left out."""
+        derived = {"k": "min(inputs.a, inputs.b)", "m": "derived.k * 2", "raw": "inputs.c",
+                   "n": "derived.raw"}
+        self.assertEqual(set(rc._reached_derived(derived, {"derived.m": 1, "inputs.a": 1})),
+                         {"m", "k"})
+        self.assertEqual(rc._reached_derived(derived, {"inputs.a": 1}), {})
 
     def test_an_override_the_plan_admits_no_step_without_is_needed(self) -> None:
         """`t_end` read through the step it is the end of (`te = t_start + n * dt`, `dt =
@@ -1519,10 +1529,19 @@ class RunConfigurationTest(unittest.TestCase):
                                                         "0.15")
         self.assertEqual((plan.n_step, payload["derived.n"]), (10, 10))
 
-    def test_an_input_an_intermediate_reads_is_read(self) -> None:
+    def test_an_input_of_the_rules_counts_where_it_moves_the_plan(self) -> None:
+        """Through an intermediate as through `dt_max`: the override that moves the plan runs,
+        and under an explicit `dt`, which the plan takes whatever the input, it changes
+        nothing and is refused."""
         self.certify_steps("intermediates: {m: 'inputs.dmax * 1.0'}\ndt_max: 'derived.m'\n")
-        self.assertEqual(self.run_tool({"base_case": "m0", "inputs": {"dmax": 0.3}}), 0)
-        self.assertEqual(self.case_file("out")["inputs.n_step"], 4)
+        self.assertEqual(self.run_tool({"base_case": "m0", "inputs": {"dmax": 0.125}}), 0)
+        self.assertEqual(self.case_file("out")["inputs.n_step"], 8)
+        self.assertIn("the run is the same with and without it", self.refused(
+            {"base_case": "m0", "inputs": {"dmax": 0.5}, "dt": "0.125"}, "x"))
+        # needed for the explicit step, which exceeds dt_max without it
+        self.assertEqual(self.run_tool(
+            {"base_case": "m0", "inputs": {"dmax": 0.5}, "dt": "0.5"}, "big"), 0)
+        self.assertEqual(self.case_file("big")["inputs.n_step"], 2)
 
     def test_an_intermediate_under_dt_choices_reads_nothing(self) -> None:
         """The plan evaluates no intermediate under `dt_choices`: an input only one of them
@@ -1535,7 +1554,8 @@ class RunConfigurationTest(unittest.TestCase):
         ir = self.shaped_ir("inputs")
         with self.assertRaises(rc.ConfigurationRefused) as ctx:
             rc.evaluate_configuration(ir, "m0", {"unused": 8}, step)
-        self.assertIn("inputs.unused: no key of the case file", str(ctx.exception))
+        self.assertIn("inputs.unused: the run is the same with and without it",
+                      str(ctx.exception))
 
 
 def _reap_proc(proc: subprocess.Popen) -> None:
