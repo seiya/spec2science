@@ -1215,6 +1215,348 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertNotIn("Traceback", err)
         self.assertFalse(_alive(int((out / "binary.pid").read_text())))
 
+    # --- the host's step plan (issue #865 Part 2) -------------------------------------------
+
+    def certify_steps(self, rules: str = "dt_max: 'inputs.dmax'\n",
+                      observe_at: list[str] | None = None) -> None:
+        """The toy loop node (m0: t 1 -> 2, n_step 4, dt the span over n_step) with Step
+        rules in its `controlled_spec.md` §6 and an input `dmax` 0.25 they may read; with ``observe_at``,
+        also a method of physics `toy` revision 1 whose experiment `still` (m0) is observed at
+        those times. The files are written before the chain is certified, so they are in its
+        keys."""
+        from tools.tests.orchestration_fixtures import (
+            EMPTY_DEPS_YAML,
+            ensure_spec_entry,
+        )
+        spec = f"## 6. Parameters\n\n### 6.1 Step rules\n\n```yaml\n{rules}```\n"
+        if observe_at is None:
+            ensure_spec_entry(self.repo, NODE, controlled_spec=spec)
+        else:
+            physics = self.repo / "spec" / "physics" / "toy" / "r1"
+            physics.mkdir(parents=True)
+            (physics / "physics.md").write_text("# toy physics\n")
+            (physics / "tests.md").write_text(
+                "# shared\n\n## Experiments\n\n```yaml\n"
+                + yaml.safe_dump({"experiments": {"still": {"observe_at": observe_at}}})
+                + "```\n")
+            ensure_spec_entry(
+                self.repo, NODE, controlled_spec=spec,
+                deps_yaml=EMPTY_DEPS_YAML + "  physics: {physics_id: toy, revision: 1}\n",
+                tests_md="# tests\n\n- experiment_cases: still = m0\n")
+            catalog = self.repo / "spec" / "registry" / "spec_catalog.yaml"
+            doc = yaml.safe_load(catalog.read_text())
+            doc["physics"] = [{"physics_id": "toy", "revision": 1,
+                               "physics_path": "spec/physics/toy/r1/physics.md",
+                               "tests_path": "spec/physics/toy/r1/tests.md"}]
+            catalog.write_text(yaml.safe_dump(doc, sort_keys=False))
+        ir, binary = _Built.get("loop")
+        ir = copy.deepcopy(ir)
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"]["dmax"] = 0.25
+            case["derived"]["dt"] = "(inputs.t_end - inputs.t_start) / inputs.n_step"
+        certify_harness(self.repo)
+        self._certify_ir(ir, binary)
+
+    def case_file(self, out: str) -> dict[str, Any]:
+        return json.loads((self.tmp / out / "case_inputs" / "m0.json").read_text())
+
+    def test_a_case_without_overrides_runs_its_certified_case_file(self) -> None:
+        self.certify()
+        self.assertEqual(self.run_tool({"base_case": "m0"}, "plain"), 0)
+        self.assertIsNone(self.record("plain")["plan"])
+        shutil.rmtree(self.repo)
+        self.repo.mkdir()
+        self.certify_steps()
+        self.assertEqual(self.run_tool({"base_case": "m0"}), 0)
+        self.assertEqual(self.case_file("out"), self.case_file("plain"))
+        rec = self.record()
+        self.assertEqual(rec["plan"], {"dt": "1/4", "n_step": 4, "event_steps": {"2": 4}})
+        self.assertIsNone(rec["configuration"]["dt"])
+
+    def test_an_override_the_rules_read_moves_the_step(self) -> None:
+        self.certify_steps()
+        self.assertEqual(self.run_tool({"base_case": "m0", "inputs": {"dmax": 0.125}}), 0)
+        case = self.case_file("out")
+        self.assertEqual((case["inputs.n_step"], case["derived.dt"]), (8, 0.125))
+        self.assertEqual(self.snap("out", "m0")["step"], 8.0)
+        self.assertEqual(self.record()["plan"]["n_step"], 8)
+        # an override the rules read that the plan's count absorbs changes nothing
+        self.assertIn("the run is the same with and without it",
+                      self.refused({"base_case": "m0", "inputs": {"dmax": 0.3}}, "same"))
+        # the count the plan sets is not overridden
+        self.assertIn("the host's step plan sets both",
+                      self.refused({"base_case": "m0", "inputs": {"n_step": 8}}, "x"))
+
+    def test_an_explicit_dt(self) -> None:
+        self.certify_steps()
+        self.assertEqual(self.run_tool({"base_case": "m0", "dt": "0.125"}), 0)
+        case = self.case_file("out")
+        self.assertEqual((case["inputs.n_step"], case["derived.dt"]), (8, 0.125))
+        rec = self.record()
+        self.assertEqual((rec["configuration"]["dt"], rec["plan"]["dt"]), ("0.125", "1/8"))
+        # an explicit dt equal to the default step writes the same case file
+        self.assertEqual(self.run_tool({"base_case": "m0", "dt": "0.25"}, "same"), 0)
+        self.assertEqual(self.case_file("same")["inputs.n_step"], 4)
+        rows = [({"base_case": "m0", "dt": "0.5"}, "exceeds dt_max"),
+                ({"base_case": "m0", "dt": "0.15"}, "does not land on the event times"),
+                ({"base_case": "m0", "dt": "-1"}, "not a positive decimal string"),
+                ({"base_case": "m0", "dt": 0.125}, "quoted decimal string"),
+                ({"base_case": "m0", "inputs": {"dmax": -1.0}}, "not a number > 0")]
+        for i, (doc, why) in enumerate(rows):
+            with self.subTest(doc=doc):
+                self.assertIn(why, self.refused(doc, f"x{i}"))
+
+    def test_dt_choices(self) -> None:
+        self.certify_steps("dt_choices: ['0.5', '0.25']\n", observe_at=["1.25"])
+        self.assertEqual(self.run_method(self.method_cfg()), 0)
+        self.assertEqual(self.record()["plan"],
+                         {"dt": "1/4", "n_step": 4, "event_steps": {"5/4": 1, "2": 4}})
+        self.assertIn("is not among dt_choices",
+                      self.refused_method(self.method_cfg(dt="0.125"), "x0"))
+        self.assertIn("does not land on the event times",
+                      self.refused_method(self.method_cfg(dt="0.5"), "x1"))
+
+    def test_the_observations_of_the_experiment_the_base_case_is_mapped_to(self) -> None:
+        """Both forms plan on the observation times of the experiment the case is mapped to."""
+        self.certify_steps(observe_at=["1.5"])
+        self.assertEqual(self.run_method(self.method_cfg(dt="0.125")), 0)
+        self.assertEqual(self.record()["plan"]["event_steps"], {"3/2": 4, "2": 8})
+        for i, doc in enumerate((self.method_cfg(dt="0.2"), {"base_case": "m0", "dt": "0.2"})):
+            with self.subTest(doc=doc):
+                with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    rc.run_configuration(self.repo, None if "method" in doc else SPEC_REF,
+                                         "fortran_cpu", self.config(doc), self.tmp / f"x{i}")
+                self.assertIn("['3/2 (1.5)']", str(ctx.exception))
+        # an observation the run no longer reaches
+        self.assertIn("outside [t_start, t_end]", self.refused_method(
+            self.method_cfg(inputs={"t_end": 1.25}), "x9"))
+
+    def test_dt_on_a_node_without_step_rules_is_refused(self) -> None:
+        self.certify()
+        self.assertIn("states no Step rules", self.refused({"base_case": "m0", "dt": "0.25"}))
+
+    def test_a_continuation_of_a_planned_run(self) -> None:
+        self.certify_steps()
+        cfg = {"base_case": "m0", "inputs": {"dmax": 0.125}}
+        self.assertEqual(self.run_tool(cfg, "full"), 0)
+        self.assertEqual(self._continue("full", 5, "cont", cfg), 0)
+        self._assert_equal_runs("full", "cont", 5, 8)
+        self.assertEqual(self.record("cont")["start_check"], "held")
+        # another explicit step is another configuration
+        self.assertIn("differs from this one", self.refused(
+            {"base_case": "m0", "dt": "0.25"}, "x",
+            restart_from=self._sample("full", 5)))
+
+    def test_plan_case_rewrites_the_bound_entries_and_their_readers(self) -> None:
+        """A loop bound to `derived` expressions: the count and the step become the plan's
+        values, and a `derived` entry that reads them reads the plan's."""
+        from fractions import Fraction
+
+        from tools.primary_evidence import evaluate_case_inputs
+        from tools.step_rules import StepRules
+        ir, _binary = _Built.get("loop")
+        ir = copy.deepcopy(ir)
+        ir["drive"]["loop"]["n_step"] = "derived.n"
+        for case in ir["case"]["test_case_set"]:
+            case["derived"] = {"n": "ceil((inputs.t_end - inputs.t_start) / 0.25)",
+                               "dt": "(inputs.t_end - inputs.t_start) / derived.n",
+                               "half": "derived.dt / 2"}
+        step = rc.StepInputs(StepRules((), (Fraction(1, 4), Fraction(1, 10)), None), {}, {})
+        same, plan = rc.plan_case(ir, "m0", step, None)
+        self.assertIs(same, ir)
+        self.assertEqual(plan.n_step, 4)
+        ir2, plan = rc.plan_case(ir, "m0", step, "0.1")
+        values = evaluate_case_inputs(ir2)["m0"]
+        self.assertEqual((values["derived.n"], values["derived.dt"], values["derived.half"]),
+                         (10, 0.1, 0.05))
+        self.assertEqual(ir["case"]["test_case_set"][0]["derived"]["n"],
+                         "ceil((inputs.t_end - inputs.t_start) / 0.25)")
+        # an explicit dt at the case's own count still writes the step it names: over 0.3 in
+        # three steps the case's expression gives 0.09999999999999999, the request 0.1
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"].update(t_start=0.0, t_end=0.3)
+            case["derived"]["n"] = "3"
+        self.assertEqual(evaluate_case_inputs(ir)["m0"]["derived.dt"], 0.09999999999999999)
+        step = rc.StepInputs(StepRules((), (Fraction(1, 10),), None), {}, {})
+        self.assertIs(rc.plan_case(ir, "m0", step, None)[0], ir)
+        ir3, plan = rc.plan_case(ir, "m0", step, "0.1")
+        self.assertEqual(plan.n_step, 3)
+        self.assertEqual(evaluate_case_inputs(ir3)["m0"]["derived.dt"], 0.1)
+
+    @staticmethod
+    def shaped_ir(shape: str) -> dict[str, Any]:
+        """The toy loop IR (m0: t 1 -> 2, 4 steps of 0.25, `dmax` 0.25) with `drive.loop`'s
+        `n_step` and `dt` bound as the corpus binds them: `inputs` / `inputs` (the sample's
+        time-update components); a `derived` alias of the count and the step an input
+        (`mixed`, 53 of the SCALE Project's 55 loops); or `derived` aliases of both (`alias`,
+        the other 2)."""
+        ir = copy.deepcopy(_Built.get("loop")[0])
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"].update(dmax=0.25, dt=0.25)
+            case["derived"] = {"dt": "inputs.dt"} if shape == "inputs" else (
+                {"n": "inputs.n_step", "dt": "inputs.dt"})
+        if shape != "inputs":
+            ir["drive"]["loop"]["n_step"] = "derived.n"
+        if shape != "alias":
+            ir["drive"]["loop"]["dt"] = "inputs.dt"
+        return ir
+
+    def test_t_end_moves_the_plan_on_each_binding_shape(self) -> None:
+        """The plan reads the overridden span before the case's own step pair is checked
+        against it, so `t_end` is overridden on a node whose loop binds both to inputs."""
+        from tools.step_rules import StepRules
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        for shape, n_key in (("inputs", "inputs.n_step"), ("mixed", "derived.n"),
+                             ("alias", "derived.n")):
+            with self.subTest(shape=shape):
+                ir = self.shaped_ir(shape)
+                for dt, n in ((None, 8), ("0.125", 16)):
+                    _ir2, payload, plan = rc.evaluate_configuration(
+                        ir, "m0", {"t_end": 3.0}, step, dt)
+                    self.assertEqual((plan.n_step, payload[n_key]), (n, n))
+                    self.assertEqual(payload["inputs.t_end"], 3.0)
+                # the base case alone is planned: another case's own pair is not asked
+                self.assertEqual(rc.plan_case(ir, "m0", step, None)[1].n_step, 4)
+                # a t_end the plan keeps the count over: the step is the plan's, not the case's
+                ir = self.shaped_ir(shape)
+                for case in ir["case"]["test_case_set"]:
+                    case["inputs"]["dmax"] = 0.3
+                _ir2, payload, plan = rc.evaluate_configuration(ir, "m0", {"t_end": 2.1}, step)
+                self.assertEqual((plan.n_step, payload[n_key]), (4, 4))
+                self.assertEqual(payload["derived.dt" if shape == "alias" else "inputs.dt"],
+                                 float(plan.dt))
+
+    def test_the_plan_reads_the_times_off_a_stand_in_loop(self) -> None:
+        """A span that is not positive is the plan's refusal, in its words (a stand-in step
+        over the span itself was refused by the evaluator as a step that is not > 0, naming
+        the stand-in)."""
+        from tools.step_rules import StepRules
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        for t_start in (2.0, 3.0):
+            with self.subTest(t_start=t_start):
+                with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    rc.evaluate_configuration(self.shaped_ir("inputs"), "m0",
+                                              {"t_start": t_start}, step)
+                self.assertIn(f"t_end 2.0 is not after t_start {t_start!r}", str(ctx.exception))
+
+    def test_the_step_inputs_bound_to_the_loop_are_not_overridden(self) -> None:
+        from tools.step_rules import StepRules
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        for path in ("dt", "n_step"):
+            with self.subTest(path=path):
+                with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    rc.evaluate_configuration(self.shaped_ir("inputs"), "m0", {path: 0.5}
+                                              if path == "dt" else {path: 2}, step)
+                self.assertIn(f"inputs.{path} is the step count or the step",
+                              str(ctx.exception))
+
+    def test_an_override_of_an_alias_of_the_step_is_refused_not_discarded(self) -> None:
+        """`derived.n: inputs.n_step`, `derived.dt: inputs.dt`: where the plan rewrites the
+        pair, an override the aliases alone read would not run, and is refused."""
+        from fractions import Fraction
+
+        from tools.step_rules import StepRules
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(self.shaped_ir("alias"), "m0",
+                                      {"dt": 0.125, "n_step": 8}, step)
+        self.assertIn("inputs.dt: the run is the same with and without it", str(ctx.exception))
+        # an alias override where the kept case's step is an ulp off the plan's: over 0.3 in
+        # three steps the case gives 0.09999999999999999, the rewritten one 0.1
+        ir = self.shaped_ir("alias")
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"].update(t_start=0.0, t_end=0.3, n_step=3)
+            case["derived"]["dt"] = "(inputs.t_end - inputs.t_start) / derived.n"
+        choices = rc.StepInputs(StepRules((), (Fraction(1, 10),), None), {}, {})
+        self.assertEqual(rc.evaluate_configuration(ir, "m0", {}, choices)[1]["derived.dt"],
+                         0.09999999999999999)
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(ir, "m0", {"n_step": 6}, choices)
+        self.assertIn("inputs.n_step: the run is the same with and without it",
+                      str(ctx.exception))
+        # an override the plan moves the step by, beside one that changes nothing
+        ir = copy.deepcopy(_Built.get("loop")[0])
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"]["dmax"] = 0.25
+            case["derived"]["dt"] = "(inputs.t_end - inputs.t_start) / inputs.n_step"
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(ir, "m0", {"dmax": 0.125, "unused": 8}, step)
+        self.assertIn("inputs.unused: the run is the same with and without it",
+                      str(ctx.exception))
+
+    def test_an_override_only_the_rewritten_count_reads_is_refused(self) -> None:
+        """The sample's chain (`n = ceil(span / derived.raw)`, `raw` reading `inputs.cfl`, which
+        the rules do not read): the plan rewrites `n` and `dt`, `raw` reaches no key of the case
+        file, and an override of `cfl` would not run."""
+        from tools.step_rules import StepRules
+        ir = copy.deepcopy(_Built.get("loop")[0])
+        ir["drive"]["loop"]["n_step"] = "derived.n"
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"].update(dmax=0.25, cfl=1.0)
+            case["derived"] = {"raw": "inputs.cfl * 0.25",
+                               "n": "ceil((inputs.t_end - inputs.t_start) / derived.raw)",
+                               "dt": "(inputs.t_end - inputs.t_start) / derived.n"}
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(ir, "m0", {"cfl": 0.5}, step)
+        self.assertIn("inputs.cfl: the run is the same with and without it", str(ctx.exception))
+        # the rules reading it, it moves the plan
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax * inputs.cfl"), {}, {})
+        self.assertEqual(rc.evaluate_configuration(ir, "m0", {"cfl": 0.5}, step)[2].n_step, 8)
+
+    def test_the_derived_entries_the_case_file_reaches(self) -> None:
+        """From each `derived.*` key of the case file, through the `derived` entries their
+        expressions read; an entry nothing reaches (a raw step the plan cut) is left out."""
+        derived = {"k": "min(inputs.a, inputs.b)", "m": "derived.k * 2", "raw": "inputs.c",
+                   "n": "derived.raw"}
+        self.assertEqual(set(rc._reached_derived(derived, {"derived.m": 1, "inputs.a": 1})),
+                         {"m", "k"})
+        self.assertEqual(rc._reached_derived(derived, {"inputs.a": 1}), {})
+
+    def test_an_override_the_plan_admits_no_step_without_is_needed(self) -> None:
+        """`t_end` read through the step it is the end of (`te = t_start + n * dt`, `dt =
+        duration / n`): once the plan rewrites the pair, `duration` is read by no name, and
+        the leave-one-out without it meets the plan's refusal, which keeps it."""
+        from tools.step_rules import StepRules
+        ir = self.shaped_ir("alias")
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"]["duration"] = 1.0
+            case["derived"] = {"n": "inputs.n_step", "dt": "inputs.duration / derived.n",
+                               "te": "inputs.t_start + derived.n * derived.dt"}
+        ir["drive"]["loop"]["t_end"] = "derived.te"
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        _ir2, payload, plan = rc.evaluate_configuration(ir, "m0", {"duration": 1.5}, step,
+                                                        "0.15")
+        self.assertEqual((plan.n_step, payload["derived.n"]), (10, 10))
+
+    def test_an_input_of_the_rules_counts_where_it_moves_the_plan(self) -> None:
+        """Through an intermediate as through `dt_max`: the override that moves the plan runs,
+        and under an explicit `dt`, which the plan takes whatever the input, it changes
+        nothing and is refused."""
+        self.certify_steps("intermediates: {m: 'inputs.dmax * 1.0'}\ndt_max: 'derived.m'\n")
+        self.assertEqual(self.run_tool({"base_case": "m0", "inputs": {"dmax": 0.125}}), 0)
+        self.assertEqual(self.case_file("out")["inputs.n_step"], 8)
+        self.assertIn("the run is the same with and without it", self.refused(
+            {"base_case": "m0", "inputs": {"dmax": 0.5}, "dt": "0.125"}, "x"))
+        # needed for the explicit step, which exceeds dt_max without it
+        self.assertEqual(self.run_tool(
+            {"base_case": "m0", "inputs": {"dmax": 0.5}, "dt": "0.5"}, "big"), 0)
+        self.assertEqual(self.case_file("big")["inputs.n_step"], 2)
+
+    def test_an_intermediate_under_dt_choices_reads_nothing(self) -> None:
+        """The plan evaluates no intermediate under `dt_choices`: an input only one of them
+        names changes nothing, and is refused as such."""
+        from fractions import Fraction
+
+        from tools.step_rules import StepRules
+        step = rc.StepInputs(StepRules((("q", "inputs.unused * 1.0"),), (Fraction(1, 4),),
+                                       None), {}, {})
+        ir = self.shaped_ir("inputs")
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(ir, "m0", {"unused": 8}, step)
+        self.assertIn("inputs.unused: the run is the same with and without it",
+                      str(ctx.exception))
+
 
 def _reap_proc(proc: subprocess.Popen) -> None:
     if proc.poll() is None:

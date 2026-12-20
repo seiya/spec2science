@@ -14,6 +14,7 @@ The configuration file (YAML)::
     inputs:                      # optional; each key a dotted path under the case's `inputs`
       grid.nx: 64
       physics.nu: 2.0e-3
+    dt: "0.001"                  # optional, a quoted decimal; only on a node with Step rules
 
 or, for a method of a physics revision (issue #865, `docs/SPEC.md` requirement 19), the
 method form, which takes no `spec_ref` (the method names the node) and no `base_case`::
@@ -23,6 +24,7 @@ method form, which takes no `spec_ref` (the method names the node) and no `base_
     method: <spec_id of a method node>
     case: <case_id>              # required only when the experiment maps more than one case
     inputs: ...                  # as above
+    dt: ...                      # as above
 
 What it does, in order (each refusal exits 2 before anything runs):
 
@@ -55,6 +57,30 @@ What it does, in order (each refusal exits 2 before anything runs):
    coordinate's `count` or `length`) and whose removal leaves the case file the same. An input
    read by name is never refused as a no-op, even where the evaluated case file does not move
    with it (a `min()` whose other branch binds).
+2a. On a node whose `controlled_spec.md` §6 states Step rules (issue #865 Part 2,
+   `docs/CONTROLLED_SPEC.md` §6), plans the overridden case's step with the host's step plan
+   (`input_resolution.resolve`), on either form: the plan lands on the case's `t_end` and on
+   the observation times of the experiments the method's `experiment_cases:` lines map the
+   base case to (the shared `tests.md` experiments block). `dt` is the explicit step; without
+   it the plan takes its default. When `dt` is given or the plan's step count is not the
+   case's or its own step no longer ends at `t_end` (an override of an input the rules
+   read, `t_end` among them), the case's
+   `drive.loop` `n_step` and `dt` are rewritten to the plan's values, in the input or the
+   `derived` entry each is bound to, before the evaluator runs (the plan reads the case
+   evaluated under a stand-in loop, so the case's own pair is not checked against an
+   overridden span); a certified case with neither overrides nor `dt` is left as it is, so
+   its case file is the certified one. Refused: whatever the plan refuses (a `dt` not among
+   `dt_choices`, above `dt_max`, or missing `t_end` or any observation time; an observation
+   outside the run; a base case the rules give no step, such as a guard case only `xfail`
+   tests target), named as the plan names it; an override of an input `drive.loop` binds
+   `n_step` or `dt` to; an override that moves neither the plan's count and step nor any key
+   of the case file, which the leave-one-out of step 2 finds — once the plan rewrites the
+   step, an input only an alias of the step or the raw step its count was computed from
+   reads is one, and so is an input only the Step rules read, under `dt` (an input the
+   case's own `derived` chain still reads, a case the plan keeps, is read by name like any
+   other, and is not refused); and `dt` on a node without Step rules. The
+   plan records which step each observation time falls on; whether the state is written at
+   that step is the stride `drive.history` binds the variable to, an input like any other.
 3. Writes `<out>/case_inputs/<base_case>.json` — the BASE's id, because a driver rendered in
    the list form stops on an id it does not know — then runs the certified binary with
    `--cases <out>/cases <base_case>` in `<out>` (the program reads the path's directory alone,
@@ -90,7 +116,9 @@ What it does, in order (each refusal exits 2 before anything runs):
    the method form the selection (`method`: the physics pin, the path and sha256 of
    `physics.md` — the revision number does not bind its content —, the method, the
    experiment and the case; null on the other form), the restart source with its
-   sha256 and step, the command, the launch environment the tool set over its own, the exit
+   sha256 and step, the step plan (`plan`: `dt` as an exact fraction, `n_step`, and the step
+   of each time it lands on; null on a node without Step rules), the command, the launch
+   environment the tool set over its own, the exit
    status, the final capture's step and the kernel's outcome, the start check, and the
    statement that the run certifies nothing. A run that did not reach its end (a non-zero
    exit, a timeout, a signal) also records `kept`: the steps of the restart points it
@@ -163,11 +191,26 @@ class MethodRequest(NamedTuple):
 
 class Configuration(NamedTuple):
     """A configuration file read: `base_case` (None on the method form until it is resolved),
-    the overrides, the file's text and the method form (None on the other)."""
+    the overrides, the file's text, the method form (None on the other) and the explicit
+    step (`dt`, a decimal string; None when absent)."""
     base_case: str | None
     overrides: dict[str, Any]
     text: str
     method: MethodRequest | None
+    dt: str | None = None
+
+
+class StepInputs(NamedTuple):
+    """What the host's step plan of a node with Step rules reads besides the case: the rules
+    (`controlled_spec.md` §6), the node's `experiment_cases:` map and the observation times of
+    its physics revision's shared experiments."""
+    rules: Any
+    mapped: dict[str, list[str]]
+    observations: dict[str, tuple[str, ...]]
+
+
+class _PlanRefused(Exception):
+    """The step plan admits no step for a configuration; the message is the plan's reason."""
 
 
 class Terminated(BaseException):
@@ -264,10 +307,10 @@ def read_configuration(path: Path) -> Configuration:
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise ConfigurationRefused(f"--config {path}: unreadable: {exc}") from None
     keys = set(doc) if isinstance(doc, dict) else None
-    if keys is not None and _METHOD_KEYS <= keys <= _METHOD_KEYS | {"case", "inputs"}:
+    if keys is not None and _METHOD_KEYS <= keys <= _METHOD_KEYS | {"case", "inputs", "dt"}:
         method: MethodRequest | None = _method_request(path, doc)
         base = None
-    elif keys is not None and "base_case" in keys and keys <= {"base_case", "inputs"}:
+    elif keys is not None and "base_case" in keys and keys <= {"base_case", "inputs", "dt"}:
         method = None
         base = doc["base_case"]
         if not isinstance(base, str) or not base.strip():
@@ -275,9 +318,9 @@ def read_configuration(path: Path) -> Configuration:
         base = base.strip()
     else:
         raise ConfigurationRefused(
-            f"--config {path}: a mapping of `base_case` and, optionally, `inputs` is expected, "
-            "or a mapping of `physics`, `experiment`, `method` and, optionally, `case` and "
-            "`inputs`; "
+            f"--config {path}: a mapping of `base_case` and, optionally, `inputs` and `dt` is "
+            "expected, or a mapping of `physics`, `experiment`, `method` and, optionally, "
+            "`case`, `inputs` and `dt`; "
             f"got {sorted(doc) if isinstance(doc, dict) else type(doc).__name__}")
     overrides = doc.get("inputs")
     if overrides is None:
@@ -301,7 +344,12 @@ def read_configuration(path: Path) -> Configuration:
             raise ConfigurationRefused(
                 f"--config {path}: inputs.{key} is {value!r}, not an integer or a finite real"
                 + hint)
-    return Configuration(base, dict(overrides), text, method)
+    dt = doc.get("dt")
+    if dt is not None and not isinstance(dt, str):
+        raise ConfigurationRefused(
+            f"--config {path}: dt is {dt!r}; write the step as a quoted decimal string "
+            "(dt: \"0.001\"), which the step plan takes exactly")
+    return Configuration(base, dict(overrides), text, method, dt)
 
 
 def _leaf(inputs: Any, dotted: str) -> tuple[dict[str, Any], str] | None:
@@ -352,15 +400,22 @@ def _with_case(ir: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, Any]
-                           ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """(the IR with the base case overridden, the base's evaluated case-file payload). Refuses
-    a base that is no case or is a continuation, the evaluator's refusals, and an override
-    that changes nothing the binary reads (leave-one-out over the payload)."""
+def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, Any],
+                           step: StepInputs | None = None, explicit_dt: str | None = None
+                           ) -> tuple[dict[str, Any], dict[str, Any], Any]:
+    """(the IR with the base case overridden, the base's evaluated case-file payload, the step
+    plan or None). Refuses a base that is no case or is a continuation, the evaluator's
+    refusals, the step plan's, and an override that changes nothing the binary reads
+    (leave-one-out over the payload).
+
+    On a node with Step rules (``step``) each set of overrides is planned on its own
+    (`plan_case`), so that an override that moves the plan's step count is not taken for a
+    no-op by the leave-one-out."""
     from tools.primary_evidence import (
         PrimaryEvidenceError,
         _cases_by_id,
         case_file_payloads,
+        drive_model,
         is_continuation,
     )
     cases = _cases_by_id(ir)
@@ -372,16 +427,57 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
             f"base_case {base!r} is a continuation case; name its base case and pass "
             "--restart-from")
     original = {**cases[base], "case_id": base}
+    if step is not None:
+        bound = planned_input_paths(ir)
+        if bound & set(overrides):
+            raise ConfigurationRefused(
+                f"inputs.{min(bound & set(overrides))} is the step count or the step "
+                "of drive.loop, and on a node with Step rules (controlled_spec.md §6) the "
+                "host's step plan sets both: give `dt`, or override an input the rules read")
 
-    def payload(chosen: dict[str, Any]) -> dict[str, Any]:
+    def planned(chosen: dict[str, Any]) -> tuple[dict[str, Any], Any]:
         ir2 = _with_case(ir, apply_overrides(original, chosen))
-        return case_file_payloads(ir2)[base]
+        if step is None:
+            return ir2, None
+        return plan_case(ir2, base, step, explicit_dt)
+
+    # On a node with Step rules, what a run of the case does is the plan's step and the case
+    # file's other keys: the step keys hold the plan's values when the case is rewritten and
+    # the case's own (an ulp off, `(t_end - t_start) / n` against the plan's exact step) when
+    # it is kept, which must not read as an effect of the override left out.
+    loop = (drive_model(ir).block.loop or {}) if step is not None else {}
+    step_keys = {f"{loop[k].kind}.{loop[k].ref}" for k in ("n_step", "dt") if k in loop}
+
+    def effect(case_file: dict[str, Any], plan: Any) -> Any:
+        if step is None:
+            return case_file
+        return (plan.n_step, plan.dt,
+                {k: v for k, v in case_file.items() if k not in step_keys})
+
+    def payload(chosen: dict[str, Any]) -> Any:
+        ir_chosen, plan_chosen = planned(chosen)
+        return effect(case_file_payloads(ir_chosen)[base], plan_chosen)
 
     try:
-        evaluated = payload(overrides)
+        ir2, plan = planned(overrides)
+        evaluated = case_file_payloads(ir2)[base]
     except PrimaryEvidenceError as exc:
         raise ConfigurationRefused(f"the evaluator refuses the configuration: {exc}") from None
-    read = read_input_paths(ir, original, evaluated)
+    except _PlanRefused as exc:
+        raise ConfigurationRefused(
+            f"the step plan of the node's Step rules (controlled_spec.md §6) refuses the "
+            f"configuration: {exc}") from None
+    # Read by name in the case as it runs. On a node with Step rules only the `derived`
+    # entries the case file reaches count: the plan's rewrite cuts the step's chain (an alias
+    # `inputs.time.dt`, a `dt_raw` its count read), and an input only such an entry reads is
+    # overwritten, which the leave-one-out finds. The inputs the Step rules read are not
+    # exempt either: an override of one counts when it moves the plan (`effect` holds the
+    # plan's count and step), and not when the plan stays (an explicit `dt`, a count `ceil`
+    # absorbs).
+    running = _cases_by_id(ir2)[base]
+    if step is not None:
+        running = {**running, "derived": _reached_derived(running.get("derived"), evaluated)}
+    read = read_input_paths(ir2, running, evaluated)
     for path in sorted(overrides):
         if path in read:
             continue
@@ -390,15 +486,159 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
         rest = {k: v for k, v in overrides.items() if k != path}
         try:
             without = payload(rest)
-        except PrimaryEvidenceError:
+        except (PrimaryEvidenceError, _PlanRefused):
             continue   # the configuration is valid only with it: it changes what is read
-        if without == evaluated:
+        if without == effect(evaluated, plan) and step is not None:
+            raise ConfigurationRefused(
+                f"inputs.{path}: the run is the same with and without it: neither the host's "
+                "step plan (the Step rules of controlled_spec.md §6, which set drive.loop's "
+                "n_step and dt) nor any key of the case file moves with it")
+        if without == effect(evaluated, plan):
             raise ConfigurationRefused(
                 f"inputs.{path}: no key of the case file is that input, no initial_state or "
                 "derived expression and no coordinate of the case reads it, and the case file "
                 "is the same with and without it: the override changes nothing the binary "
                 "reads")
-    return _with_case(ir, apply_overrides(original, overrides)), evaluated
+    return ir2, evaluated, plan
+
+
+def _reached_derived(derived: Any, payload: dict[str, Any]) -> dict[str, Any]:
+    """The entries of a case's `derived` mapping its case file reaches: each `derived.<name>`
+    key of ``payload`` and, transitively, the `derived` entries their expressions read."""
+    from tools.primary_evidence import _DERIVED, expr_names, parse_expr
+    entries = derived if isinstance(derived, dict) else {}
+    todo = [key[len(_DERIVED) + 1:] for key in payload if key.startswith(f"{_DERIVED}.")]
+    reached: dict[str, Any] = {}
+    while todo:
+        name = todo.pop()
+        if name in reached or name not in entries:
+            continue
+        reached[name] = entries[name]
+        if isinstance(entries[name], str):
+            todo.extend(r.name for r in expr_names(parse_expr(entries[name]))
+                        if r.kind == _DERIVED)
+    return reached
+
+
+def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str | None
+              ) -> tuple[dict[str, Any], Any]:
+    """(``ir`` with the base case run by the host's step plan, the plan). The plan
+    (`input_resolution.resolve`) lands on the case's `t_end` and on the observation times of
+    the experiments its `experiment_cases:` line maps it to (`case_events`), on either form of
+    the configuration. The case is rewritten only when the configuration names a `dt` or the
+    plan's step count is not the case's: `drive.loop`'s `n_step` and `dt` then become the
+    plan's values, written into the input or the `derived` entry each is bound to, so a
+    `derived` value that reads them reads the plan's. The same holds when the count is the
+    plan's but the case's own step no longer ends at its (overridden) `t_end`. A certified case without overrides is
+    left as it is (gate (u) held its count to the plan), so its case file stays the certified
+    one. Raises `_PlanRefused`, and `PrimaryEvidenceError` when the case does not evaluate."""
+    from tools.input_resolution import Refusal, case_events, resolve
+    from tools.primary_evidence import drive_model
+
+    context, n_step, dt = _plan_context(ir, base)
+    plan = resolve(step.rules, context,
+                   case_events(base, context.t_end, step.mapped, step.observations),
+                   explicit_dt)
+    if isinstance(plan, Refusal):
+        raise _PlanRefused(plan.reason)
+    # The case is kept as it is when its own pair is the plan's count and still ends at
+    # `t_end` within the evaluator's 4 ulp: an override that moves the span and keeps the
+    # count leaves the case's own `dt` off the new span.
+    closes = abs(context.t_start + n_step * dt - context.t_end) <= \
+        4 * float(np.spacing(abs(context.t_end)))
+    if explicit_dt is None and n_step == plan.n_step and closes:
+        return ir, plan
+    entry = copy.deepcopy(next(c for c in ir["case"]["test_case_set"]
+                               if isinstance(c, dict)
+                               and str(c.get("case_id", "")).strip() == base))
+    loop = drive_model(ir).block.loop or {}
+    for key, value in (("n_step", plan.n_step), ("dt", float(plan.dt))):
+        # `_plan_context` read this binding already (an input the case holds, or a `derived`
+        # entry); gate (u) refuses a `state.*` one on a node with Step rules
+        binding = loop[key]
+        if binding.kind == "inputs":
+            holder, leaf = _leaf(entry.get("inputs"), binding.ref)
+            holder[leaf] = value
+        else:
+            entry["derived"][binding.ref] = value
+    return _with_case(ir, entry), plan
+
+
+#: The prefix of the `derived` names `_plan_context` binds the loop to in its probe.
+_PROBE = "step_plan_probe_"
+
+
+def _plan_context(ir: dict[str, Any], base: str) -> tuple[Any, float, float]:
+    """(the `CaseContext` the step plan reads for ``base``, the case's own step count and
+    step), with the base case evaluated under a stand-in loop: in a copy holding the base case
+    alone, `drive.loop` runs one step of 1 from 0 to 1 (`derived` stand-ins). The plan reads
+    none of the case's own pair, and an override of `t_end` (or of an input `t_end` reads)
+    leaves that pair off the new span until the plan rewrites it, which the evaluator's loop
+    check would refuse first; a span that is not positive is the plan's to refuse, in its own
+    words. The case's times, count and step are the values of its own `drive.loop` bindings
+    in that evaluation."""
+    from tools.input_resolution import CaseContext
+    from tools.primary_evidence import (
+        _evaluate_cases,
+        coordinate_arrays,
+        drive_model,
+        resolve_input_value,
+        snapshot_schema,
+    )
+
+    loop = drive_model(ir).block.loop or {}
+    probe = copy.deepcopy(ir)
+    entry = next(c for c in probe["case"]["test_case_set"]
+                 if isinstance(c, dict) and str(c.get("case_id", "")).strip() == base)
+    probe["case"]["test_case_set"] = [entry]
+    if not isinstance(entry.get("derived"), dict):
+        entry["derived"] = {}
+    stand_in = {"n_step": 1, "dt": 1.0, "t_start": 0.0, "t_end": 1.0}
+    for key, value in stand_in.items():
+        entry["derived"][f"{_PROBE}{key}"] = value
+    probe["drive"]["loop"] = {key: f"derived.{_PROBE}{key}" for key in stand_in}
+    values = _evaluate_cases(probe)[base]
+    inputs = entry.get("inputs") if isinstance(entry.get("inputs"), dict) else {}
+
+    def host(key: str) -> float:
+        b = loop[key]
+        return float(resolve_input_value(inputs, b.ref) if b.kind == "inputs"
+                     else values.derived[b.ref])
+
+    schema = snapshot_schema(ir) or {}
+    context = CaseContext(base, inputs, values.initial,
+                          coordinate_arrays(schema, inputs, None, refusal_subject=True),
+                          host("t_start"), host("t_end"))
+    return context, host("n_step"), host("dt")
+
+
+def planned_input_paths(ir: dict[str, Any]) -> frozenset[str]:
+    """The `inputs.*` paths `drive.loop` binds its `n_step` and `dt` to: on a node with Step
+    rules the plan writes them, so an override of one would be overwritten."""
+    from tools.primary_evidence import drive_model
+    loop = drive_model(ir).block.loop or {}
+    return frozenset(loop[k].ref for k in ("n_step", "dt")
+                     if k in loop and loop[k].kind == "inputs")
+
+
+def step_inputs(repo_root: Path, spec_path: str) -> StepInputs | None:
+    """The `StepInputs` of the node at ``spec_path``; None when its `controlled_spec.md` states
+    no Step rules. A malformed block is a refusal (Compile and gate (u) refused it, and the
+    files are in the certification's keys, so a certified node has none)."""
+    from tools import physics
+    from tools.step_rules import load_step_rules
+    from tools.validate_pipeline_semantics import experiment_case_map
+
+    node = Path(repo_root) / spec_path
+    try:
+        rules = load_step_rules(node / "controlled_spec.md")
+        if rules is None:
+            return None
+        observations = physics.shared_observations(repo_root, spec_path)
+        mapped = experiment_case_map((node / "tests.md").read_text(encoding="utf-8"))
+    except (ValueError, OSError, UnicodeError) as exc:
+        raise ConfigurationRefused(f"{spec_path}: the step plan's inputs: {exc}") from None
+    return StepInputs(rules, mapped, observations)
 
 
 def read_input_paths(ir: dict[str, Any], case: dict[str, Any], payload: dict[str, Any]
@@ -493,8 +733,9 @@ class Selection:
     """The certified output a configuration runs on."""
 
     def __init__(self, node_key: str, profile: Any, ir_ref: str, pipeline_ref: str,
-                 binary_id: str, run_id: str, binary: Path) -> None:
+                 binary_id: str, run_id: str, binary: Path, spec_path: str = "") -> None:
         self.node_key = node_key
+        self.spec_path = spec_path
         self.profile = profile
         self.ir_ref = ir_ref
         self.pipeline_ref = pipeline_ref
@@ -512,7 +753,7 @@ def select_certified(repo_root: Path, spec_ref: str, target_id: str) -> Selectio
     from tools.workflow_conductor import resolve_node
 
     try:
-        node_key, _spec_path = resolve_node(repo_root, spec_ref)
+        node_key, spec_path = resolve_node(repo_root, spec_ref)
     except (ValueError, KeyError, OSError) as exc:
         raise ConfigurationRefused(f"spec_ref {spec_ref!r}: {exc}") from None
     try:
@@ -546,7 +787,7 @@ def select_certified(repo_root: Path, spec_ref: str, target_id: str) -> Selectio
             "(binary_meta.json#environment.build_site): a binary runs at the site that built it, "
             "and this version runs at the local site only")
     return Selection(node_key, profile, str(sel.ir_ref), str(sel.pipeline_ref),
-                     str(sel.binary_id), str(sel.run_id), binary)
+                     str(sel.binary_id), str(sel.run_id), binary, spec_path)
 
 
 # ----------------------------------------------------------------------------- restart
@@ -905,7 +1146,13 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
         raise ConfigurationRefused(
             f"{sel.node_key}: the certified IR declares no drive; a configuration overrides the "
             "inputs of a driven node's case")
-    ir2, payload = evaluate_configuration(ir, base, overrides)
+    step = step_inputs(repo_root, sel.spec_path)
+    if step is None and cfg.dt is not None:
+        raise ConfigurationRefused(
+            f"dt {cfg.dt!r} is given, and {sel.node_key} states no Step rules "
+            "(controlled_spec.md §6): its step is the case's, set through the inputs its "
+            "drive reads")
+    ir2, payload, plan = evaluate_configuration(ir, base, overrides, step, cfg.dt)
     binary_sha = _sha256(sel.binary)
     launch = _launch(repo_root, sel.profile)
     # the captures are written and read in the target's output format
@@ -951,8 +1198,11 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
         "target_sha256": sel.profile.sha256, "ir_ref": sel.ir_ref,
         "pipeline_ref": sel.pipeline_ref, "binary_id": sel.binary_id,
         "validate_run_id": sel.run_id, "binary": str(sel.binary), "binary_sha256": binary_sha,
-        "configuration": {"base_case": base, "inputs": overrides, "file": str(Path(config).resolve()),
-                          "text": config_text},
+        "configuration": {"base_case": base, "inputs": overrides, "dt": cfg.dt,
+                          "file": str(Path(config).resolve()), "text": config_text},
+        "plan": None if plan is None else {
+            "dt": str(plan.dt), "n_step": plan.n_step,
+            "event_steps": {str(t): k for t, k in plan.event_steps.items()}},
         "method": method, "restart": restart, "command": cmd, "launch_env": dict(sorted(launch.env.items())),
         "library_dirs": list(library_dirs),
         "cwd": str(out), "timeout_sec": timeout_sec, "started_at": _now(),
@@ -1014,9 +1264,10 @@ def main(argv: list[str] | None = None) -> int:
                          "with a configuration of the method form, whose method names the node")
     ap.add_argument("--target", required=True, help="the target profile id (spec/targets/)")
     ap.add_argument("--config", required=True, type=Path,
-                    help="YAML: base_case: <case_id>, inputs: {<dotted path>: <number>}; or "
-                         "physics: {physics_id, revision}, experiment, method, [case], "
-                         "[inputs]")
+                    help="YAML: base_case: <case_id>, inputs: {<dotted path>: <number>}, "
+                         "[dt: \"<decimal>\"]; or physics: {physics_id, revision}, experiment, "
+                         "method, [case], [inputs], [dt]. dt is the explicit step, on a node "
+                         "whose controlled_spec.md §6 states Step rules only")
     ap.add_argument("--out", required=True, type=Path,
                     help="a new or empty directory outside workspace/")
     ap.add_argument("--restart-from", type=Path, default=None,
