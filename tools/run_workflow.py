@@ -4513,7 +4513,9 @@ def _resolve_dependency_closure(
         `problem_dependency_init_not_published` (a member that publishes `__init` needs a
         composite that publishes `__init`), the last two raised before the member is visited, so its
         closure is not certified first. A `dependencies.physics` pin (issue #865) that does not
-        resolve is `physics_pin_invalid`.
+        resolve is `physics_pin_invalid`, and so is a `role:` binding of `problems:` members that
+        is not one method per role of the revision, each pinning the revision the catalog's
+        `roles:` names for its role (`physics.role_violations`).
 
     Edges come from `<spec_ref>/deps.yaml` resolved against `spec_catalog.yaml`
     via the canonical runtime helpers (`_parse_dep_entries`,
@@ -4700,11 +4702,20 @@ def _resolve_dependency_closure(
             return
         # The physics revision a method node pins (issue #865): one catalog entry whose two
         # files exist, on every visited spec for the reason above. Without it the keys of the
-        # phases its leaves are seeded the revision in have nothing to hash.
+        # phases its leaves are seeded the revision in have nothing to hash. Then the members
+        # bound to the revision's roles (Part 3): the catalog binds one method revision per
+        # role, and a member's `version_constraint` alone would admit a method rebound to
+        # another revision. The same reason, so a run without `--with-deps` is refused too
+        # (`_library_verdict`).
         try:
             physics.resolve(repo_root, spec_ref)
+            _role_violations = physics.role_violations(repo_root, spec_ref)
         except (physics.PhysicsPinError, SpecCatalogCorruption) as exc:
             error = {"reason": "physics_pin_invalid", "detail": f"{spec_ref}: {exc}"}
+            return
+        if _role_violations:
+            error = {"reason": "physics_pin_invalid",
+                     "detail": f"{spec_ref}: " + "; ".join(_role_violations)}
             return
         # The system tier, Part 1: a `problems:` entry is admitted on a `problem` only, by the
         # CATALOG's kind. On every visited spec, an already-ready member included, for the
@@ -4893,7 +4904,8 @@ def _library_verdict(repo_root: Path, spec_ref: str, target_profile: TargetProfi
     `status: "fail"` for a spec-input or configuration defect the run is refused on (exit 2):
     a declaration that is missing or malformed (`library_declaration_invalid`, on every run,
     a TestContract-only one included), a physics pin that does not resolve to one catalog
-    entry whose files exist (`physics_pin_invalid`, issue #865, on every run likewise), a
+    entry whose files exist, or a `role:` binding of its members that `physics.role_violations`
+    refuses (`physics_pin_invalid`, issue #865, on every run likewise), a
     remote site (`library_at_remote_site`), a compiler without the library capabilities
     (`library_capability_missing`), a site entry whose files do not resolve
     (`site_library_unresolved`), an unreadable `sites.yaml`, or a host without the programs
