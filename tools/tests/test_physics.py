@@ -426,9 +426,6 @@ class SpecInputTests(_Repo):
                                      ("fail", "physics_pin_invalid"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class ExperimentBlockTests(unittest.TestCase):
     """The shared `tests.md` experiments block (issue #865 Part 2): `physics.
@@ -585,3 +582,7 @@ class StepPlanGateTests(_Repo):
         self.rules("dt_max: 1\n")
         (msg,) = self.violations()
         self.assertIn("(u) controlled_spec.md §6 Step rules:", msg)
+
+
+if __name__ == "__main__":
+    unittest.main()
