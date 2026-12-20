@@ -452,6 +452,8 @@ class RoleTests(_Repo):
                f" deps_path: {_SPEC}/deps.yaml}}\n"
                "  - {spec_kind: problem, spec_id: a, spec_version: 0.1.0,"
                f" deps_path: {_ASM}/deps.yaml}}\n"
+               "  - {spec_kind: problem, spec_id: t, spec_version: 0.1.0,"
+               " deps_path: spec/problem/d/f/t/deps.yaml}\n"
                "physics:\n" + self._P1 + "  - {physics_id: c, revision: 1, physics_path: "
                "spec/physics/d/f/c/r1/physics.md, tests_path: spec/physics/d/f/c/r1/tests.md"
                + roles + "}\n")
@@ -537,6 +539,14 @@ class RoleTests(_Repo):
         self.assertIn("role 'dyn': member 'm' pins physics 'p' revision 2", error["detail"])
         verdict = run_workflow._library_verdict(self.repo, _ASM, FORTRAN_CPU, "Test_contract")
         self.assertEqual((verdict["status"], verdict["reason"]), ("fail", "physics_pin_invalid"))
+        # A closure member that is the assembly is checked too, not the target alone.
+        _write(self.repo / "spec/problem/d/f/t/deps.yaml",
+               "dependencies:\n  components: []\n  profiles: []\n  problems: [{problem_id: a}]\n")
+        with mock.patch("tools.spec_input_gates.problem_member_violation", return_value=None):
+            _ordered, error = run_workflow._resolve_dependency_closure(
+                self.repo, "spec/problem/d/f/t", None)
+        self.assertEqual(error["reason"], "physics_pin_invalid", error)
+        self.assertIn(f"{_ASM}: role 'dyn'", error["detail"])
         self.pin("{physics_id: p, revision: 1}")
         with mock.patch("tools.spec_input_gates.problem_member_violation", return_value=None):
             ordered, error = run_workflow._resolve_dependency_closure(self.repo, _ASM, None)

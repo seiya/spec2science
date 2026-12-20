@@ -4904,8 +4904,8 @@ def _library_verdict(repo_root: Path, spec_ref: str, target_profile: TargetProfi
     `status: "fail"` for a spec-input or configuration defect the run is refused on (exit 2):
     a declaration that is missing or malformed (`library_declaration_invalid`, on every run,
     a TestContract-only one included), a physics pin that does not resolve to one catalog
-    entry whose files exist, or a member bound to a role of the revision that does not pin the
-    revision the role names (`physics_pin_invalid`, issue #865, on every run likewise), a
+    entry whose files exist, or a `role:` binding of its members that `physics.role_violations`
+    refuses (`physics_pin_invalid`, issue #865, on every run likewise), a
     remote site (`library_at_remote_site`), a compiler without the library capabilities
     (`library_capability_missing`), a site entry whose files do not resolve
     (`site_library_unresolved`), an unreadable `sites.yaml`, or a host without the programs
