@@ -2716,13 +2716,13 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
     except PrimaryEvidenceError:
         loop = None
     if not loop:
-        return ["(u) controlled_spec.md §6 states Step rules, and the IR's drive declares no "
-                "loop: bind drive.loop n_step, dt, t_start and t_end"]
+        return [("(u) controlled_spec.md §6 states Step rules, and the IR's drive declares no "
+                 "loop: bind drive.loop n_step, dt, t_start and t_end")]
     in_state = sorted(k for k, b in loop.items() if b.kind == _STATE_ROOT)
     if in_state:
-        return [f"(u) drive.loop {in_state} bound to state.*: on a node with Step rules "
-                "(controlled_spec.md §6) the host plans the step, so each of n_step, dt, "
-                "t_start and t_end is an inputs.* or derived.* value of the case"]
+        return [(f"(u) drive.loop {in_state} bound to state.*: on a node with Step rules "
+                 "(controlled_spec.md §6) the host plans the step, so each of n_step, dt, "
+                 "t_start and t_end is an inputs.* or derived.* value of the case")]
     try:
         spec_ref = cs_path.resolve().parent.relative_to(Path(repo_root).resolve()).as_posix()
         observations = physics.shared_observations(repo_root, spec_ref)

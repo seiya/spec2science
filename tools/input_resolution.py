@@ -55,14 +55,12 @@ class LoopCase:
 
 
 def loop_cases(ir: Mapping[str, Any]) -> dict[str, LoopCase]:
-    """case_id -> `LoopCase` of every case of an IR whose `drive.loop` binds its four keys to
-    host data (`inputs.*` or `derived.*`), as the host evaluates the case
+    """case_id -> `LoopCase` of every case of an IR, as the host evaluates the case
     (`primary_evidence._evaluate_cases`: a continuation is its base's configuration, an
-    `xfail`-only case may carry a stand-in value). {} when the IR has no `drive.loop` or binds a
-    loop key to `state.*`. Raises `PrimaryEvidenceError` when a case does not evaluate."""
+    `xfail`-only case may carry a stand-in value). The IR's `drive.loop` binds its four keys to
+    `inputs.*` or `derived.*` (gate (u) refuses one bound to `state.*`; `drive_violations`, the
+    rest). Raises `PrimaryEvidenceError` when a case does not evaluate."""
     from tools.primary_evidence import (
-        _DERIVED,
-        LOOP_KEYS,
         _evaluate_cases,
         _evaluation_cases,
         coordinate_arrays,
@@ -71,11 +69,7 @@ def loop_cases(ir: Mapping[str, Any]) -> dict[str, LoopCase]:
         snapshot_schema,
     )
 
-    block = drive_model(ir).block
-    loop = block.loop or {}
-    if set(loop) != set(LOOP_KEYS) or any(b.kind not in ("inputs", _DERIVED)
-                                          for b in loop.values()):
-        return {}
+    loop = drive_model(ir).block.loop or {}
     schema = snapshot_schema(ir) or {}
     raw = _evaluation_cases(ir)
     out: dict[str, LoopCase] = {}

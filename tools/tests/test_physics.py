@@ -558,6 +558,7 @@ class StepPlanGateTests(_Repo):
 
     def test_the_test_contract_stage_runs_the_gate(self) -> None:
         import yaml
+
         from tools.validate_pipeline_semantics import validate_test_contract_ir_dir
         self.observe('"0.1"')
         ir_dir = self.repo / "workspace/ir/m"
