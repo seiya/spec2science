@@ -438,6 +438,10 @@ class ExperimentBlockTests(unittest.TestCase):
         self.assertEqual(physics.experiment_observations(text), {"e1": ("0.1", "0.25")})
         self.assertEqual(physics.experiment_observations("## Experiments\nprose only\n"), {})
         self.assertEqual(physics.experiment_observations("# Shared\n"), {})
+        # a YAML comment inside the block is no heading that ends the section
+        self.assertEqual(physics.experiment_observations(
+            "## Experiments\n```yaml\n# observed besides t_end\nexperiments:\n"
+            "  e1: {observe_at: [\"0.1\"]}\n```\n"), {"e1": ("0.1",)})
 
     def test_a_malformed_block_is_refused(self) -> None:
         for body, needle in (
