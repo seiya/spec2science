@@ -411,6 +411,7 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
         PrimaryEvidenceError,
         _cases_by_id,
         case_file_payloads,
+        drive_model,
         is_continuation,
     )
     cases = _cases_by_id(ir)
@@ -436,8 +437,23 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
             return ir2, None
         return plan_case(ir2, base, step, explicit_dt)
 
-    def payload(chosen: dict[str, Any]) -> dict[str, Any]:
-        return case_file_payloads(planned(chosen)[0])[base]
+    # On a node with Step rules, what a run of the case does is the plan's step and the case
+    # file's other keys: the step keys hold the plan's values when the case is rewritten and
+    # the case's own (an ulp off, `(t_end - t_start) / n` against the plan's exact step) when
+    # it is kept, which must not read as an effect of the override left out.
+    loop = drive_model(ir).block.loop or {}
+    step_keys = {f"{loop[k].kind}.{loop[k].ref}" for k in ("n_step", "dt")
+                 if step is not None and k in loop}
+
+    def effect(case_file: dict[str, Any], plan: Any) -> Any:
+        if step is None:
+            return case_file
+        return (plan.n_step, plan.dt,
+                {k: v for k, v in case_file.items() if k not in step_keys})
+
+    def payload(chosen: dict[str, Any]) -> Any:
+        ir_chosen, plan_chosen = planned(chosen)
+        return effect(case_file_payloads(ir_chosen)[base], plan_chosen)
 
     try:
         ir2, plan = planned(overrides)
@@ -460,12 +476,9 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
         rest = {k: v for k, v in overrides.items() if k != path}
         try:
             without = payload(rest)
-        except PrimaryEvidenceError:
-            # the configuration is valid only with it: it changes what is read. (The step plan
-            # reads no input outside `read`, so leaving out an override outside it does not
-            # change the plan's answer.)
-            continue
-        if without == evaluated:
+        except (PrimaryEvidenceError, _PlanRefused):
+            continue   # the configuration is valid only with it: it changes what is read
+        if without == effect(evaluated, plan):
             raise ConfigurationRefused(
                 f"inputs.{path}: no key of the case file is that input, no initial_state or "
                 "derived expression and no coordinate of the case reads it, and the case file "
