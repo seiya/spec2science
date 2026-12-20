@@ -58,7 +58,7 @@ specs:
 
   - spec_kind: problem
     spec_id: shallow_water2d_rusanov_p0_ssprk2
-    spec_version: 0.1.0
+    spec_version: 0.1.1
     status: controlled_draft
     domain: dynamics
     family: shallow_water
@@ -69,7 +69,7 @@ specs:
 
   - spec_kind: problem
     spec_id: shallow_water2d_rusanov_p0_rk4
-    spec_version: 0.1.0
+    spec_version: 0.1.1
     status: controlled_draft
     domain: dynamics
     family: shallow_water

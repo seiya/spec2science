@@ -1,9 +1,9 @@
 schema_version: '1.0'
 meta:
-  node_key: problem/shallow_water2d_rusanov_p0_rk4@0.1.0
+  node_key: problem/shallow_water2d_rusanov_p0_rk4@0.1.1
   spec_kind: problem
   spec_id: shallow_water2d_rusanov_p0_rk4
-  spec_version: 0.1.0
+  spec_version: 0.1.1
   source_refs:
     controlled_spec: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/controlled_spec.md
     tests: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/tests.md
@@ -20,13 +20,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 45
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -47,7 +47,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -87,7 +87,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_ref_n064_sx000_sy000_dts100
@@ -100,13 +100,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 90
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -127,7 +127,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -167,7 +167,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_ref_n064_sx000_sy000_dts100_axis
@@ -180,13 +180,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_y
@@ -207,7 +207,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (y / inputs.grid.L_y
         - inputs.initial.shift_y_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -247,7 +247,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_ref_n064_sx000_sy000_dts100_half
@@ -260,13 +260,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 0.5
       history:
         every: 179
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 0.5
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -287,7 +287,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -327,7 +327,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_ref_n064_sx000_sy000_dts100_tend500
@@ -340,13 +340,13 @@ case:
       time:
         t_start: 0.0
         t_end: 5.0
+        dt_scale: 1.0
       history:
         every: 2230
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -367,7 +367,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -407,7 +407,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_ref_n064_sx000_sy000_dts100_xmir
@@ -420,13 +420,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -447,7 +447,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -487,7 +487,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_ref_n064_sx000_sy000_dts100_ymir
@@ -500,13 +500,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -527,7 +527,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -567,7 +567,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_ref_n128_sx000_sy000_dts100
@@ -580,13 +580,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 179
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -607,7 +607,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -647,7 +647,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_ref_n256_sx000_sy000_dts100
@@ -660,13 +660,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 357
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -687,7 +687,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -727,7 +727,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_lake_n064_sx000_sy000_dts100
@@ -740,13 +740,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: lake_at_rest
@@ -766,7 +766,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x
         - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
@@ -794,7 +794,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_lake_n064_sx000_sy000_dts100_edge
@@ -807,13 +807,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: lake_at_rest
@@ -833,7 +833,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x
         - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
@@ -861,7 +861,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_lake_n064_sx000_sy000_dts100_rect
@@ -874,13 +874,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 112
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: lake_at_rest
@@ -900,7 +900,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x
         - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
@@ -928,7 +928,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_resp_n064_sx000_sy000_dts100
@@ -941,13 +941,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: oblique_mode
@@ -967,7 +967,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
@@ -997,8 +997,8 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
-      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      n_step: 2 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 2)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n032_sx000_sy000_dts100
     inputs:
@@ -1010,13 +1010,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 45
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1035,7 +1035,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1051,7 +1051,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n064_sx000_sy000_dts100
@@ -1064,13 +1064,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1089,7 +1089,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1105,7 +1105,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n064_sx000_sy000_dts100_rect
@@ -1118,13 +1118,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 112
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1143,7 +1143,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1159,7 +1159,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n064_sx000_sy000_dts100_rectt
@@ -1172,13 +1172,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 112
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_y
@@ -1197,7 +1197,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (y / inputs.grid.L_y
         - inputs.initial.shift_y_fraction))
@@ -1213,7 +1213,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n064_sx000_sy000_dts100_recty
@@ -1226,13 +1226,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 112
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_y
@@ -1251,7 +1251,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (y / inputs.grid.L_y
         - inputs.initial.shift_y_fraction))
@@ -1267,7 +1267,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n064_sx000_sy000_dts100_rectymir
@@ -1280,13 +1280,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 112
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_y
@@ -1305,7 +1305,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (y / inputs.grid.L_y
         - inputs.initial.shift_y_fraction))
@@ -1321,7 +1321,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n064_sx000_sy000_dts100_xmir
@@ -1334,13 +1334,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1359,7 +1359,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1375,7 +1375,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n128_sx000_sy000_dts100
@@ -1388,13 +1388,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 179
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1413,7 +1413,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1429,7 +1429,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_sym_n064_sx000_sy000_dts100
@@ -1442,13 +1442,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: oblique_mode
@@ -1466,7 +1466,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
@@ -1479,7 +1479,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_sym_n064_sx012_sy025_dts100
@@ -1492,13 +1492,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: oblique_mode
@@ -1516,7 +1516,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
@@ -1529,7 +1529,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_sym_n064_sx025_sy012_dts100
@@ -1542,13 +1542,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: oblique_mode
@@ -1566,7 +1566,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
@@ -1579,7 +1579,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_guard_n032_sx000_sy000_dts240
@@ -1592,13 +1592,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 2.4
       history:
         every: 19
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 2.4
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1617,7 +1617,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1633,7 +1633,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_dry_n032_sx000_sy000_dts500
@@ -1646,13 +1646,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 5.0
       history:
         every: 9
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 5.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1673,7 +1673,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -1713,7 +1713,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n032_sx000_sy000_dts100_dtneg
@@ -1726,13 +1726,13 @@ case:
       time:
         t_start: 0.0
         t_end: -0.2
+        dt_scale: -1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: -1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1751,7 +1751,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1767,7 +1767,7 @@ case:
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
         / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n032_sx000_sy000_dts100_nx001
@@ -1780,13 +1780,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1805,7 +1805,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1819,7 +1819,7 @@ case:
       dx: inputs.grid.L_x / inputs.grid.nx
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: sqrt(inputs.constants.g * inputs.constants.H_0) * (1.0 / derived.dx + 1.0 / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n032_sx000_sy000_dts100_ny001
@@ -1832,13 +1832,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1857,7 +1857,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1871,7 +1871,7 @@ case:
       dx: inputs.grid.L_x / inputs.grid.nx
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: sqrt(inputs.constants.g * inputs.constants.H_0) * (1.0 / derived.dx + 1.0 / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_ref_n064_sx000_sy000_dts100_cont
@@ -1884,13 +1884,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 90
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1911,13 +1911,13 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     derived:
       dx: inputs.grid.L_x / inputs.grid.nx
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
     restart:
@@ -2031,7 +2031,7 @@ case:
       judged_by: errors.restricted.* and convergence.restricted.* against coarsen()
         of the n256 final state, read at the n256 case
 dependency:
-  node_key: problem/shallow_water2d_rusanov_p0_rk4@0.1.0
+  node_key: problem/shallow_water2d_rusanov_p0_rk4@0.1.1
   direct_deps:
   - node_key: component/dynamics_shallow_water_boundary_2d_periodic_copy@0.2.1
     kind: component
@@ -2078,7 +2078,7 @@ io_contract:
   - name: dt_scale
     shape_expr: scalar
     evidence_ref: spec.ir.yaml
-    description: 'case inputs.dt_rule.dt_scale: multiplies cfl_target/lam0 in rule
+    description: 'case inputs.time.dt_scale: multiplies cfl_target/lam0 in rule
       dt_rule'
   - name: cfl_target
     shape_expr: scalar

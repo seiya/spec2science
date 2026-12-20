@@ -50,7 +50,8 @@ ASSEMBLED_SPEC_PREAMBLE = (
 ASSEMBLED_TESTS_PREAMBLE = (
     "This document is assembled by the host from two files. The first part holds the "
     "experiments and comparisons every method of the physics revision shares; the second "
-    "part is this method's own test profile, the only one whose lines the host reads. A host "
+    "part is this method's own test profile. Of the first part the host reads one block alone, "
+    "the experiments' observation times; every other line it reads is in the second part. A host "
     "finding that names a `tests.md` line counts the lines of the second part alone: its line "
     "1 is the line right below the heading that opens with `# Method`.")
 

@@ -9,6 +9,13 @@ This profile names the experiments every method of this revision runs and the co
 ## Experiments
 Every experiment runs on the periodic domain of `physics.md` with `g=9.81`, `H_0=1.0`, $t_{start}=0$ and $t_{end}=0.2$, and uses the small amplitude $\eta_0=1.0\times10^{-3}$ and the linear gravity-wave speed $c_0=\sqrt{gH_0}$. The resolution and the time step are a method's choice and are no part of an experiment.
 
+One experiment is observed before its $t_{end}$ as well, and the block below gives the time; a method's case that runs it steps onto that time, with no interpolation:
+
+```yaml
+experiments:
+  cone_oblique_mode: {observe_at: ["0.1"]}
+```
+
 **Experiment `flat_linear_wave_x`.** `L_x=L_y=1.0`, `topography_profile=flat`, and the linear gravity wave travelling toward increasing `x`:
 $$
 \eta(x,y,0)=H_0+\eta_0\sin\left(\frac{2\pi x}{L_x}\right),\quad
@@ -21,7 +28,7 @@ Observed: `h`, `hu`, `hv` at $t_{end}$, the total mass and the two total momenta
 
 **Experiment `cone_lake_at_rest`.** `L_x=L_y=1.0`, `topography_profile=williamson_tc5_cone` at its default centre, $\eta=H_0$, $h=H_0-z_b$, $hu=hv=0$. Observed: `eta`, `u`, `v` over the run, the total mass.
 
-**Experiment `cone_oblique_mode`.** `L_x=L_y=1.0`, `topography_profile=williamson_tc5_cone` at its default centre, $\eta(x,y,0)=H_0+\eta_0\sin\left(2\pi(x/L_x+y/L_y)\right)$, $h=\eta-z_b$, $hu=hv=0$. Observed: the total mass, the two total momenta at $t_{end}$, the minimum depth over the run.
+**Experiment `cone_oblique_mode`.** `L_x=L_y=1.0`, `topography_profile=williamson_tc5_cone` at its default centre, $\eta(x,y,0)=H_0+\eta_0\sin\left(2\pi(x/L_x+y/L_y)\right)$, $h=\eta-z_b$, $hu=hv=0$. Observed: the total mass, the state `h`, `hu`, `hv` and the two total momenta at $t=0.1$ and at $t_{end}$, the minimum depth over the run.
 
 ## Comparisons
 These hold for the solution of `physics.md`, and so for a method that converges to it. A method realises each it can with its own cases and states the tolerance a discretization of its kind owes.
