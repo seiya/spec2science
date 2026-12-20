@@ -189,7 +189,8 @@ def experiment_observations(text: str) -> dict[str, tuple[str, ...]]:
 
     An experiment observed at its `t_end` alone is not listed. No section, or a section with no
     fenced block: {}. Raises `ExperimentBlockError` when the section holds more than one block,
-    or the block is not that mapping."""
+    or the block is not that mapping, or a time is no decimal string (which `Fraction` would
+    misread or refuse). Other keys are not refused: the block is the operator's."""
     from tools.step_rules import DECIMAL
 
     section: list[str] | None = None
@@ -217,21 +218,19 @@ def experiment_observations(text: str) -> dict[str, tuple[str, ...]]:
     except yaml.YAMLError as exc:
         raise ExperimentBlockError(f"the experiments block is not YAML ({str(exc)[:200]})") \
             from None
-    experiments = doc.get("experiments") if isinstance(doc, dict) and set(doc) == {
-        "experiments"} else None
+    experiments = doc.get("experiments") if isinstance(doc, dict) else None
     if not isinstance(experiments, dict):
         raise ExperimentBlockError(
             "the experiments block is not one mapping `experiments: {<experiment_id>: "
             "{observe_at: [<decimal>, ...]}}`")
     out: dict[str, tuple[str, ...]] = {}
     for name, entry in experiments.items():
-        times = entry.get("observe_at") if isinstance(entry, dict) and set(entry) == {
-            "observe_at"} else None
-        if not (isinstance(name, str) and isinstance(times, list) and times and all(
+        times = entry.get("observe_at") if isinstance(entry, dict) else None
+        if not (isinstance(times, list) and all(
                 isinstance(t, str) and DECIMAL.match(t.strip()) for t in times)):
             raise ExperimentBlockError(
-                f"experiments.{name}: not `{{observe_at: [<decimal>, ...]}}`, a non-empty list "
-                "of decimal strings")
+                f"experiments.{name}: not `{{observe_at: [<decimal>, ...]}}`, a list of decimal "
+                "strings")
         out[name] = tuple(t.strip() for t in times)
     return out
 
