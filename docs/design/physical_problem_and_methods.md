@@ -1,6 +1,6 @@
 # One physical problem with several numerical methods
 
-Status: **proposed; Part 1 implemented and accepted** ([issue #865](https://github.com/seiya/spec2science/issues/865)). The specification split is implemented: a physics revision in the catalog, a `method` node that pins it, the two test profiles, the seeds and the keys (`docs/SPEC.md` requirement 19), and the selection of a method for an experiment by the configuration tool at the local site (`docs/RUNBOOK.md` §3-2), which records the physics pin and asks no cross-target readiness. The sample carries the first split, physics `shallow_water2d` revision 1 with an `SSPRK2` and an `RK4` method, both certified on one target. Target-specific public interfaces and the rest of this note are unimplemented; the issue holds the Parts and their order.
+Status: **proposed; Part 1 implemented and accepted; Part 2 in progress** ([issue #865](https://github.com/seiya/spec2science/issues/865)). The specification split is implemented: a physics revision in the catalog, a `method` node that pins it, the two test profiles, the seeds and the keys (`docs/SPEC.md` requirement 19), and the selection of a method for an experiment by the configuration tool at the local site (`docs/RUNBOOK.md` §3-2), which records the physics pin and asks no cross-target readiness. The sample carries the first split, physics `shallow_water2d` revision 1 with an `SSPRK2` and an `RK4` method, both certified on one target. Part 2 adds the method's step rules (`docs/CONTROLLED_SPEC.md` §6), which `Compile` checks, and the host's step plan (`tools/input_resolution.py`). Target-specific public interfaces and the rest of this note are unimplemented; the issue holds the Parts and their order.
 
 ## Scope
 
@@ -72,7 +72,7 @@ Extend the [existing derivation keys](../../tools/orchestration_runtime.py) as f
 
 | Stage | Inputs and decision |
 |---|---|
-| `Compile` | Read both specifications and the `deps.yaml` binding. Publish logical operations and the method's structured rules for inputs, step planning, exchanges, observations, rounding and interpolation in [`interface.yaml`](../workflow/phases/phase_01_compile.md). |
+| `Compile` | Read the method's specification and the `deps.yaml` binding. Publish logical operations in [`interface.yaml`](../workflow/phases/phase_01_compile.md). Check the form of the method's structured step rules (the `Step rules` subsection of `controlled_spec.md` §6, [`docs/CONTROLLED_SPEC.md`](../CONTROLLED_SPEC.md)) and refuse a malformed one; the rules are not copied into `interface.yaml`, and their readers take them from `controlled_spec.md`, whose bytes are in every later key. |
 | `TestContract` | Bind `drive` and captures to logical fields. Use both test profiles, resolved rules and available applicability decisions. Include the inputs for decisions that depend on initialization. Produce one target-independent contract per method. |
 | `Generate` and `SourceReview` | Bind the node's public mapping, direct dependencies' mappings and requested implementation choices throughout the dependency graph. Review also uses both profiles and final applicability decisions. |
 | `Build` | Include the driver hash, public mappings and selected `Generate` output hashes of the node and all linked implementations. |
@@ -90,11 +90,11 @@ The operator specifies a physics revision, experiment, method or role choice, an
 
 ### Keeping the experiment fixed
 
-For test applicability, validation and production, the host uses one input resolution procedure based on the rules in `interface.yaml`. Resolve grid, initialization, step plan, exchanges and observations together. Honor explicit settings. Where choices remain, the method must specify how to find a feasible combination or establish that none exists. A failed default alone cannot establish incompatibility.
+For test applicability, validation and production, the host uses one input resolution procedure ([`tools/input_resolution.py`](../../tools/input_resolution.py)) based on the method's step rules. Resolve grid, initialization, step plan, exchanges and observations together. Honor explicit settings. Where choices remain, the method must specify how to find a feasible combination or establish that none exists. A failed default alone cannot establish incompatibility.
 
 Use the [fixed-step driver](../workflow/phases/phase_01_test_contract_ir_schema.md). By the end of initialization, require the prescribed step size and count and a schedule covering every observation and exchange. Check both plan values even when several plans reach the same times. The method defines reproducible rounding at stability boundaries, each process's initial call and interval, and any permitted overrides.
 
-Resolve decimal times and subdivisions as exact ratios. Assign events to steps or prescribed interpolation intervals before rounding. For an observation at $t$ in $[t_i,t_{i+1}]$, compute $(t-t_i)/(t_{i+1}-t_i)$ before rounding the position. Distinct requests can share a stored time. Use the method's time calculation and rounding for all records, including checkpoints.
+Resolve decimal times and subdivisions as exact ratios. Assign events to steps before rounding: every event lands on a step, and no observation is interpolated. Interpolation is not provided while no method requires it; a method that requires it extends the step rules with an interpolation rule, and for an observation at $t$ in $[t_i,t_{i+1}]$ that rule computes $(t-t_i)/(t_{i+1}-t_i)$ before rounding the position. Distinct requests can share a stored time. Use the method's time calculation and rounding for all records, including checkpoints.
 
 Record the selected build, physics and method revisions, choices by role, resolved inputs and schedules. In `Validate` and production, the host compares them with actual execution.
 
@@ -123,17 +123,11 @@ For methods using the split specification, the resolved schedule replaces the [r
 
 ### Shared and method-specific tests
 
-The shared profile identifies each physical behavior, experiment, comparison, conditions of applicability and relations between cases in host-readable form. The host resolves the comparison as a whole before `TestContract` lookup wherever possible. Retain cases that depend on initialization. During verification the host evaluates the independent projection supplied by `TestContract.generate`, checks admissibility and any resulting step plan, and publishes final decisions.
+The shared profile identifies each physical behavior, experiment, comparison, conditions of applicability and relations between cases. Its experiments, comparisons, applicability and relations are prose; the one host-readable part is the observation times of each experiment, which become events of the step plan of every case a method maps the experiment to (`experiment_cases:`, `docs/TESTS.md`). Retain cases that depend on initialization. During verification the host evaluates the independent projection supplied by `TestContract.generate` and checks that the step count of each certified case is the one the step rules give.
 
-| Condition | Required evidence |
-|---|---|
-| A complete set is feasible | Require all cases, mappings and bounds. Check resolved physical inputs, transformations, observables and times against the shared experiment. Correct an invalid mapping if another works. |
-| An individual request is unsupported | Include the request, expected reason and a supported control in the contract. Exercise the production input resolution with the candidate build. Check both rejection and control acceptance. |
-| Requests are individually feasible but no combination meets the relations | Record the incompatible relation. Keep individual requests valid. For example, grids of $64$ and $128$ cells cannot supply three levels at a ratio of two. |
+Keep standalone comparisons on supported cases. A conditional comparison may be inapplicable with a reason stated in the method's profile. Missing rules, an infeasible unconditional comparison or an untested physical behavior in the claimed scope block certification. [TestContract.verify](../workflow/phases/phase_01_test_contract_verify.md) reviews the coverage of the shared profile by the method's and the scientific interpretation.
 
-In Part 1 the shared profile is prose and the host resolves none of it: a method maps each experiment it runs to its cases (`experiment_cases:`, `docs/TESTS.md`), and the host-readable form and the coverage check below arrive with Part 2.
-
-Keep standalone comparisons on supported cases. A conditional comparison may be inapplicable with a recorded reason. Missing rules, an infeasible unconditional comparison or an untested physical behavior in the claimed scope block certification. The host checks [coverage](../../tools/validate_pipeline_semantics.py) against both profiles. [TestContract.verify](../workflow/phases/phase_01_test_contract_verify.md) reviews the scientific interpretation.
+The host does not check that coverage, record the evidence of an unsupported request or record an incompatible relation between requests. Both profiles are written by the operator, and the host already holds the IR's test identifiers equal to the method profile's. A static incompatibility is the input resolution's refusal, a deterministic computation of the host. An initialization-dependent refusal is an `xfail` test of the guard that refuses it ([`docs/TESTS.md`](../TESTS.md)). None of the three moves a leaf closer to reporting its task done.
 
 Reject static incompatibilities before launch. For initialization-dependent requests, require the prescribed refusal and zero steps for an inadmissible projection. If only the resulting schedule fails, require successful initialization and rejection before advancing. A missing certificate cannot satisfy a refusal test. Exercise reachable [operation guards](../TESTS.md#coverage-rules-per-spec_kind) separately, including through production callers.
 

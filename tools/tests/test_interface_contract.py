@@ -151,6 +151,21 @@ class ComposeInterfaceTests(unittest.TestCase):
         self.assertIn("§5.1 omits a signature for §5 operation_id 'top_node__x'",
                       str(ctx.exception))
 
+    def test_step_rules_are_checked_and_composed_into_nothing(self) -> None:
+        """Issue #865 Part 2: a well-formed §6 Step rules subsection leaves the interface as it
+        is; a malformed one stops Compile."""
+        before = self._compose()
+        path = self.root / _DIR / "controlled_spec.md"
+        path.write_text(path.read_text(encoding="utf-8") + (
+            "\n## 6. Model parameters\n\n### 6.2 Step rules\n\n"
+            "```yaml\ndt_choices: [\"2\", \"1\"]\n```\n"), encoding="utf-8")
+        self.assertEqual(self._compose(), before)
+        self._edit("top_node", 'dt_choices: ["2", "1"]', 'dt_choices: ["2"]\ndt_max: "1"')
+        with self.assertRaises(InterfaceError) as ctx:
+            self._compose()
+        self.assertIn(f"{_DIR}/controlled_spec.md §6 Step rules: exactly one of dt_choices "
+                      "and dt_max", str(ctx.exception))
+
     def test_a_dependency_that_publishes_no_operation_is_refused(self) -> None:
         self._edit("dep_a", "dep_a__", "other__")
         with self.assertRaises(InterfaceError) as ctx:

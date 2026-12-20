@@ -74,6 +74,11 @@ Place **0. Meta information** at the top. The subsequent sections are fixed per 
 6. **Model parameters and the runtime input contract**
 - Required statement: state the fixed / variable physical constants, units, and default values.
 - Required statement: enumerate the runtime input contract (initial conditions, end time, step rules, etc.).
+- Optional: a subsection `### 6.<n> Step rules` (any number; the host finds it by its title) holding exactly one fenced YAML block, the rule the host chooses a case's time step by ([issue #865](https://github.com/seiya/spec2science/issues/865) Part 2). Its keys:
+  - `intermediates` (optional): named expressions, in order, each read by a later one as `derived.<name>`.
+  - exactly one of `dt_choices`, a non-empty list of positive decimal strings (the first is the default, and the list is the order of preference), and `dt_max`, an expression giving the largest admitted step.
+
+  An expression has the grammar of the IR's `derived` entries (`docs/workflow/phases/phase_01_test_contract_ir_schema.md`) and reads `inputs.*`, a coordinate, a constant, `initial.<v>` and an earlier intermediate; a case's own `derived` entries are not visible to it. Each `inputs.<path>` it names is the path of that input in the IR's cases: the method's `tests.md` states the same path. The step runs from the case's `drive.loop` `t_start` to its `t_end`, and it must land on `t_end` and on every event time of the case, with no interpolation. From `dt_choices` the host takes the first value that lands on every event; from `dt_max` the least step count, no fewer than $\lceil (t_{end}-t_{start})/dt_{max}\rceil$, at which every event lands, with `dt_max` evaluated in float64 and taken exactly. An explicit `dt` is accepted only when it is one of `dt_choices`, or at most `dt_max`, and lands on every event; it is refused otherwise and never replaced by another value. `Compile` checks the block's form and refuses a malformed one; it writes nothing of it into `interface.yaml`. The resolver is `tools/input_resolution.py`.
 
 7. **Prohibitions**
 - Required statement: state the unsupported features, the prohibition of implicit completion, and the handling of undefined parameters in prose.
