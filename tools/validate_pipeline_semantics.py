@@ -2739,14 +2739,19 @@ def _step_plan_violations(repo_root: Path, ir: dict, tests_path: Path) -> list[s
         return [(f"(u) drive.loop {in_state} bound to state.*: on a node with Step rules "
                  "(controlled_spec.md §6) the host plans the step, so each of n_step, dt, "
                  "t_start and t_end is an inputs.* or derived.* value of the case")]
+    # the inputs the plan writes (`drive.loop`'s count and step): an interval bound to one
+    # is the step itself, which the plan would always land on
+    planned = {loop[k].ref for k in ("n_step", "dt") if k in loop and loop[k].kind == "inputs"}
     unbound = [(e.id, e.argument, entry.loc) for e in exchanges if e.argument is not None
                for entry in block.step
-               if (b := entry.arguments.get(e.argument)) is None or b.kind != "inputs"]
+               if (b := entry.arguments.get(e.argument)) is None or b.kind != "inputs"
+               or b.ref in planned]
     if unbound:
         return [(f"(u) {loc}: the {arg} argument is the interval of exchange {eid!r} "
                  "(controlled_spec.md §6 Exchanges), which the step plan reads before it "
                  f"chooses the step: bind it to the case input holding the interval, "
-                 f"`{arg}: inputs.<path>`, the path the method's tests.md §3 states")
+                 f"`{arg}: inputs.<path>`, the path the method's tests.md §3 states (not "
+                 "the input drive.loop binds n_step or dt to)")
                 for eid, arg, loc in unbound]
     try:
         spec_ref = cs_path.resolve().parent.relative_to(Path(repo_root).resolve()).as_posix()
