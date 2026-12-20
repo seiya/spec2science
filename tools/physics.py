@@ -228,6 +228,9 @@ def role_violations(repo_root: Path, spec_ref: str) -> list[str]:
         elif role in members:
             out.append(f"role {role!r} is bound to both {members[role]!r} and {member!r}")
         elif member in members.values():
+            # Refused even where both roles name the revision the member pins: one code serving
+            # two roles shares its `__init` state between them, and which role a call is for is
+            # not identified (issue #865 Part 3 decided against building that identification).
             out.append(f"member {member!r} is bound to two roles")
         else:
             members[role] = member

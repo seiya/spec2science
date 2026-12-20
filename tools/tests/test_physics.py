@@ -472,6 +472,11 @@ class RoleTests(_Repo):
         self.members("[{problem_id: m}]")
         self.assertEqual(physics.role_violations(self.repo, _ASM), [])
 
+    def test_a_member_without_a_role_beside_a_bound_one_is_not_checked(self) -> None:
+        """`a` (no `role:`) pins `c`, not the role's revision; only `m` is compared."""
+        self.members("[{problem_id: m, role: dyn}, {problem_id: a}]")
+        self.assertEqual(physics.role_violations(self.repo, _ASM), [])
+
     def test_a_role_needs_a_pin_whose_revision_declares_roles(self) -> None:
         self.members("[{problem_id: m, role: dyn}]", pin=None)
         self.assertRegex(physics.role_violations(self.repo, _ASM)[0], "pins no physics")
