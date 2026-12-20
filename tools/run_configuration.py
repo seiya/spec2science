@@ -3,7 +3,7 @@
 Part 2): a certified case as the base, with some of its numeric `inputs` overridden.
 
   python3 tools/run_configuration.py [<spec_ref>] --target <target_id> --config <file>
-      --out <dir> [--restart-from <capture>] [--timeout-sec <N>]
+      --out <dir> [--restart-from <capture> | --switch-from <dir>] [--timeout-sec <N>]
 
 Operator-only. The workflow never invokes it, no leaf runs, and no verdict is reached: a run
 of this tool is NOT a certification of its configuration, and its `run_record.json` says so.
@@ -32,13 +32,26 @@ What it does, in order (each refusal exits 2 before anything runs):
    physics revision (`dependencies.physics`, resolved against the catalog as a run of the
    workflow resolves it), and the base case is the case its `tests.md` maps the experiment to
    (`experiment_cases:`), or the named `case` among the cases it maps. Refused: a method
-   that pins no revision or another one, an experiment it maps no case to, a `case` it does
-   not map the experiment to, and no `case` where it maps more than one. The pin, the
+   that pins no revision or another one, a method whose `problems:` members bound to roles
+   (`role:`) do not match its revision's `roles:` in the catalog (`physics.role_violations`,
+   the reasons a spec-input check gives as `physics_pin_invalid`), an experiment it maps no
+   case to, a `case` it does not map the experiment to, and no `case` where it maps more than
+   one. The pin, the
    method's `tests.md` and `physics.md` are what the certification selected in step 1 was
    keyed on (`deps.yaml` and `tests.md` are in TestContract's key, `physics.md` in
    TestContract's, Generate's and SourceReview's, and selecting a Validate output selects each
    phase above it under its current key), so a file edited since leaves the method with no
    certified output, refused there.
+0a. `--switch-from <dir>` (method form only, not with `--restart-from`) checks that this
+   configuration is the method-form run of this tool recorded in `<dir>` with one role's method
+   replaced; it carries nothing over. First, before step 1 (the method's files decide it,
+   `check_switch_files`): the same physics revision (its `physics.md` bytes included) and
+   experiment, the same roles with exactly one bound to another member, the same other direct
+   dependencies (`couplings`), and the same exchanges in the same order, each with the same
+   keys but `argument` and equal values. Then, after step 2 and before anything is written
+   (`check_switch_intervals`): each exchange's interval in seconds, as the evaluated case holds
+   it (None for an exchange without an argument), is the earlier run's; its step count is not
+   compared. A difference refuses the run as unavailable and names the first item that differs.
 1. Resolves the node's certified `Validate` output on the target with the workflow's own
    resolver (`DerivationResolver.select(node_key, "validate")`) and refuses when there is none,
    naming the resolver's reason. It does not fall back to "the latest passed pipeline". The
@@ -119,7 +132,11 @@ What it does, in order (each refusal exits 2 before anything runs):
    `physics.md` — the revision number does not bind its content —, the method, the
    experiment and the case; null on the other form), the restart source with its
    sha256 and step, the step plan (`plan`: `dt` as an exact fraction, `n_step`, and the step
-   of each time it lands on; null on a node without Step rules), the command, the launch
+   of each time it lands on; null on a node without Step rules), on the method form the
+   method's `couplings` (`roles`, `components`, and `exchanges` with each interval as an exact
+   fraction and its step count under this run's step; null on the other form), the switch
+   source (`switch_from`: the earlier run, its node key and its roles; null without
+   `--switch-from`), the command, the launch
    environment the tool set over its own, the exit
    status, the final capture's step and the kernel's outcome, the start check, and the
    statement that the run certifies nothing. A run that did not reach its end (a non-zero
@@ -708,6 +725,14 @@ def resolve_method(repo_root: Path, req: MethodRequest) -> tuple[str, str, dict[
             f"method {req.method!r} solves physics {pin.physics_id!r} revision {pin.revision} "
             f"(its deps.yaml), not the requested {req.physics_id!r} revision {req.revision}: "
             "a method is selected for the revision it pins")
+    try:
+        unbound = physics.role_violations(repo_root, spec_ref)
+    except (physics.PhysicsPinError, SpecCatalogCorruption) as exc:
+        raise ConfigurationRefused(f"method {req.method!r}: {exc}") from None
+    if unbound:
+        raise ConfigurationRefused(
+            f"method {req.method!r}: its `role:` bindings do not match its physics revision's "
+            f"`roles:` (spec_catalog.yaml): {'; '.join(unbound)}")
     tests = Path(repo_root) / spec_ref / "tests.md"
     try:
         mapped = experiment_case_map(tests.read_text(encoding="utf-8"))
@@ -742,6 +767,147 @@ def resolve_method(repo_root: Path, req: MethodRequest) -> tuple[str, str, dict[
     # The method's spec_id, not its directory: the selection resolves the same catalog entry
     # (a directory is resolved by its name, which need not be the spec_id).
     return req.method, case, record
+
+
+def couplings(repo_root: Path, spec_ref: str) -> dict[str, Any]:
+    """What a switch (`--switch-from`) compares of a method, from its files as the selection's
+    key reads them: ``roles``, each `problems:` member bound to a role as its node key
+    (`kind/spec_id@version`, the version the dependency closure resolves); ``components``,
+    the node keys of its other direct dependencies, sorted; ``exchanges``, its
+    `controlled_spec.md` §6 Exchanges in order, each its ``id`` and its ``keys`` other than
+    `id` and `argument` (the argument is the node's own dummy name, and the interval it holds
+    is compared after the case is evaluated, `exchange_intervals`)."""
+    from tools.orchestration_runtime import (
+        DerivationInputsUnresolvable,
+        _component_direct_deps,
+        _derived_closure_graph,
+        _read_deps_yaml,
+    )
+    from tools.step_rules import load_exchanges
+    from tools.workflow_conductor import resolve_node
+
+    try:
+        node_key, spec_path = resolve_node(repo_root, spec_ref)
+        direct = _component_direct_deps(
+            _derived_closure_graph(repo_root, node_key, spec_path), node_key)
+        exchanges = load_exchanges(Path(repo_root) / spec_path / "controlled_spec.md")
+    # (a malformed Exchanges block is a `StepRulesError`, a `ValueError`)
+    except (ValueError, KeyError, OSError, UnicodeError, DerivationInputsUnresolvable) as exc:
+        raise ConfigurationRefused(f"method {spec_ref!r}: {exc}") from None
+    members = {nk.split("/", 1)[1].split("@", 1)[0]: nk for nk in direct
+               if nk.startswith("problem/")}
+    deps = (_read_deps_yaml(repo_root, spec_path) or {}).get("dependencies")
+    roles = {item["role"]: members.get(str(item.get("problem_id", "")).strip())
+             for item in (deps.get("problems") if isinstance(deps, dict) else None) or ()
+             if isinstance(item, dict) and "role" in item}
+    # A JSON round trip, so that the values compare as the earlier run's record holds them.
+    return json.loads(json.dumps({
+        "roles": roles,
+        "components": sorted(nk for nk in direct if nk not in roles.values()),
+        "exchanges": [{"id": e.id, "keys": e.rest} for e in exchanges]},
+        sort_keys=True, default=str))
+
+
+class _Absent:
+    def __repr__(self) -> str:
+        return "<absent>"
+
+
+_ABSENT = _Absent()
+
+
+def _switch_refused(prev: Path, what: str) -> ConfigurationRefused:
+    return ConfigurationRefused(
+        f"--switch-from {prev}: unavailable: {what}. A switch runs the same physics revision "
+        "and experiment with one role's method replaced, the other roles, the direct "
+        "components and the exchanges as they were")
+
+
+def check_switch_files(prev: Path, method: dict[str, Any], coupling: dict[str, Any]
+                       ) -> dict[str, Any]:
+    """The first stage of `--switch-from` (before the selection; the method's files decide it):
+    the earlier run's record names the same physics revision and experiment, binds the same
+    roles with exactly one of them to another member, the same direct components, and the same
+    exchanges in the same order with the same keys. Returns that record."""
+    try:
+        rec = json.loads((prev / RUN_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ConfigurationRefused(
+            f"--switch-from: {prev / RUN_RECORD} is unreadable ({exc}); a switch names the "
+            "output directory of an earlier run of this tool") from None
+    theirs = rec.get("method") if isinstance(rec, dict) else None
+    was = rec.get("couplings") if isinstance(rec, dict) else None
+    if not isinstance(theirs, dict):
+        raise _switch_refused(prev, "its record names no method (a run of the base_case form)")
+    if not isinstance(was, dict):
+        raise _switch_refused(prev, "its record holds no couplings (a run of this tool from "
+                              "before --switch-from)")
+    # `physics_sha256`: the revision number does not bind the content of physics.md
+    for key in ("physics_id", "revision", "physics_sha256", "experiment"):
+        if theirs.get(key) != method[key]:
+            raise _switch_refused(prev, f"{key} {theirs.get(key)!r} != {method[key]!r}")
+    old, new = was.get("roles"), coupling["roles"]
+    if not isinstance(old, dict) or set(old) != set(new):
+        raise _switch_refused(prev, f"roles {sorted(old) if isinstance(old, dict) else old!r} "
+                              f"!= {sorted(new)}")
+    changed = sorted(r for r in new if old[r] != new[r])
+    if len(changed) != 1:
+        raise _switch_refused(prev, f"{len(changed)} roles change ({changed}), not one")
+    if was.get("components") != coupling["components"]:
+        raise _switch_refused(prev, f"direct components {was.get('components')} != "
+                              f"{coupling['components']}")
+    old_x = [x for x in was.get("exchanges") or () if isinstance(x, dict)]
+    ids = ([x.get("id") for x in old_x], [x["id"] for x in coupling["exchanges"]])
+    if ids[0] != ids[1]:
+        raise _switch_refused(prev, f"exchanges {ids[0]} != {ids[1]}")
+    for a, b in zip(old_x, coupling["exchanges"]):
+        ka = a.get("keys") if isinstance(a.get("keys"), dict) else {}
+        for key in sorted(set(ka) | set(b["keys"]), key=str):
+            # a key stated on one side alone differs, a null value included
+            theirs_v, mine_v = (d.get(key, _ABSENT) for d in (ka, b["keys"]))
+            if theirs_v is _ABSENT or mine_v is _ABSENT or theirs_v != mine_v:
+                raise _switch_refused(prev, f"exchange {b['id']}: {key} {theirs_v!r} != "
+                                      f"{mine_v!r}")
+    return rec
+
+
+def exchange_intervals(ir: dict[str, Any], base: str, step: StepInputs | None, plan: Any
+                       ) -> dict[str, dict[str, Any]]:
+    """exchange id -> the interval its `argument` holds in the evaluated ``base`` case
+    (`input_resolution.case_periods`, read off the first `drive.step` entry that runs the case,
+    as an exact fraction) and the step count it is (``interval / plan.dt``); both None for an
+    exchange without an argument. Empty on a node without Step rules: an exchange with an
+    argument needs them (Compile), so such a node's exchanges hold no interval."""
+    from tools.input_resolution import Refusal, case_periods
+    from tools.primary_evidence import _cases_by_id, drive_model
+
+    if step is None:
+        return {}
+    inputs = _cases_by_id(ir)[base].get("inputs") or {}
+    entry = next((e for e in drive_model(ir).block.step if e.cases is None or base in e.cases),
+                 None)
+    out: dict[str, dict[str, Any]] = {}
+    for exchange in step.exchanges:
+        got = case_periods(inputs, {} if entry is None else entry.arguments, (exchange,))
+        # the plan read the same values and refused a refusal first
+        period = got[0] if not isinstance(got, Refusal) and got else None
+        out[exchange.id] = {"interval": None if period is None else str(period),
+                            "steps": None if period is None else int(period / plan.dt)}
+    return out
+
+
+def check_switch_intervals(prev: Path, rec: dict[str, Any],
+                           exchanges: list[dict[str, Any]]) -> None:
+    """The second stage of `--switch-from` (after the evaluation, before anything is written):
+    each exchange of this run (``exchanges``, `couplings`' with `exchange_intervals`' interval
+    merged in, None for one without) has the earlier run's interval, in seconds. Its step count
+    is not compared: it is the interval over this run's step."""
+    old = {x.get("id"): x.get("interval") for x in (rec.get("couplings") or {}).get(
+        "exchanges") or () if isinstance(x, dict)}
+    for now in exchanges:
+        if old.get(now["id"]) != now["interval"]:
+            raise _switch_refused(prev, f"exchange {now['id']}: interval "
+                                  f"{old.get(now['id'])} != {now['interval']}")
 
 
 class Selection:
@@ -1125,8 +1291,8 @@ def kept_records(out: Path, base: str, output_format: str) -> dict[str, Any] | N
 
 def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, config: Path,
                       out: Path,
-                      restart_from: Path | None = None, timeout_sec: float | None = None
-                      ) -> int:
+                      restart_from: Path | None = None, timeout_sec: float | None = None,
+                      switch_from: Path | None = None) -> int:
     """The tool (module docstring). Raises `ConfigurationRefused` before anything runs."""
     from tools.primary_evidence import (
         CASE_INPUTS_DIRNAME,
@@ -1140,12 +1306,25 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
     cfg = read_configuration(Path(config))
     overrides, config_text = cfg.overrides, cfg.text
     method: dict[str, Any] | None = None
+    coupling: dict[str, Any] | None = None
+    switched: dict[str, Any] | None = None
+    if switch_from is not None and restart_from is not None:
+        raise ConfigurationRefused(
+            "--switch-from and --restart-from are both given: a continuation runs the "
+            "configuration of the run it continues, and a switch runs another method")
+    if switch_from is not None and cfg.method is None:
+        raise ConfigurationRefused(
+            "--switch-from is given with a configuration of the base_case form: a switch "
+            "replaces a method of a physics revision, which the method form names")
     if cfg.method is not None:
         if spec_ref is not None:
             raise ConfigurationRefused(
                 f"spec_ref {spec_ref!r} is given with a configuration of the method form: the "
                 "method names the node")
         spec_ref, base, method = resolve_method(repo_root, cfg.method)
+        coupling = couplings(repo_root, spec_ref)
+        if switch_from is not None:
+            switched = check_switch_files(Path(switch_from).resolve(), method, coupling)
     elif spec_ref is None:
         raise ConfigurationRefused(
             "a configuration with a base_case runs on the node a spec_ref names; none is given")
@@ -1168,6 +1347,13 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
             "(controlled_spec.md §6): its step is the case's, set through the inputs its "
             "drive reads")
     ir2, payload, plan = evaluate_configuration(ir, base, overrides, step, cfg.dt)
+    if coupling is not None:
+        intervals = exchange_intervals(ir2, base, step, plan)
+        for x in coupling["exchanges"]:
+            x.update(intervals.get(x["id"], {"interval": None, "steps": None}))
+        if switched is not None:
+            check_switch_intervals(Path(switch_from).resolve(), switched,
+                                   coupling["exchanges"])
     binary_sha = _sha256(sel.binary)
     launch = _launch(repo_root, sel.profile)
     # the captures are written and read in the target's output format
@@ -1218,7 +1404,11 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
         "plan": None if plan is None else {
             "dt": str(plan.dt), "n_step": plan.n_step,
             "event_steps": {str(t): k for t, k in plan.event_steps.items()}},
-        "method": method, "restart": restart, "command": cmd, "launch_env": dict(sorted(launch.env.items())),
+        "method": method, "couplings": coupling,
+        "switch_from": None if switched is None else {
+            "run": str(Path(switch_from).resolve()), "node_key": switched.get("node_key"),
+            "roles": switched["couplings"]["roles"], "result": "matched"},
+        "restart": restart, "command": cmd, "launch_env": dict(sorted(launch.env.items())),
         "library_dirs": list(library_dirs),
         "cwd": str(out), "timeout_sec": timeout_sec, "started_at": _now(),
         "status": "running", "exit_status": None, "timed_out": False, "start_check": None,
@@ -1288,6 +1478,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--restart-from", type=Path, default=None,
                     help="a restart point (or final capture) an earlier run of this tool wrote "
                          "for the same configuration: continue from it")
+    ap.add_argument("--switch-from", type=Path, default=None,
+                    help="the output directory of an earlier method-form run of this tool: "
+                         "check that this configuration runs the same physics revision and "
+                         "experiment with one role's method replaced (the other roles, the "
+                         "direct components and the exchanges, intervals included, as they "
+                         "were); it carries nothing over")
     ap.add_argument("--timeout-sec", type=float, default=None,
                     help="kill the run after this many seconds (default: no bound)")
     ap.add_argument("--repo-root", type=Path, default=Path("."),
@@ -1297,7 +1493,7 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--timeout-sec must be a positive number")
     try:
         rc = run_configuration(a.repo_root, a.spec_ref, a.target, a.config, a.out,
-                               a.restart_from, a.timeout_sec)
+                               a.restart_from, a.timeout_sec, a.switch_from)
     except ConfigurationRefused as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return EXIT_REFUSED

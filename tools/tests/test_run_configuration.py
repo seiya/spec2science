@@ -574,6 +574,192 @@ class RunConfigurationTest(unittest.TestCase):
                     self.run_method(doc, f"x{i}", spec_ref, restart_from=source)
                 self.assertIn("['method']", str(ctx.exception))
 
+    def test_a_method_bound_to_roles_its_revision_does_not_name_is_refused(self) -> None:
+        """Part 3: at launch, before the selection, a method's `role:` members are checked
+        against its physics revision's `roles:` (`physics.role_violations`, whose findings
+        `test_physics` covers); an edit of a keyed file does not get its refusal first."""
+        self.certify_method()
+        tests = self.repo / SPEC_REF / "tests.md"
+        tests.write_text(tests.read_text() + "\n# edited\n")
+        with mock.patch("tools.physics.role_violations", return_value=["a", "b"]) as seen:
+            why = self.refused_method(self.method_cfg())
+        self.assertEqual(seen.call_args.args[1], SPEC_REF)
+        self.assertIn("its `role:` bindings do not match its physics revision's `roles:` "
+                      "(spec_catalog.yaml): a; b", why)
+
+    def test_the_record_carries_the_method_s_couplings(self) -> None:
+        self.certify_method()
+        self.assertEqual(self.run_method(self.method_cfg()), 0)
+        got = self.record()["couplings"]
+        self.assertEqual((got["roles"], got["exchanges"]), ({}, []))
+        self.assertEqual(got, rc.couplings(self.repo, "drv_toy"))
+        self.assertIsNone(self.record()["switch_from"])
+        self.assertEqual(self.run_tool({"base_case": "m0"}, "plain"), 0)
+        self.assertIsNone(self.record("plain")["couplings"])
+
+    def test_switch_from_checks_the_files_before_the_selection(self) -> None:
+        """`--switch-from`, first stage: the earlier run's physics revision, experiment, roles
+        (exactly one changed), direct components and exchanges (their keys but `argument`)
+        against this method's files, before the selection, so the reason is the switch's even
+        where the certification no longer resolves."""
+        self.certify_method()
+        mine = {"roles": {"dynamics": "problem/a@0.1.0", "radiation": "problem/r@0.1.0"},
+                "components": ["component/c@0.1.0"],
+                "exchanges": [{"id": "x", "keys": {"sampling": "cell_mean", "to": "dynamics"}}]}
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(mine)):
+            self.assertEqual(self.run_method(self.method_cfg(), "a"), 0)
+        self.assertEqual(self.record("a")["couplings"]["exchanges"],
+                         [{"id": "x", "keys": {"sampling": "cell_mean", "to": "dynamics"},
+                           "interval": None, "steps": None}])
+        prev = self.tmp / "a"
+        other = copy.deepcopy(mine)
+        other["roles"]["dynamics"] = "problem/b@0.1.0"
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(other)):
+            self.assertEqual(self.run_method(self.method_cfg(), "b", switch_from=prev), 0)
+        self.assertEqual(self.record("b")["switch_from"],
+                         {"run": str(prev), "node_key": NODE, "roles": mine["roles"],
+                          "result": "matched"})
+
+        def edit(path: str, value: Any) -> dict[str, Any]:
+            doc = copy.deepcopy(other)
+            *head, last = path.split(".")
+            holder: Any = doc
+            for part in head:
+                holder = holder[int(part)] if part.isdigit() else holder[part]
+            holder[last] = value
+            return doc
+
+        rows = [
+            (self.method_cfg(), copy.deepcopy(mine), "0 roles change ([]), not one"),
+            (self.method_cfg(), edit("roles.radiation", "problem/s@0.1.0"),
+             "2 roles change (['dynamics', 'radiation']), not one"),
+            (self.method_cfg(), edit("roles", {"dynamics": "problem/b@0.1.0"}),
+             "roles ['dynamics', 'radiation'] != ['dynamics']"),
+            (self.method_cfg(), edit("components", []),
+             "direct components ['component/c@0.1.0'] != []"),
+            (self.method_cfg(), edit("exchanges", []), "exchanges ['x'] != []"),
+            (self.method_cfg(), edit("exchanges.0.keys.sampling", "center"),
+             "exchange x: sampling 'cell_mean' != 'center'"),
+            (self.method_cfg(), edit("exchanges.0.keys.extra", 1),
+             "exchange x: extra <absent> != 1"),
+            (self.method_cfg(), edit("exchanges.0.keys.to", None),
+             "exchange x: to 'dynamics' != None"),
+            # a key stated null on one side and absent on the other, either way round
+            (self.method_cfg(), edit("exchanges.0.keys.extra", None),
+             "exchange x: extra <absent> != None"),
+            (self.method_cfg(), edit("exchanges.0.keys", {"to": "dynamics"}),
+             "exchange x: sampling 'cell_mean' != <absent>"),
+            (self.method_cfg(), edit("exchanges", [*other["exchanges"], {"id": "y", "keys": {}}]),
+             "exchanges ['x'] != ['x', 'y']"),
+            (self.method_cfg(experiment="pair", case="m0"), other,
+             "experiment 'still' != 'pair'"),
+        ]
+        # the CLI takes it
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(other)):
+            self.assertEqual(rc.main([
+                "--target", "fortran_cpu", "--config", str(self.config(self.method_cfg())),
+                "--out", str(self.tmp / "cli"), "--repo-root", str(self.repo),
+                "--switch-from", str(prev)]), 0)
+        self.assertEqual(self.record("cli")["switch_from"]["run"], str(prev))
+        self.assertEqual(self.run_tool({"base_case": "m0"}, "plain"), 0)
+        # an edit of a keyed file: the selection would refuse; the switch speaks first
+        tests = self.repo / SPEC_REF / "tests.md"
+        tests.write_text(tests.read_text() + "\n# edited\n")
+        for i, (cfg, coupling, why) in enumerate(rows):
+            with self.subTest(why=why):
+                with mock.patch.object(rc, "couplings", return_value=coupling), \
+                        self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    self.run_method(cfg, f"x{i}", switch_from=prev)
+                self.assertIn(f"--switch-from {prev}: unavailable: {why}", str(ctx.exception))
+                self.assertFalse((self.tmp / f"x{i}").exists())
+        # the form and the source
+        for i, (cfg, spec_ref, kw, why) in enumerate((
+                ({"base_case": "m0"}, SPEC_REF, {"switch_from": prev}, "base_case form"),
+                (self.method_cfg(), None, {"switch_from": prev, "restart_from": prev},
+                 "both given"),
+                (self.method_cfg(), None, {"switch_from": self.tmp / "none"}, "unreadable"),
+                (self.method_cfg(), None, {"switch_from": self.tmp / "plain"},
+                 "names no method (a run of the base_case form)"))):
+            with self.subTest(why=why):
+                with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    self.run_method(cfg, f"y{i}", spec_ref, **kw)
+                self.assertIn(why, str(ctx.exception))
+
+    def test_switch_from_compares_the_earlier_record(self) -> None:
+        """The earlier record's own members: the physics pin and physics.md's bytes, the
+        exchanges' order, a record from before couplings were recorded; and the second stage,
+        reached from `run_configuration` after the evaluation, with nothing written."""
+        self.certify_method()
+        mine = {"roles": {"dynamics": "problem/a@0.1.0"}, "components": [],
+                "exchanges": [{"id": "x", "keys": {}}, {"id": "y", "keys": {}}]}
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(mine)):
+            self.assertEqual(self.run_method(self.method_cfg(), "a"), 0)
+        rec = self.record("a")
+        other = copy.deepcopy(mine)
+        other["roles"]["dynamics"] = "problem/b@0.1.0"
+
+        def source(name: str, change: Any) -> Path:
+            run = self.tmp / name
+            run.mkdir()
+            doc = copy.deepcopy(rec)
+            change(doc)
+            (run / rc.RUN_RECORD).write_text(json.dumps(doc))
+            return run
+
+        rows = [
+            (lambda d: d["method"].update(physics_id="other"), "physics_id 'other' != 'toy'"),
+            (lambda d: d["method"].update(revision=2), "revision 2 != 1"),
+            (lambda d: d["method"].update(physics_sha256="0"), "physics_sha256 '0' != "),
+            (lambda d: d["couplings"]["exchanges"].reverse(),
+             "exchanges ['y', 'x'] != ['x', 'y']"),
+            (lambda d: d.pop("couplings"), "its record holds no couplings (a run of this tool"),
+            (lambda d: d["couplings"]["exchanges"][0].update(interval="1/5"),
+             "exchange x: interval 1/5 != None"),
+        ]
+        for i, (change, why) in enumerate(rows):
+            with self.subTest(why=why):
+                prev = source(f"s{i}", change)
+                with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(other)), \
+                        self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    self.run_method(self.method_cfg(), f"x{i}", switch_from=prev)
+                self.assertIn(f"unavailable: {why}", str(ctx.exception))
+                self.assertFalse((self.tmp / f"x{i}").exists())
+        # the second stage reads this run's evaluated intervals
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(other)), \
+                mock.patch.object(rc, "exchange_intervals",
+                                  return_value={"y": {"interval": "1/4", "steps": 1}}), \
+                self.assertRaises(rc.ConfigurationRefused) as ctx:
+            self.run_method(self.method_cfg(), "late", switch_from=self.tmp / "a")
+        self.assertIn("unavailable: exchange y: interval None != 1/4", str(ctx.exception))
+        self.assertFalse((self.tmp / "late").exists())
+
+    def test_couplings_reads_the_roles_the_direct_dependencies_and_the_exchanges(self) -> None:
+        node = self.repo / "spec" / "problem" / "asm"
+        node.mkdir(parents=True)
+        (node / "deps.yaml").write_text(yaml.safe_dump({"dependencies": {
+            "problems": [{"problem_id": "dyn", "version_constraint": ">=0.1.0",
+                          "role": "dynamics"},
+                         {"problem_id": "plain", "version_constraint": ">=0.1.0"}],
+            "components": [{"component_id": "src", "version_constraint": ">=0.1.0"}],
+            "profiles": []}}))
+        (node / "controlled_spec.md").write_text(
+            "## 6. P\n### 6.1 Exchanges\n```yaml\nexchanges:\n"
+            "  - {id: b, argument: k, to: dynamics, quantities: [hu, hv]}\n"
+            "  - {id: a, sampling: center}\n```\n")
+        direct = ["problem/dyn@0.2.0", "problem/plain@0.1.0", "component/src@0.3.0"]
+        with mock.patch("tools.workflow_conductor.resolve_node",
+                        return_value=("problem/asm@0.1.0", "spec/problem/asm")), \
+                mock.patch("tools.orchestration_runtime._derived_closure_graph",
+                           return_value={}), \
+                mock.patch("tools.orchestration_runtime._component_direct_deps",
+                           return_value=direct):
+            got = rc.couplings(self.repo, "asm")
+        self.assertEqual(got, {
+            "roles": {"dynamics": "problem/dyn@0.2.0"},
+            "components": ["component/src@0.3.0", "problem/plain@0.1.0"],
+            "exchanges": [{"id": "b", "keys": {"quantities": ["hu", "hv"], "to": "dynamics"}},
+                          {"id": "a", "keys": {"sampling": "center"}}]})
+
     # --- continuation -----------------------------------------------------------------------
 
     def _continue(self, first: str, k: int, out: str, cfg: dict[str, Any] | None = None,
@@ -1428,6 +1614,77 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertIn("exchange x: the interval inputs.mode is 0.0, not a number > 0",
                       str(ctx.exception))
         self.assertEqual(rc.plan_case(ir, "m0", step._replace(exchanges=()), None)[0], ir)
+        # the record's interval and its step count, and the switch's second stage
+        ir2, _payload, plan = rc.evaluate_configuration(ir, "m0", {"mode": 0.5}, step)
+        step2 = step._replace(exchanges=(*step.exchanges, Exchange("y", None, {})))
+        got = rc.exchange_intervals(ir2, "m0", step2, plan)
+        self.assertEqual(got, {"x": {"interval": "1/2", "steps": 2},
+                               "y": {"interval": None, "steps": None}})
+        self.assertEqual(rc.exchange_intervals(ir2, "m0", None, plan), {})
+        rec = {"couplings": {"exchanges": [{"id": "x", "interval": "1/2"}, {"id": "y"}]}}
+        rc.check_switch_intervals(Path("p"), rec, [{"id": k, **v} for k, v in got.items()])
+        for now, why in (([{"id": "x", "interval": "1/10"}], "interval 1/2 != 1/10"),
+                         # an exchange this run holds no interval for (no Step rules)
+                         ([{"id": "x", "interval": None}], "interval 1/2 != None")):
+            with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                rc.check_switch_intervals(Path("p"), rec, now)
+            self.assertIn(f"unavailable: exchange x: {why}", str(ctx.exception))
+
+    def test_a_method_run_records_and_switches_on_its_evaluated_interval(self) -> None:
+        """A certified method with Step rules and an exchange whose interval (`mode`) a
+        configuration overrides: the record holds the run's interval and step count, not the
+        base case's, and the second stage of a switch compares that value. Only the role is
+        given (`couplings` reads the rest from the files)."""
+        from tools.tests.orchestration_fixtures import EMPTY_DEPS_YAML, ensure_spec_entry
+        spec = ("## 6. Parameters\n\n### 6.1 Step rules\n\n```yaml\ndt_max: 'inputs.dmax'\n"
+                "```\n\n### 6.2 Exchanges\n\n```yaml\nexchanges:\n"
+                "  - {id: x, argument: mode, to: dynamics}\n```\n")
+        physics = self.repo / "spec" / "physics" / "toy" / "r1"
+        physics.mkdir(parents=True)
+        (physics / "physics.md").write_text("# toy physics\n")
+        (physics / "tests.md").write_text("# shared\n")
+        ensure_spec_entry(self.repo, NODE, controlled_spec=spec,
+                          deps_yaml=EMPTY_DEPS_YAML + "  physics: {physics_id: toy, revision: 1}\n",
+                          tests_md="# tests\n\n- experiment_cases: still = m0\n")
+        catalog = self.repo / "spec" / "registry" / "spec_catalog.yaml"
+        doc = yaml.safe_load(catalog.read_text())
+        doc["physics"] = [{"physics_id": "toy", "revision": 1,
+                           "physics_path": "spec/physics/toy/r1/physics.md",
+                           "tests_path": "spec/physics/toy/r1/tests.md"}]
+        catalog.write_text(yaml.safe_dump(doc, sort_keys=False))
+        ir = self.shaped_ir("inputs")
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"]["mode"] = 0.5
+        for entry in ir["public_api"]["signatures"]:
+            for arg in entry["signature"].get("args") or []:
+                if arg["name"] == "mode":
+                    arg["spec"] = {"type": "real"}
+        certify_harness(self.repo)
+        self._certify_ir(ir, _Built.get("loop")[1])
+        real = rc.couplings
+
+        def run(member: str, out: str, **kw: Any) -> None:
+            def with_role(repo: Path, ref: str) -> dict[str, Any]:
+                got = real(repo, ref)
+                got["roles"] = {"dynamics": member}
+                return got
+            with mock.patch.object(rc, "couplings", with_role):
+                # the toy binary reads `mode` as an integer: the run fails after the record
+                self.run_method(self.method_cfg(inputs={"mode": 0.25}), out, **kw)
+
+        run("problem/a@0.1.0", "a")
+        self.assertEqual(self.record("a")["couplings"]["exchanges"],
+                         [{"id": "x", "keys": {"to": "dynamics"}, "interval": "1/4",
+                           "steps": 1}])
+        run("problem/b@0.1.0", "b", switch_from=self.tmp / "a")
+        self.assertEqual(self.record("b")["switch_from"]["result"], "matched")
+        # an earlier run at the base case's interval is not this run's
+        rec = self.record("a")
+        rec["couplings"]["exchanges"][0]["interval"] = "1/2"
+        (self.tmp / "a" / rc.RUN_RECORD).write_text(json.dumps(rec))
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            run("problem/b@0.1.0", "c", switch_from=self.tmp / "a")
+        self.assertIn("unavailable: exchange x: interval 1/2 != 1/4", str(ctx.exception))
 
     def test_step_inputs_carry_the_node_s_exchanges(self) -> None:
         from tools.step_rules import Exchange
