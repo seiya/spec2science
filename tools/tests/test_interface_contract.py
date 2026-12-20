@@ -184,11 +184,12 @@ class ComposeInterfaceTests(unittest.TestCase):
                       "rank-0 real `in` dummy of the node's __step in §5.1 (those are [])",
                       str(ctx.exception))
         arg = {"name": "k", "intent": "in", "spec": {"type": "real"}}
-        api = {"signatures": [{"symbol": "n__step", "signature": {"args": [
-            arg, {**arg, "name": "r", "rank": 1}, {**arg, "name": "d", "dims": ["2"]},
-            {**arg, "name": "i", "spec": {"type": "integer"}},
-            {**arg, "name": "o", "intent": "inout"}]}},
-            {"symbol": "n__init", "signature": {"args": [{**arg, "name": "z"}]}}]}
+        api = {"signatures": [
+            {"symbol": "n__init", "signature": {"args": [{**arg, "name": "z"}]}},
+            {"symbol": "n__step", "signature": {"args": [
+                arg, {**arg, "name": "r", "rank": 1}, {**arg, "name": "d", "dims": ["2"]},
+                {**arg, "name": "i", "spec": {"type": "integer"}},
+                {**arg, "name": "o", "intent": "inout"}]}}]}
         self.assertEqual(_step_real_inputs(api, "n"), frozenset({"k"}))
 
     def test_a_dependency_that_publishes_no_operation_is_refused(self) -> None:
