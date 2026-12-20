@@ -76,9 +76,9 @@ What it does, in order (each refusal exits 2 before anything runs):
    `n_step` or `dt` to; an override that moves neither the plan's count and step nor any key
    of the case file, which the leave-one-out of step 2 finds — once the plan rewrites the
    step, an input only an alias of the step or the raw step its count was computed from
-   reads is one, and so is an input of the rules the plan does not move by (under `dt`, or a
-   change the count's rounding absorbs); and `dt` on a node without Step rules. On such a
-   node an input the step rules read is not exempt as read by name. The
+   reads is one, and so is an input only the Step rules read, under `dt` (an input the
+   case's own `derived` chain still reads, a case the plan keeps, is read by name like any
+   other, and is not refused); and `dt` on a node without Step rules. The
    plan records which step each observation time falls on; whether the state is written at
    that step is the stride `drive.history` binds the variable to, an input like any other.
 3. Writes `<out>/case_inputs/<base_case>.json` — the BASE's id, because a driver rendered in
