@@ -1429,6 +1429,23 @@ class RunConfigurationTest(unittest.TestCase):
                       str(ctx.exception))
         self.assertEqual(rc.plan_case(ir, "m0", step._replace(exchanges=()), None)[0], ir)
 
+    def test_step_inputs_carry_the_node_s_exchanges(self) -> None:
+        from tools.step_rules import Exchange
+        node = self.repo / "spec" / "problem" / "ex"
+        node.mkdir(parents=True)
+        (node / "deps.yaml").write_text("dependencies: {}\n")
+        (node / "tests.md").write_text("# tests\n")
+        (node / "controlled_spec.md").write_text(
+            "## 6. P\n### 6.1 Step rules\n```yaml\ndt_choices: [\"1\"]\n```\n"
+            "### 6.2 Exchanges\n```yaml\nexchanges:\n  - id: x\n    argument: k\n```\n")
+        got = rc.step_inputs(self.repo, "spec/problem/ex")
+        self.assertEqual(got.exchanges, (Exchange("x", "k", {}),))
+        (node / "controlled_spec.md").write_text(
+            "## 6. P\n### 6.1 Step rules\n```yaml\ndt_choices: [\"1\"]\n```\n"
+            "### 6.2 Exchanges\n```yaml\n- x\n```\n")
+        with self.assertRaises(rc.ConfigurationRefused):
+            rc.step_inputs(self.repo, "spec/problem/ex")
+
     def test_t_end_moves_the_plan_on_each_binding_shape(self) -> None:
         """The plan reads the overridden span before the case's own step pair is checked
         against it, so `t_end` is overridden on a node whose loop binds both to inputs."""
