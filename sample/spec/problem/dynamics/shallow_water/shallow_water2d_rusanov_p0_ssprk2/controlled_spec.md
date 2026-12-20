@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `shallow_water2d_rusanov_p0_ssprk2`
-- `spec_version`: `0.1.0`
+- `spec_version`: `0.1.1`
 - `status`: `controlled_draft`
 - `spec_kind`: `problem`
 - `domain`: `dynamics`
@@ -99,7 +99,7 @@ $$
 $$
 For the threshold, refer to the judgment conditions of `tests.md`.
 
-The published `operation_id`s are exactly: `shallow_water2d_rusanov_p0_ssprk2__step`. One call advances the state `h`, `hu`, `hv` (`inout`) by ONE `SSPRK2` step of step 5, over the time-invariant `z_b` (`in`), with the grid `nx`, `ny`, the spacings `dx`, `dy`, the gravitational acceleration `g`, the step `dt` and the time `t` at the start of the step (all `in`), and returns the logical `ok`: `true` when the step completed, `false` on a failure of this section (a guard of a dependency `component` false, or a reconstructed depth $h^{*}\le 0$), in which case the content of `h`, `hu`, `hv` is undefined. A failure is that `false` result, never a stop of the program. A stability index above `1` is not a failure. The initial state, the step count and `dt` are the host's (`tests.md` §2, §3); the host's driver calls the operation once per step and commits the state only on `ok = true`.
+The published `operation_id`s are exactly: `shallow_water2d_rusanov_p0_ssprk2__step`. One call advances the state `h`, `hu`, `hv` (`inout`) by ONE `SSPRK2` step of step 5, over the time-invariant `z_b` (`in`), with the grid `nx`, `ny`, the spacings `dx`, `dy`, the gravitational acceleration `g`, the step `dt` and the time `t` at the start of the step (all `in`), and returns the logical `ok`: `true` when the step completed, `false` on a failure of this section (a guard of a dependency `component` false, or a reconstructed depth $h^{*}\le 0$), in which case the content of `h`, `hu`, `hv` is undefined. A failure is that `false` result, never a stop of the program. A stability index above `1` is not a failure. The initial state, the step count and `dt` are the host's (`tests.md` §2, §3, and the Step rules of §6.1); the host's driver calls the operation once per step and commits the state only on `ok = true`.
 
 A change breaking compatibility of the published signature — the argument names, their order, their types, their ranks, or their `intent`s — is a **breaking change released under a new `spec_version`**.
 
@@ -206,17 +206,28 @@ The case input requires the following.
 - `topography_profile`, and for `williamson_tc5_cone` its centre `x_c_fraction`, `y_c_fraction` (the revision's defaults and admissible range; a value outside it is not a valid case)
 - `initial_condition` (`h`, `hu`, `hv`)
 - `t_start`, `t_end`
-- `dt_rule`
+- `dt_scale`, the factor on the largest admitted step of §6.1
 - `history.every`, the number of committed steps between two samples of `h`, `hu` and `hv` the driver writes
 - `restart_points.every`, the number of committed steps between two restart points the driver commits
 
-The `dt` rule is host data: the host evaluates the procedure of `tests.md` §3 from `dt_rule`, `t_start`, `t_end` and the initial state, and it computes `n_step` and `dt`. `shallow_water2d_rusanov_p0_ssprk2__step` receives `dt` and computes neither.
+The `dt` rule is host data: the Step rules of §6.1 state it, the host computes `n_step` and `dt` from them, `dt_scale`, `t_start`, `t_end`, the initial state and the observation times of the experiment a case runs, and `tests.md` §3 states the same procedure for the case's own values. `shallow_water2d_rusanov_p0_ssprk2__step` receives `dt` and computes neither.
 
 In the initial state, the revision's `h>0` and `h+z_b>0` hold in all cells. The hydrostatic reconstruction of section 5 additionally requires the initial free surface of every cell to lie above the bottom topography of its 4 face neighbours,
 $$
 \eta_{i,j}(0)>\max\left(z_{b,i,j},\;z_{b,i\pm1,j},\;z_{b,i,j\pm1}\right)
 $$
 so that the reconstructed interface depth satisfies $h^{*}>0$ in the initial state. This condition is stronger than `h+z_b>0`, which constrains the cell's own bottom only. It establishes the wet-domain invariant of section 5 at $t=0$; the invariant is required to hold at every step thereafter, and its violation during the run is the failure of section 5, a `false` result. An undefined parameter is an error without implicit completion.
+
+### 6.1 Step rules
+The largest admitted step is the stability limit of the initial state, $dt_{max}=\mathrm{dt\_scale}\cdot 0.45/\lambda_0$ with $\lambda_0=\max_{i,j}\left((|u_{i,j}|+\sqrt{gh_{i,j}})/dx+(|v_{i,j}|+\sqrt{gh_{i,j}})/dy\right)$ over the cells of the initial state. The host takes the least step count, no fewer than $\lceil (t_{end}-t_{start})/dt_{max}\rceil$, at which the step lands on $t_{end}$ and on every observation time of the experiment the case runs, and $dt=(t_{end}-t_{start})/\mathrm{n\_step}$ (`docs/CONTROLLED_SPEC.md` §6). Each `inputs.<path>` below is the path of that input in every case (`tests.md` §3).
+
+```yaml
+intermediates:
+  dx: "inputs.grid.L_x / inputs.grid.nx"
+  dy: "inputs.grid.L_y / inputs.grid.ny"
+  lam0: "max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)"
+dt_max: "inputs.time.dt_scale * 0.45 / derived.lam0"
+```
 
 ## 7. Prohibitions
 Forbid a boundary treatment other than the periodic ghost copy of §3, automatic switching of `topography_profile`, a discrete source term other than the one of §5 step 4, and the runtime automatic switching of the discretization scheme. Forbid `clip` / `limiter` / `filter` on `h`. The $\max(0,\cdot)$ of the hydrostatic reconstruction of section 5 is applied to the reconstructed interface depth $h^{*}$, a derived quantity of the reconstruction of step 2, and never to the cell-centered state `h`; it is not a `clip` on `h`.
@@ -233,7 +244,7 @@ The physics revision this method solves is recorded by the host as well: the pin
 The reference basis is Williamson et al. (1992, JCP, DOI:10.1016/S0021-9991(05)80016-6), Audusse et al. (2004, SIAM J. Sci. Comput. 25(6), DOI:10.1137/S1064827503431090), LeVeque (2002), and Toro (2009). The centre of the cone as an input and the equivariances of §5 are those of [issue #513](https://github.com/seiya/spec2science/issues/513).
 
 ## 9. tests reference
-The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_ssprk2/tests.md`, with `test_profile_version` of `0.1.0`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d/r1/tests.md`.
+The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_ssprk2/tests.md`, with `test_profile_version` of `0.2.0`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d/r1/tests.md`.
 
 ## 10. AD preparation information
 `ad_readiness.enabled` is `true`. The state update is expressed in the form $U_{next}=F(U_{now}, params)$, and `max`, `abs`, and the periodic-index wrap are made explicit as non-differentiable operations.
