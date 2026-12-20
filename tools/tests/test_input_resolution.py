@@ -70,18 +70,19 @@ class ResolveTests(unittest.TestCase):
                       resolve(d03, _case(0.3, d=0.3), (), explicit_dt="0.3").reason)
 
     def test_a_loop_that_does_not_start_at_zero(self) -> None:
-        """Every count is from t_start: [2.5, 3.5] with an event at 3."""
-        events = (F(3),)
+        """Every count is from t_start: [0.3, 1.3] with an event at 0.8 (neither time is a
+        multiple of the step, so a count from 0 misses or miscounts)."""
+        events = (F(4, 5),)
         self.assertEqual(resolve(parse_step_rules('dt_choices: ["0.4", "0.25"]\n'),
-                                 _case(3.5, 2.5), events),
-                         Plan(F(1, 4), 4, {F(3): 2, F(7, 2): 4}))
+                                 _case(1.3, 0.3), events),
+                         Plan(F(1, 4), 4, {F(4, 5): 2, F(13, 10): 4}))
         # dt_max = 1.2 / 8 = 0.15: ceil(1 / 0.15) = 7, and the event at the half makes it 8
-        shifted = _case(3.5, 2.5, dx=0.25, scale=1.2)
+        shifted = _case(1.3, 0.3, dx=0.25, scale=1.2)
         self.assertEqual(resolve(_DT_MAX, shifted, events),
-                         Plan(F(1, 8), 8, {F(3): 4, F(7, 2): 8}))
+                         Plan(F(1, 8), 8, {F(4, 5): 4, F(13, 10): 8}))
         self.assertEqual(resolve(_DT_MAX, shifted, events, explicit_dt="0.125").n_step, 8)
         self.assertIn("does not land on the event times",
-                      resolve(_DT_MAX, shifted, (F(29, 10),), explicit_dt="0.125").reason)
+                      resolve(_DT_MAX, shifted, (F(3, 4),), explicit_dt="0.125").reason)
 
     def test_refusals(self) -> None:
         case = _case(0.2, dx=0.25, scale=0.5)
