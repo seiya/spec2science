@@ -442,7 +442,9 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
         raise ConfigurationRefused(
             f"the step plan of the node's Step rules (controlled_spec.md §6) refuses the "
             f"configuration: {exc}") from None
-    read = read_input_paths(ir, original, evaluated) | (
+    # Read by name in the case as it runs: an input only the `derived` entries the plan
+    # rewrote read (an alias of the step) is overwritten, and the leave-one-out finds it.
+    read = read_input_paths(ir2, _cases_by_id(ir2)[base], evaluated) | (
         step_rule_input_paths(step.rules) if step is not None else frozenset())
     for path in sorted(overrides):
         if path in read:
@@ -462,7 +464,9 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
                 f"inputs.{path}: no key of the case file is that input, no initial_state or "
                 "derived expression and no coordinate of the case reads it, and the case file "
                 "is the same with and without it: the override changes nothing the binary "
-                "reads")
+                "reads" + ("" if step is None else
+                           " (on a node with Step rules the host's step plan sets drive.loop's "
+                           "n_step and dt: give `dt`, or override an input the rules read)"))
     return ir2, evaluated, plan
 
 

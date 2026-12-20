@@ -1427,6 +1427,24 @@ class RunConfigurationTest(unittest.TestCase):
                                           if path == "dt" else {path: 2}, step)
             self.assertIn(f"inputs.{path} is the step count or the step", str(ctx.exception))
 
+    def test_an_override_of_an_alias_of_the_step_is_refused_not_discarded(self) -> None:
+        """`derived.n: inputs.n_step`, `derived.dt: inputs.dt`: where the plan rewrites the
+        pair, an override the aliases alone read would not run, and is refused."""
+        from tools.step_rules import StepRules
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(self.shaped_ir("alias"), "m0",
+                                      {"dt": 0.125, "n_step": 8}, step)
+        self.assertIn("the host's step plan sets drive.loop's n_step and dt", str(ctx.exception))
+        # an override the plan moves the step by, beside one that changes nothing
+        ir = copy.deepcopy(_Built.get("loop")[0])
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"]["dmax"] = 0.25
+            case["derived"]["dt"] = "(inputs.t_end - inputs.t_start) / inputs.n_step"
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(ir, "m0", {"dmax": 0.125, "unused": 8}, step)
+        self.assertIn("inputs.unused: no key of the case file", str(ctx.exception))
+
     def test_an_input_an_intermediate_reads_is_read(self) -> None:
         self.certify_steps("intermediates: {m: 'inputs.dmax * 1.0'}\ndt_max: 'derived.m'\n")
         self.assertEqual(self.run_tool({"base_case": "m0", "inputs": {"dmax": 0.3}}), 0)
