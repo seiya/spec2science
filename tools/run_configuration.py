@@ -45,12 +45,13 @@ What it does, in order (each refusal exits 2 before anything runs):
 0a. `--switch-from <dir>` (method form only, not with `--restart-from`) checks that this
    configuration is the method-form run of this tool recorded in `<dir>` with one role's method
    replaced; it carries nothing over. First, before step 1 (the method's files decide it,
-   `check_switch_files`): the same physics revision and experiment, the same roles with exactly
-   one bound to another member, the same other direct dependencies (`couplings`), and the same
-   exchanges in the same order with every key but `argument` equal. Then, after step 2 and
-   before anything is written (`check_switch_intervals`): each exchange's interval in seconds,
-   as the evaluated case holds it, is the earlier run's; its step count is not compared. A
-   difference refuses the run as unavailable and names the first item that differs.
+   `check_switch_files`): the same physics revision (its `physics.md` bytes included) and
+   experiment, the same roles with exactly one bound to another member, the same other direct
+   dependencies (`couplings`), and the same exchanges in the same order, each with the same
+   keys but `argument` and equal values. Then, after step 2 and before anything is written
+   (`check_switch_intervals`): each exchange's interval in seconds, as the evaluated case holds
+   it (None for an exchange without an argument), is the earlier run's; its step count is not
+   compared. A difference refuses the run as unavailable and names the first item that differs.
 1. Resolves the node's certified `Validate` output on the target with the workflow's own
    resolver (`DerivationResolver.select(node_key, "validate")`) and refuses when there is none,
    naming the resolver's reason. It does not fall back to "the latest passed pipeline". The
@@ -809,6 +810,14 @@ def couplings(repo_root: Path, spec_ref: str) -> dict[str, Any]:
         sort_keys=True, default=str))
 
 
+class _Absent:
+    def __repr__(self) -> str:
+        return "<absent>"
+
+
+_ABSENT = _Absent()
+
+
 def _switch_refused(prev: Path, what: str) -> ConfigurationRefused:
     return ConfigurationRefused(
         f"--switch-from {prev}: unavailable: {what}. A switch runs the same physics revision "
@@ -830,10 +839,13 @@ def check_switch_files(prev: Path, method: dict[str, Any], coupling: dict[str, A
             "output directory of an earlier run of this tool") from None
     theirs = rec.get("method") if isinstance(rec, dict) else None
     was = rec.get("couplings") if isinstance(rec, dict) else None
-    if not (isinstance(theirs, dict) and isinstance(was, dict)):
-        raise _switch_refused(prev, "its record names no method and no couplings (a run of "
-                              "the base_case form)")
-    for key in ("physics_id", "revision", "experiment"):
+    if not isinstance(theirs, dict):
+        raise _switch_refused(prev, "its record names no method (a run of the base_case form)")
+    if not isinstance(was, dict):
+        raise _switch_refused(prev, "its record holds no couplings (a run of this tool from "
+                              "before --switch-from)")
+    # `physics_sha256`: the revision number does not bind the content of physics.md
+    for key in ("physics_id", "revision", "physics_sha256", "experiment"):
         if theirs.get(key) != method[key]:
             raise _switch_refused(prev, f"{key} {theirs.get(key)!r} != {method[key]!r}")
     old, new = was.get("roles"), coupling["roles"]
@@ -852,10 +864,12 @@ def check_switch_files(prev: Path, method: dict[str, Any], coupling: dict[str, A
         raise _switch_refused(prev, f"exchanges {ids[0]} != {ids[1]}")
     for a, b in zip(old_x, coupling["exchanges"]):
         ka = a.get("keys") if isinstance(a.get("keys"), dict) else {}
-        for key in sorted(set(ka) | set(b["keys"])):
-            if ka.get(key) != b["keys"].get(key):
-                raise _switch_refused(prev, f"exchange {b['id']}: {key} {ka.get(key)!r} != "
-                                      f"{b['keys'].get(key)!r}")
+        for key in sorted(set(ka) | set(b["keys"]), key=str):
+            # a key stated on one side alone differs, a null value included
+            theirs_v, mine_v = (d.get(key, _ABSENT) for d in (ka, b["keys"]))
+            if theirs_v is _ABSENT or mine_v is _ABSENT or theirs_v != mine_v:
+                raise _switch_refused(prev, f"exchange {b['id']}: {key} {theirs_v!r} != "
+                                      f"{mine_v!r}")
     return rec
 
 
@@ -885,16 +899,17 @@ def exchange_intervals(ir: dict[str, Any], base: str, step: StepInputs | None, p
 
 
 def check_switch_intervals(prev: Path, rec: dict[str, Any],
-                           intervals: dict[str, dict[str, Any]]) -> None:
+                           exchanges: list[dict[str, Any]]) -> None:
     """The second stage of `--switch-from` (after the evaluation, before anything is written):
-    each exchange's interval, in seconds, is the earlier run's. Its step count is not compared:
-    it is the interval over this run's step."""
+    each exchange of this run (``exchanges``, `couplings`' with `exchange_intervals`' interval
+    merged in, None for one without) has the earlier run's interval, in seconds. Its step count
+    is not compared: it is the interval over this run's step."""
     old = {x.get("id"): x.get("interval") for x in (rec.get("couplings") or {}).get(
         "exchanges") or () if isinstance(x, dict)}
-    for eid, now in intervals.items():
-        if old.get(eid) != now["interval"]:
-            raise _switch_refused(prev, f"exchange {eid}: interval {old.get(eid)} != "
-                                  f"{now['interval']}")
+    for now in exchanges:
+        if old.get(now["id"]) != now["interval"]:
+            raise _switch_refused(prev, f"exchange {now['id']}: interval "
+                                  f"{old.get(now['id'])} != {now['interval']}")
 
 
 class Selection:
@@ -1339,7 +1354,8 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
         for x in coupling["exchanges"]:
             x.update(intervals.get(x["id"], {"interval": None, "steps": None}))
         if switched is not None:
-            check_switch_intervals(Path(switch_from).resolve(), switched, intervals)
+            check_switch_intervals(Path(switch_from).resolve(), switched,
+                                   coupling["exchanges"])
     binary_sha = _sha256(sel.binary)
     launch = _launch(repo_root, sel.profile)
     # the captures are written and read in the target's output format

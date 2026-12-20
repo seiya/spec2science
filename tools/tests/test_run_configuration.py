@@ -640,7 +640,12 @@ class RunConfigurationTest(unittest.TestCase):
             (self.method_cfg(), edit("exchanges", []), "exchanges ['x'] != []"),
             (self.method_cfg(), edit("exchanges.0.keys.sampling", "center"),
              "exchange x: sampling 'cell_mean' != 'center'"),
-            (self.method_cfg(), edit("exchanges.0.keys.extra", 1), "exchange x: extra None != 1"),
+            (self.method_cfg(), edit("exchanges.0.keys.extra", 1),
+             "exchange x: extra <absent> != 1"),
+            (self.method_cfg(), edit("exchanges.0.keys.to", None),
+             "exchange x: to 'dynamics' != None"),
+            (self.method_cfg(), edit("exchanges", [*other["exchanges"], {"id": "y", "keys": {}}]),
+             "exchanges ['x'] != ['x', 'y']"),
             (self.method_cfg(experiment="pair", case="m0"), other,
              "experiment 'still' != 'pair'"),
         ]
@@ -669,11 +674,86 @@ class RunConfigurationTest(unittest.TestCase):
                  "both given"),
                 (self.method_cfg(), None, {"switch_from": self.tmp / "none"}, "unreadable"),
                 (self.method_cfg(), None, {"switch_from": self.tmp / "plain"},
-                 "names no method and no couplings"))):
+                 "names no method (a run of the base_case form)"))):
             with self.subTest(why=why):
                 with self.assertRaises(rc.ConfigurationRefused) as ctx:
                     self.run_method(cfg, f"y{i}", spec_ref, **kw)
                 self.assertIn(why, str(ctx.exception))
+
+    def test_switch_from_compares_the_earlier_record(self) -> None:
+        """The earlier record's own members: the physics pin and physics.md's bytes, the
+        exchanges' order, a record from before couplings were recorded; and the second stage,
+        reached from `run_configuration` after the evaluation, with nothing written."""
+        self.certify_method()
+        mine = {"roles": {"dynamics": "problem/a@0.1.0"}, "components": [],
+                "exchanges": [{"id": "x", "keys": {}}, {"id": "y", "keys": {}}]}
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(mine)):
+            self.assertEqual(self.run_method(self.method_cfg(), "a"), 0)
+        rec = self.record("a")
+        other = copy.deepcopy(mine)
+        other["roles"]["dynamics"] = "problem/b@0.1.0"
+
+        def source(name: str, change: Any) -> Path:
+            run = self.tmp / name
+            run.mkdir()
+            doc = copy.deepcopy(rec)
+            change(doc)
+            (run / rc.RUN_RECORD).write_text(json.dumps(doc))
+            return run
+
+        rows = [
+            (lambda d: d["method"].update(physics_id="other"), "physics_id 'other' != 'toy'"),
+            (lambda d: d["method"].update(revision=2), "revision 2 != 1"),
+            (lambda d: d["method"].update(physics_sha256="0"), "physics_sha256 '0' != "),
+            (lambda d: d["couplings"]["exchanges"].reverse(),
+             "exchanges ['y', 'x'] != ['x', 'y']"),
+            (lambda d: d.pop("couplings"), "its record holds no couplings (a run of this tool"),
+            (lambda d: d["couplings"]["exchanges"][0].update(interval="1/5"),
+             "exchange x: interval 1/5 != None"),
+        ]
+        for i, (change, why) in enumerate(rows):
+            with self.subTest(why=why):
+                prev = source(f"s{i}", change)
+                with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(other)), \
+                        self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    self.run_method(self.method_cfg(), f"x{i}", switch_from=prev)
+                self.assertIn(f"unavailable: {why}", str(ctx.exception))
+                self.assertFalse((self.tmp / f"x{i}").exists())
+        # the second stage reads this run's evaluated intervals
+        with mock.patch.object(rc, "couplings", return_value=copy.deepcopy(other)), \
+                mock.patch.object(rc, "exchange_intervals",
+                                  return_value={"y": {"interval": "1/4", "steps": 1}}), \
+                self.assertRaises(rc.ConfigurationRefused) as ctx:
+            self.run_method(self.method_cfg(), "late", switch_from=self.tmp / "a")
+        self.assertIn("unavailable: exchange y: interval None != 1/4", str(ctx.exception))
+        self.assertFalse((self.tmp / "late").exists())
+
+    def test_couplings_reads_the_roles_the_direct_dependencies_and_the_exchanges(self) -> None:
+        node = self.repo / "spec" / "problem" / "asm"
+        node.mkdir(parents=True)
+        (node / "deps.yaml").write_text(yaml.safe_dump({"dependencies": {
+            "problems": [{"problem_id": "dyn", "version_constraint": ">=0.1.0",
+                          "role": "dynamics"},
+                         {"problem_id": "plain", "version_constraint": ">=0.1.0"}],
+            "components": [{"component_id": "src", "version_constraint": ">=0.1.0"}],
+            "profiles": []}}))
+        (node / "controlled_spec.md").write_text(
+            "## 6. P\n### 6.1 Exchanges\n```yaml\nexchanges:\n"
+            "  - {id: b, argument: k, to: dynamics, quantities: [hu, hv]}\n"
+            "  - {id: a, sampling: center}\n```\n")
+        direct = ["problem/dyn@0.2.0", "problem/plain@0.1.0", "component/src@0.3.0"]
+        with mock.patch("tools.workflow_conductor.resolve_node",
+                        return_value=("problem/asm@0.1.0", "spec/problem/asm")), \
+                mock.patch("tools.orchestration_runtime._derived_closure_graph",
+                           return_value={}), \
+                mock.patch("tools.orchestration_runtime._component_direct_deps",
+                           return_value=direct):
+            got = rc.couplings(self.repo, "asm")
+        self.assertEqual(got, {
+            "roles": {"dynamics": "problem/dyn@0.2.0"},
+            "components": ["component/src@0.3.0", "problem/plain@0.1.0"],
+            "exchanges": [{"id": "b", "keys": {"quantities": ["hu", "hv"], "to": "dynamics"}},
+                          {"id": "a", "keys": {"sampling": "center"}}]})
 
     # --- continuation -----------------------------------------------------------------------
 
@@ -1537,10 +1617,13 @@ class RunConfigurationTest(unittest.TestCase):
                                "y": {"interval": None, "steps": None}})
         self.assertEqual(rc.exchange_intervals(ir2, "m0", None, plan), {})
         rec = {"couplings": {"exchanges": [{"id": "x", "interval": "1/2"}, {"id": "y"}]}}
-        rc.check_switch_intervals(Path("p"), rec, got)
-        with self.assertRaises(rc.ConfigurationRefused) as ctx:
-            rc.check_switch_intervals(Path("p"), rec, {**got, "x": {"interval": "1/10"}})
-        self.assertIn("unavailable: exchange x: interval 1/2 != 1/10", str(ctx.exception))
+        rc.check_switch_intervals(Path("p"), rec, [{"id": k, **v} for k, v in got.items()])
+        for now, why in (([{"id": "x", "interval": "1/10"}], "interval 1/2 != 1/10"),
+                         # an exchange this run holds no interval for (no Step rules)
+                         ([{"id": "x", "interval": None}], "interval 1/2 != None")):
+            with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                rc.check_switch_intervals(Path("p"), rec, now)
+            self.assertIn(f"unavailable: exchange x: {why}", str(ctx.exception))
 
     def test_step_inputs_carry_the_node_s_exchanges(self) -> None:
         from tools.step_rules import Exchange
