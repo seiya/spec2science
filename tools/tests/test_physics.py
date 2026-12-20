@@ -786,6 +786,10 @@ class StepPlanGateTests(_Repo):
         (msg,) = self.violations()
         self.assertIn("the dx argument is the interval of exchange 'e'", msg)
         self.assertIn("(not the input drive.loop binds n_step or dt to)", msg)
+        self.ir["drive"]["loop"]["n_step"] = "inputs.time.n"
+        self.ir["drive"]["step"]["arguments"]["dx"] = "inputs.time.n"
+        (msg,) = self.violations()
+        self.assertIn("the dx argument is the interval of exchange 'e'", msg)
 
     def test_a_malformed_exchanges_block_is_the_operator_s(self) -> None:
         self.exchanges("exchanges: {e: 1}\n")
