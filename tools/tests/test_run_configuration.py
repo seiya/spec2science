@@ -1388,18 +1388,18 @@ class RunConfigurationTest(unittest.TestCase):
     def shaped_ir(shape: str) -> dict[str, Any]:
         """The toy loop IR (m0: t 1 -> 2, 4 steps of 0.25, `dmax` 0.25) with `drive.loop`'s
         `n_step` and `dt` bound as the corpus binds them: `inputs` / `inputs` (the sample's
-        time-update components), or `derived` aliases of inputs (the SCALE Project's nodes)."""
+        time-update components); a `derived` alias of the count and the step an input
+        (`mixed`, 53 of the SCALE Project's 55 loops); or `derived` aliases of both (`alias`,
+        the other 2)."""
         ir = copy.deepcopy(_Built.get("loop")[0])
         for case in ir["case"]["test_case_set"]:
             case["inputs"].update(dmax=0.25, dt=0.25)
-            if shape == "inputs":
-                case["derived"] = {"dt": "inputs.dt"}
-            else:
-                case["derived"] = {"n": "inputs.n_step", "dt": "inputs.dt"}
-        if shape == "inputs":
-            ir["drive"]["loop"]["dt"] = "inputs.dt"
-        else:
+            case["derived"] = {"dt": "inputs.dt"} if shape == "inputs" else (
+                {"n": "inputs.n_step", "dt": "inputs.dt"})
+        if shape != "inputs":
             ir["drive"]["loop"]["n_step"] = "derived.n"
+        if shape != "alias":
+            ir["drive"]["loop"]["dt"] = "inputs.dt"
         return ir
 
     def test_t_end_moves_the_plan_on_each_binding_shape(self) -> None:
@@ -1407,7 +1407,8 @@ class RunConfigurationTest(unittest.TestCase):
         against it, so `t_end` is overridden on a node whose loop binds both to inputs."""
         from tools.step_rules import StepRules
         step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
-        for shape, n_key in (("inputs", "inputs.n_step"), ("alias", "derived.n")):
+        for shape, n_key in (("inputs", "inputs.n_step"), ("mixed", "derived.n"),
+                             ("alias", "derived.n")):
             with self.subTest(shape=shape):
                 ir = self.shaped_ir(shape)
                 for dt, n in ((None, 8), ("0.125", 16)):
@@ -1423,7 +1424,7 @@ class RunConfigurationTest(unittest.TestCase):
                     case["inputs"]["dmax"] = 0.3
                 _ir2, payload, plan = rc.evaluate_configuration(ir, "m0", {"t_end": 2.1}, step)
                 self.assertEqual((plan.n_step, payload[n_key]), (4, 4))
-                self.assertEqual(payload["inputs.dt" if shape == "inputs" else "derived.dt"],
+                self.assertEqual(payload["derived.dt" if shape == "alias" else "inputs.dt"],
                                  float(plan.dt))
 
     def test_the_plan_reads_the_times_off_a_stand_in_loop(self) -> None:
@@ -1433,19 +1434,22 @@ class RunConfigurationTest(unittest.TestCase):
         from tools.step_rules import StepRules
         step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
         for t_start in (2.0, 3.0):
-            with self.subTest(t_start=t_start), self.assertRaises(rc.ConfigurationRefused) as ctx:
-                rc.evaluate_configuration(self.shaped_ir("inputs"), "m0", {"t_start": t_start},
-                                          step)
-            self.assertIn(f"t_end 2.0 is not after t_start {t_start!r}", str(ctx.exception))
+            with self.subTest(t_start=t_start):
+                with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    rc.evaluate_configuration(self.shaped_ir("inputs"), "m0",
+                                              {"t_start": t_start}, step)
+                self.assertIn(f"t_end 2.0 is not after t_start {t_start!r}", str(ctx.exception))
 
     def test_the_step_inputs_bound_to_the_loop_are_not_overridden(self) -> None:
         from tools.step_rules import StepRules
         step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
         for path in ("dt", "n_step"):
-            with self.subTest(path=path), self.assertRaises(rc.ConfigurationRefused) as ctx:
-                rc.evaluate_configuration(self.shaped_ir("inputs"), "m0", {path: 0.5}
-                                          if path == "dt" else {path: 2}, step)
-            self.assertIn(f"inputs.{path} is the step count or the step", str(ctx.exception))
+            with self.subTest(path=path):
+                with self.assertRaises(rc.ConfigurationRefused) as ctx:
+                    rc.evaluate_configuration(self.shaped_ir("inputs"), "m0", {path: 0.5}
+                                              if path == "dt" else {path: 2}, step)
+                self.assertIn(f"inputs.{path} is the step count or the step",
+                              str(ctx.exception))
 
     def test_an_override_of_an_alias_of_the_step_is_refused_not_discarded(self) -> None:
         """`derived.n: inputs.n_step`, `derived.dt: inputs.dt`: where the plan rewrites the
@@ -1478,6 +1482,26 @@ class RunConfigurationTest(unittest.TestCase):
         with self.assertRaises(rc.ConfigurationRefused) as ctx:
             rc.evaluate_configuration(ir, "m0", {"dmax": 0.125, "unused": 8}, step)
         self.assertIn("inputs.unused: no key of the case file", str(ctx.exception))
+
+    def test_an_override_only_the_rewritten_count_reads_is_refused(self) -> None:
+        """The sample's chain (`n = ceil(span / derived.raw)`, `raw` reading `inputs.cfl`, which
+        the rules do not read): the plan rewrites `n` and `dt`, `raw` reaches no key of the case
+        file, and an override of `cfl` would not run."""
+        from tools.step_rules import StepRules
+        ir = copy.deepcopy(_Built.get("loop")[0])
+        ir["drive"]["loop"]["n_step"] = "derived.n"
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"].update(dmax=0.25, cfl=1.0)
+            case["derived"] = {"raw": "inputs.cfl * 0.25",
+                               "n": "ceil((inputs.t_end - inputs.t_start) / derived.raw)",
+                               "dt": "(inputs.t_end - inputs.t_start) / derived.n"}
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax"), {}, {})
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(ir, "m0", {"cfl": 0.5}, step)
+        self.assertIn("inputs.cfl: no key of the case file", str(ctx.exception))
+        # the rules reading it, it moves the plan
+        step = rc.StepInputs(StepRules((), None, "inputs.dmax * inputs.cfl"), {}, {})
+        self.assertEqual(rc.evaluate_configuration(ir, "m0", {"cfl": 0.5}, step)[2].n_step, 8)
 
     def test_an_override_the_plan_admits_no_step_without_is_needed(self) -> None:
         """`t_end` read through the step it is the end of (`te = t_start + n * dt`, `dt =

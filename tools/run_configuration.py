@@ -67,14 +67,15 @@ What it does, in order (each refusal exits 2 before anything runs):
    read, `t_end` among them), the case's
    `drive.loop` `n_step` and `dt` are rewritten to the plan's values, in the input or the
    `derived` entry each is bound to, before the evaluator runs (the plan reads the case
-   evaluated as one step over its span, so the case's own pair is not checked against an
+   evaluated under a stand-in loop, so the case's own pair is not checked against an
    overridden span); a certified case with neither overrides nor `dt` is left as it is, so
    its case file is the certified one. Refused: whatever the plan refuses (a `dt` not among
    `dt_choices`, above `dt_max`, or missing `t_end` or any observation time; an observation
    outside the run; a base case the rules give no step, such as a guard case only `xfail`
    tests target), named as the plan names it; an override of an input `drive.loop` binds
-   `n_step` or `dt` to, and one only a `derived` entry the plan rewrote reads (an alias of
-   the step), which the plan would overwrite; and `dt` on a node without Step rules. The
+   `n_step` or `dt` to, and one the case file reaches only through the `derived` entries the
+   plan rewrote (an alias of the step, a `dt_raw` its count read) when the plan rewrites
+   them, which it would overwrite; and `dt` on a node without Step rules. The
    plan records which step each observation time falls on; whether the state is written at
    that step is the stride `drive.history` binds the variable to, an input like any other.
 3. Writes `<out>/case_inputs/<base_case>.json` — the BASE's id, because a driver rendered in
@@ -464,9 +465,14 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
         raise ConfigurationRefused(
             f"the step plan of the node's Step rules (controlled_spec.md §6) refuses the "
             f"configuration: {exc}") from None
-    # Read by name in the case as it runs: an input only the `derived` entries the plan
-    # rewrote read (an alias of the step) is overwritten, and the leave-one-out finds it.
-    read = read_input_paths(ir2, _cases_by_id(ir2)[base], evaluated) | (
+    # Read by name in the case as it runs. On a node with Step rules only the `derived`
+    # entries the case file reaches count: the plan's rewrite cuts the step's chain (an alias
+    # `inputs.time.dt`, a `dt_raw` its count read), and an input only such an entry reads is
+    # overwritten, which the leave-one-out finds.
+    running = _cases_by_id(ir2)[base]
+    if step is not None:
+        running = {**running, "derived": _reached_derived(running.get("derived"), evaluated)}
+    read = read_input_paths(ir2, running, evaluated) | (
         step_rule_input_paths(step.rules) if step is not None else frozenset())
     for path in sorted(overrides):
         if path in read:
@@ -489,6 +495,24 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
     return ir2, evaluated, plan
 
 
+def _reached_derived(derived: Any, payload: dict[str, Any]) -> dict[str, Any]:
+    """The entries of a case's `derived` mapping its case file reaches: each `derived.<name>`
+    key of ``payload`` and, transitively, the `derived` entries their expressions read."""
+    from tools.primary_evidence import _DERIVED, expr_names, parse_expr
+    entries = derived if isinstance(derived, dict) else {}
+    todo = [key[len(_DERIVED) + 1:] for key in payload if key.startswith(f"{_DERIVED}.")]
+    reached: dict[str, Any] = {}
+    while todo:
+        name = todo.pop()
+        if name in reached or name not in entries:
+            continue
+        reached[name] = entries[name]
+        if isinstance(entries[name], str):
+            todo.extend(r.name for r in expr_names(parse_expr(entries[name]))
+                        if r.kind == _DERIVED)
+    return reached
+
+
 def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str | None
               ) -> tuple[dict[str, Any], Any]:
     """(``ir`` with the base case run by the host's step plan, the plan). The plan
@@ -502,7 +526,7 @@ def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str 
     left as it is (gate (u) held its count to the plan), so its case file stays the certified
     one. Raises `_PlanRefused`, and `PrimaryEvidenceError` when the case does not evaluate."""
     from tools.input_resolution import Refusal, case_events, resolve
-    from tools.primary_evidence import _DERIVED, drive_model
+    from tools.primary_evidence import drive_model
 
     context, n_step, dt = _plan_context(ir, base)
     plan = resolve(step.rules, context,
@@ -522,20 +546,14 @@ def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str 
                                and str(c.get("case_id", "")).strip() == base))
     loop = drive_model(ir).block.loop or {}
     for key, value in (("n_step", plan.n_step), ("dt", float(plan.dt))):
+        # `_plan_context` read this binding already (an input the case holds, or a `derived`
+        # entry); gate (u) refuses a `state.*` one on a node with Step rules
         binding = loop[key]
         if binding.kind == "inputs":
-            holder, leaf = _leaf(entry.get("inputs"), binding.ref) or (None, None)
-            if holder is None:
-                raise _PlanRefused(f"drive.loop.{key} reads inputs.{binding.ref}, which the "
-                                   "case does not hold")
+            holder, leaf = _leaf(entry.get("inputs"), binding.ref)
             holder[leaf] = value
-        elif binding.kind == _DERIVED:
-            entry["derived"][binding.ref] = value
         else:
-            # gate (u) refuses this binding on a node with Step rules: not reached on a
-            # certified IR
-            raise _PlanRefused(f"drive.loop.{key} is bound to {binding.kind}.{binding.ref}, "
-                               "which the host's plan cannot set")
+            entry["derived"][binding.ref] = value
     return _with_case(ir, entry), plan
 
 
