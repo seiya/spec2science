@@ -697,11 +697,13 @@ def calibration_tuple() -> dict[str, str]:
 
 def interface_tuple() -> dict[str, str]:
     """What Compile composes (issue #816, W-1): the composer, and the readers of §5 / §5.1 it
-    composes from and refuses on. No gate re-reads a certified interface against them."""
+    composes from and refuses on, and of the §6 Step rules it refuses on (issue #865 Part 2).
+    No gate re-reads a certified interface against them."""
     import tools.validate_pipeline_semantics as vps
     return {
         **{rel: _file_digest(rel) for rel in (
-            "tools/interface_contract.py", "tools/structured_signatures.py")},
+            "tools/interface_contract.py", "tools/structured_signatures.py",
+            "tools/step_rules.py")},
         **{name: _source_digest(getattr(vps, name)) for name in (
             "published_surface_violations", "_section51_surface_violations",
             "_parse_public_api_from_controlled_spec",
@@ -721,7 +723,15 @@ PINNED_INTERFACE: dict[str, str] = {
     # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
     # 57d86e80:
     "interface-1@57d86e80": "0bae65981cbb4d75a0458d24c781ad32413f5176d6ec8ab75e440b34d404435f",
-    "interface-1": "b7e40d4eb300500ab591f409ca789058683ae79affedecc950e28d1a04e0fcae",
+    "interface-1@ac283be0": "b7e40d4eb300500ab591f409ca789058683ae79affedecc950e28d1a04e0fcae",
+    # Re-pinned in place by issue #865 Part 2 PR-1: Compile checks a `### 6.<n> Step rules`
+    # subsection of `controlled_spec.md` §6 and refuses a malformed one, writing nothing of it
+    # into `interface.yaml`. No spec of this repository or the SCALE Project has the
+    # subsection, so every interface composed from the corpus is the same. The expression
+    # grammar and the YAML loader the check calls (`tools/primary_evidence.py`,
+    # `tools/yaml_cache.py`) are not members: a change there can change what Compile refuses
+    # without moving this digest, while no byte of interface.yaml comes from either.
+    "interface-1": "ccf01bd0e714fc9ffcac576a19aa5626166cdd025a5c1d38a0e1b577056dc1d2",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {
