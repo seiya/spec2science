@@ -644,6 +644,11 @@ class RunConfigurationTest(unittest.TestCase):
              "exchange x: extra <absent> != 1"),
             (self.method_cfg(), edit("exchanges.0.keys.to", None),
              "exchange x: to 'dynamics' != None"),
+            # a key stated null on one side and absent on the other, either way round
+            (self.method_cfg(), edit("exchanges.0.keys.extra", None),
+             "exchange x: extra <absent> != None"),
+            (self.method_cfg(), edit("exchanges.0.keys", {"to": "dynamics"}),
+             "exchange x: sampling 'cell_mean' != <absent>"),
             (self.method_cfg(), edit("exchanges", [*other["exchanges"], {"id": "y", "keys": {}}]),
              "exchanges ['x'] != ['x', 'y']"),
             (self.method_cfg(experiment="pair", case="m0"), other,
