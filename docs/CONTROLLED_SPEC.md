@@ -74,7 +74,7 @@ Place **0. Meta information** at the top. The subsequent sections are fixed per 
 6. **Model parameters and the runtime input contract**
 - Required statement: state the fixed / variable physical constants, units, and default values.
 - Required statement: enumerate the runtime input contract (initial conditions, end time, step rules, etc.).
-- Optional: a subsection `### 6.<n> Step rules` (any number; the host finds it by its title) holding exactly one fenced YAML block, the rule the host chooses a case's time step by ([issue #865](https://github.com/seiya/spec2science/issues/865) Part 2). Its keys:
+- Optional: a subsection `### 6.<n> Step rules` (any `<n>`; the host finds it by its title, and §6 holds at most one) holding exactly one fenced YAML block, the rule the host chooses a case's time step by ([issue #865](https://github.com/seiya/spec2science/issues/865) Part 2). Its keys:
   - `intermediates` (optional): named expressions, in order, each read by a later one as `derived.<name>`.
   - exactly one of `dt_choices`, a list of positive decimal strings (the first is the default, and the list is the order of preference; an empty list admits no step, so every case is refused), and `dt_max`, an expression giving the largest admitted step.
 

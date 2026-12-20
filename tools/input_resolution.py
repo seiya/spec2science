@@ -52,12 +52,12 @@ def case_events(case_id: str, t_end: float, experiment_cases: Mapping[str, Itera
                 continuations: Mapping[str, str] | None = None) -> tuple[Fraction, ...]:
     """The times the step of `case_id` must land on, ascending: its `t_end`, and the
     observation times (decimal strings) of every experiment whose cases include it. A
-    continuation case (`continuations`: case -> base) runs its base's loop, so it takes the
-    events of both."""
-    ids = {case_id, (continuations or {}).get(case_id, case_id)}
+    continuation case (`continuations`: case -> base) takes its base's: gate (t) refuses an
+    `experiment_cases:` line that names a continuation."""
+    cid = (continuations or {}).get(case_id, case_id)
     events = {_exact(t_end)}
     for experiment, cases in experiment_cases.items():
-        if ids & set(cases):
+        if cid in set(cases):
             events.update(Fraction(str(t).strip()) for t in observations.get(experiment, ()))
     return tuple(sorted(events))
 
@@ -99,6 +99,8 @@ def resolve(rules: StepRules, case: CaseContext, events: Iterable[Fraction],
         for choice in rules.dt_choices:
             if not missed(choice):
                 return plan(choice)
+        if not rules.dt_choices:
+            return Refusal("dt_choices is empty: no step is admitted")
         return Refusal("no dt of dt_choices lands on every event time: " + "; ".join(
             f"{_spell(c)} misses {[_spell(t) for t in missed(c)]}" for c in rules.dt_choices))
 

@@ -47,6 +47,8 @@ class ResolveTests(unittest.TestCase):
         self.assertIn("not among dt_choices",
                       resolve(_CHOICES, _case(), (), explicit_dt="0.5").reason)
         self.assertIn("no dt of dt_choices", resolve(_CHOICES, _case(5.5), ()).reason)
+        self.assertIn("dt_choices is empty",
+                      resolve(parse_step_rules("dt_choices: []\n"), _case(), ()).reason)
 
     def test_dt_max_takes_the_least_count_that_lands_on_every_event(self) -> None:
         """dt_max = 0.5 / (2 / 0.25) = 0.0625. Over T = 0.3, ceil(4.8) = 5 steps alone; an
@@ -84,6 +86,11 @@ class ResolveTests(unittest.TestCase):
         self.assertIn("does not land on the event times",
                       resolve(_DT_MAX, shifted, (F(3, 4),), explicit_dt="0.125").reason)
 
+    def test_a_coordinate_and_a_constant_are_read(self) -> None:
+        rules = parse_step_rules('dt_max: "max(x) / (2 * pi)"\n')
+        case = CaseContext("c", {}, {}, {"x": np.array([0.5, 1.0])}, 0.0, 1.0)
+        self.assertEqual(resolve(rules, case, ()).n_step, 7)   # ceil(2 pi)
+
     def test_refusals(self) -> None:
         case = _case(0.2, dx=0.25, scale=0.5)
         self.assertIn("is not after t_start", resolve(_DT_MAX, _case(-0.2), ()).reason)
@@ -114,8 +121,6 @@ class EventsTests(unittest.TestCase):
         self.assertEqual(case_events("z", 0.2, mapped, observe), (F(1, 5),))
         self.assertEqual(case_events("a_cont", 0.2, mapped, observe, {"a_cont": "a"}),
                          (F(1, 10), F(1, 5)))
-        self.assertEqual(case_events("b_cont", 0.2, {"e3": ["b_cont"]}, {"e3": ["0.15"]},
-                                     {"b_cont": "z"}), (F(3, 20), F(1, 5)))
 
 
 class GrammarTests(unittest.TestCase):
@@ -149,6 +154,8 @@ class GrammarTests(unittest.TestCase):
                 "## 7. Prohibitions\n")
         self.assertEqual(step_rules_fence(text), ("# ## 7. a comment\ndt_max: '1'\n", None))
         self.assertEqual(step_rules_fence("## 6. Parameters\n\nprose\n"), (None, None))
+        self.assertEqual(step_rules_fence(
+            "## 6. P\n### 6.1 Step rules (draft)\n```\ndt_max: '1'\n```\n"), (None, None))
         self.assertEqual(step_rules_fence(
             "## 5. API\n### 6.1 Step rules\n```\ndt_max: '1'\n```\n"), (None, None))
         self.assertIn("more than one Step rules subsection", step_rules_fence(
