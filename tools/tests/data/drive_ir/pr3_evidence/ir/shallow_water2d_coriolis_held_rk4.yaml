@@ -722,6 +722,54 @@ case:
       dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
       n_step: 20 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 20)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swc_rot_n016_i0035
+    inputs:
+      grid:
+        nx: 16
+        ny: 16
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      constants:
+        g: 9.81
+        H_0: 1.0
+      initial:
+        initial_profile: uniform_flow
+        mom_x0: 0.1
+        mom_y0: 0.05
+      topography:
+        topography_profile: flat
+      coriolis:
+        interval: 0.035
+        f0: 5.0
+        f_amp_x: 0.0
+        f_phase_x: 0.0
+        f_amp_y: 0.0
+        f_phase_y: 0.0
+      history:
+        every: 4
+      restart_points:
+        every: 0
+      test_profile_id: shallow_water2d_coriolis_held_rk4_baseline
+      test_profile_version: 0.1.0
+    initial_state:
+      h: inputs.constants.H_0
+      hu: inputs.initial.mom_x0
+      hv: inputs.initial.mom_y0
+      z_b: 0
+      f: inputs.coriolis.f0 + inputs.coriolis.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.coriolis.f_phase_x)) + inputs.coriolis.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.coriolis.f_phase_y))
+      tend_hu: 0
+      tend_hv: 0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * 0.45 / derived.lam0
+      n_step: 40 * ceil(ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw) / 40)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swc_shear_n064
     inputs:
       grid:
@@ -1183,6 +1231,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     expected_outcome: pass
     quantities:
     - rotation.closed_form.final_rel
@@ -1367,6 +1416,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     bind:
       k: floor(inputs.coriolis.interval / derived.dt + 0.5)
@@ -1387,6 +1437,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     bind:
       k: floor(inputs.coriolis.interval / derived.dt + 0.5)
@@ -1407,6 +1458,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
     op: le
@@ -1416,6 +1468,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dy)
     op: le
@@ -1425,6 +1478,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dy))
     op: le
@@ -1434,6 +1488,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     expr: final.step - derived.n_step
     op: eq
@@ -1443,6 +1498,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1)
     op: le
@@ -1452,6 +1508,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1)
     op: le
@@ -1461,6 +1518,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1)
     op: le
@@ -1470,6 +1528,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     expr: maxabs(final.tend_hu - comparand.final.tend_hu) / max(maxabs(final.tend_hu), maxabs(comparand.final.tend_hu), 1)
     op: le
@@ -1479,6 +1538,7 @@ io_contract:
     target_cases:
     - swc_rot_n016
     - swc_rot_n016_i003
+    - swc_rot_n016_i0035
     per_case: true
     expr: maxabs(final.tend_hv - comparand.final.tend_hv) / max(maxabs(final.tend_hv), maxabs(comparand.final.tend_hv), 1)
     op: le
