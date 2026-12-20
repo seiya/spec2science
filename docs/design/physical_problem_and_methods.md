@@ -90,7 +90,7 @@ The operator specifies a physics revision, experiment, method or role choice, an
 
 ### Keeping the experiment fixed
 
-For test applicability, validation and production, the host uses one input resolution procedure ([`tools/input_resolution.py`](../../tools/input_resolution.py)) based on the method's step rules. Resolve grid, initialization, step plan, exchanges and observations together. Honor explicit settings. Where choices remain, the method must specify how to find a feasible combination or establish that none exists. A failed default alone cannot establish incompatibility.
+For test applicability, validation and production, the host uses one input resolution procedure based on the method's step rules. Its step plan is [`tools/input_resolution.py`](../../tools/input_resolution.py); TestContract and the configuration tool call it from Part 2 on. Resolve grid, initialization, step plan, exchanges and observations together. Honor explicit settings. Where choices remain, the method must specify how to find a feasible combination or establish that none exists. A failed default alone cannot establish incompatibility.
 
 Use the [fixed-step driver](../workflow/phases/phase_01_test_contract_ir_schema.md). By the end of initialization, require the prescribed step size and count and a schedule covering every observation and exchange. Check both plan values even when several plans reach the same times. The method defines reproducible rounding at stability boundaries, each process's initial call and interval, and any permitted overrides.
 
