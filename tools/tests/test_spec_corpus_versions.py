@@ -355,10 +355,10 @@ class SpecCorpusVersionTest(unittest.TestCase):
 
     def test_every_suite_is_migrated(self) -> None:
         entries = self._entries()
-        # a tests.md of every kind that has one: the four harnesses and the 20 physics nodes of
+        # a tests.md of every kind that has one: the four harnesses and the 22 physics nodes of
         # the sample, and the 3 physics nodes of the SCALE fixture (issue #705 PR-3)
         self.assertEqual(sum(e.get("spec_kind") == "infrastructure" for e in entries), 4)
-        self.assertEqual(sum(bool(e.get("tests_path")) for e in entries), 24)
+        self.assertEqual(sum(bool(e.get("tests_path")) for e in entries), 26)
         self.assertEqual(suites_unmigrated(entries, SAMPLE_ROOT), [])
         scale = self._entries(SCALE_FIXTURE_ROOT)
         self.assertEqual(sum(bool(e.get("tests_path")) for e in scale), 3)
@@ -543,7 +543,7 @@ class SpecCorpusVersionTest(unittest.TestCase):
                         f"no `pass` case of {path.stem} is distributed on {grid}: the line's "
                         "min_block (or the cases' extents) leave the target's certification "
                         "vacuous")
-        self.assertEqual(with_axes, 14)
+        self.assertEqual(with_axes, 16)
 
     def test_the_flag_rule_is_driven_both_ways(self) -> None:
         """Synthetic: a `pass` test missing its operation's result, a time-marching one missing

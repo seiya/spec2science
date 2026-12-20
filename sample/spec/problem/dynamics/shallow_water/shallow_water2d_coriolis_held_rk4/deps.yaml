@@ -1,0 +1,18 @@
+spec_id: shallow_water2d_coriolis_held_rk4
+spec_kind: problem
+dependencies:
+  # A method of physics `shallow_water2d_coriolis` revision 1 (issue #865 Part 3). The revision's
+  # catalog entry binds its role `dynamics` to physics `shallow_water2d` revision 1, and the member
+  # below, a method of that revision, is bound to the role (`role:`), checked on every run.
+  physics: {physics_id: shallow_water2d_coriolis, revision: 1}
+  # An assembled model: the member advances the dynamics, and the component below gives the
+  # Coriolis tendency it holds over the exchange interval (Controlled Spec §4, §5). The member's
+  # own components come from the member's adopted profile and are not declared here.
+  problems:
+    - problem_id: shallow_water2d_rusanov_p0_rk4
+      version_constraint: ">=0.1.1 <1.0.0"
+      role: dynamics
+  components:
+    - component_id: dynamics_shallow_water_source_2d_coriolis
+      version_constraint: ">=0.2.0 <1.0.0"
+  profiles: []

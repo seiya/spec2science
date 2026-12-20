@@ -78,6 +78,28 @@ specs:
     deps_path: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/deps.yaml
     official_releases: []
 
+  - spec_kind: problem
+    spec_id: shallow_water2d_coriolis_held_ssprk2
+    spec_version: 0.1.0
+    status: controlled_draft
+    domain: dynamics
+    family: shallow_water
+    controlled_spec_path: spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_ssprk2/controlled_spec.md
+    tests_path: spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_ssprk2/tests.md
+    deps_path: spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_ssprk2/deps.yaml
+    official_releases: []
+
+  - spec_kind: problem
+    spec_id: shallow_water2d_coriolis_held_rk4
+    spec_version: 0.1.0
+    status: controlled_draft
+    domain: dynamics
+    family: shallow_water
+    controlled_spec_path: spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_rk4/controlled_spec.md
+    tests_path: spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_rk4/tests.md
+    deps_path: spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_rk4/deps.yaml
+    official_releases: []
+
   - spec_kind: component
     spec_id: dynamics_advdiff_flux_1d_upwind_center2
     spec_version: 0.5.0
@@ -322,3 +344,9 @@ physics:
     revision: 1
     physics_path: spec/physics/dynamics/shallow_water/shallow_water2d/r1/physics.md
     tests_path: spec/physics/dynamics/shallow_water/shallow_water2d/r1/tests.md
+  - physics_id: shallow_water2d_coriolis
+    revision: 1
+    physics_path: spec/physics/dynamics/shallow_water/shallow_water2d_coriolis/r1/physics.md
+    tests_path: spec/physics/dynamics/shallow_water/shallow_water2d_coriolis/r1/tests.md
+    roles:
+      dynamics: {physics_id: shallow_water2d, revision: 1}

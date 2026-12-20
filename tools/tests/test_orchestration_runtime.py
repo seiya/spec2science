@@ -26174,8 +26174,8 @@ class ProblemsDependencyKeyTests(unittest.TestCase):
         # `problems` alone does not replace a required key.
         _e, ok = _parse_dep_entries({"dependencies": {"components": [], "problems": []}})
         self.assertFalse(ok)
-        # Every deps.yaml of the corpus parses well-formed; the two assembled models of the
-        # corpus (system tier PR-S2, issue #632 P4) are the only ones with a `problem` entry.
+        # Every deps.yaml of the corpus parses well-formed; the four assembled models of the
+        # corpus (system tier PR-S2, issue #632 P4, issue #865 Part 3) are the only ones with a `problem` entry.
         problems = {}
         for deps in sorted((self._SAMPLE_ROOT / "spec").rglob("deps.yaml")):
             with self.subTest(deps=str(deps.relative_to(self._SAMPLE_ROOT))):
@@ -26186,8 +26186,11 @@ class ProblemsDependencyKeyTests(unittest.TestCase):
                 members = [s for k, s, _c in entries if k == "problem"]
                 if members:
                     problems[deps.parent.name] = members
-        self.assertEqual(problems, {"shallow_water2d_rotating": ["shallow_water2d"],
-                                    "shallow_water2d_channel_subcycled": ["shallow_water2d_channel"]})
+        self.assertEqual(problems, {
+            "shallow_water2d_rotating": ["shallow_water2d"],
+            "shallow_water2d_channel_subcycled": ["shallow_water2d_channel"],
+            "shallow_water2d_coriolis_held_ssprk2": ["shallow_water2d_rusanov_p0_ssprk2"],
+            "shallow_water2d_coriolis_held_rk4": ["shallow_water2d_rusanov_p0_rk4"]})
 
     def test_the_deps_key_tables_name_the_same_keys(self) -> None:
         """The parse loop iterates the pair table only, so an allowed key it does not name
