@@ -1372,6 +1372,22 @@ class RunConfigurationTest(unittest.TestCase):
                          (10, 0.1, 0.05))
         self.assertEqual(ir["case"]["test_case_set"][0]["derived"]["n"],
                          "ceil((inputs.t_end - inputs.t_start) / 0.25)")
+        # an explicit dt at the case's own count still writes the step it names: over 0.3 in
+        # three steps the case's expression gives 0.09999999999999999, the request 0.1
+        for case in ir["case"]["test_case_set"]:
+            case["inputs"].update(t_start=0.0, t_end=0.3)
+            case["derived"]["n"] = "3"
+        self.assertEqual(evaluate_case_inputs(ir)["m0"]["derived.dt"], 0.09999999999999999)
+        step = rc.StepInputs(StepRules((), (Fraction(1, 10),), None), {}, {})
+        self.assertIs(rc.plan_case(ir, "m0", step, None)[0], ir)
+        ir3, plan = rc.plan_case(ir, "m0", step, "0.1")
+        self.assertEqual(plan.n_step, 3)
+        self.assertEqual(evaluate_case_inputs(ir3)["m0"]["derived.dt"], 0.1)
+
+    def test_an_input_an_intermediate_reads_is_read(self) -> None:
+        self.certify_steps("intermediates: {m: 'inputs.dmax * 1.0'}\ndt_max: 'derived.m'\n")
+        self.assertEqual(self.run_tool({"base_case": "m0", "inputs": {"dmax": 0.3}}), 0)
+        self.assertEqual(self.case_file("out")["inputs.n_step"], 4)
 
 
 def _reap_proc(proc: subprocess.Popen) -> None:

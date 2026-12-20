@@ -452,8 +452,11 @@ def evaluate_configuration(ir: dict[str, Any], base: str, overrides: dict[str, A
         rest = {k: v for k, v in overrides.items() if k != path}
         try:
             without = payload(rest)
-        except (PrimaryEvidenceError, _PlanRefused):
-            continue   # the configuration is valid only with it: it changes what is read
+        except PrimaryEvidenceError:
+            # the configuration is valid only with it: it changes what is read. (The step plan
+            # reads no input outside `read`, so leaving out an override outside it does not
+            # change the plan's answer.)
+            continue
         if without == evaluated:
             raise ConfigurationRefused(
                 f"inputs.{path}: no key of the case file is that input, no initial_state or "
