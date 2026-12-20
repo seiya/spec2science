@@ -488,6 +488,8 @@ class RoleTests(_Repo):
                  "{dyn: {physics_id: p, revision: 1}, phy: {physics_id: p, revision: 1}}",
                  "bound to two roles"),
                 ("[{problem_id: m, role: phy}]", None, r"roles \['phy'\].*roles \['dyn'\]"),
+                ("[{problem_id: m, role: dyn}, {problem_id: a, role: phy}]", None,
+                 r"roles \['dyn', 'phy'\].*roles \['dyn'\]"),
                 ("[{problem_id: m, role: dyn}]",
                  "{dyn: {physics_id: p, revision: 1}, phy: {physics_id: p, revision: 1}}",
                  r"roles \['dyn'\].*roles \['dyn', 'phy'\]")):
