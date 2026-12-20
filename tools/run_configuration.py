@@ -63,7 +63,8 @@ What it does, in order (each refusal exits 2 before anything runs):
    the observation times of the experiments the method's `experiment_cases:` lines map the
    base case to (the shared `tests.md` experiments block). `dt` is the explicit step; without
    it the plan takes its default. When `dt` is given or the plan's step count is not the
-   case's (an override of an input the rules read, `t_end` among them), the case's
+   case's or its own step no longer ends at `t_end` (an override of an input the rules
+   read, `t_end` among them), the case's
    `drive.loop` `n_step` and `dt` are rewritten to the plan's values, in the input or the
    `derived` entry each is bound to, before the evaluator runs (the plan reads the case
    evaluated as one step over its span, so the case's own pair is not checked against an
@@ -483,7 +484,8 @@ def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str 
     the configuration. The case is rewritten only when the configuration names a `dt` or the
     plan's step count is not the case's: `drive.loop`'s `n_step` and `dt` then become the
     plan's values, written into the input or the `derived` entry each is bound to, so a
-    `derived` value that reads them reads the plan's. A certified case without overrides is
+    `derived` value that reads them reads the plan's. The same holds when the count is the
+    plan's but the case's own step no longer ends at its (overridden) `t_end`. A certified case without overrides is
     left as it is (gate (u) held its count to the plan), so its case file stays the certified
     one. Raises `_PlanRefused`, and `PrimaryEvidenceError` when the case does not evaluate."""
     from tools.input_resolution import Refusal, case_events, resolve
@@ -495,7 +497,12 @@ def plan_case(ir: dict[str, Any], base: str, step: StepInputs, explicit_dt: str 
                    explicit_dt)
     if isinstance(plan, Refusal):
         raise _PlanRefused(plan.reason)
-    if explicit_dt is None and n_step == plan.n_step:
+    # The case is kept as it is when its own pair is the plan's count and still ends at
+    # `t_end` within the evaluator's 4 ulp: an override that moves the span and keeps the
+    # count leaves the case's own `dt` off the new span.
+    closes = abs(context.t_start + n_step * dt - context.t_end) <= \
+        4 * float(np.spacing(abs(context.t_end)))
+    if explicit_dt is None and n_step == plan.n_step and closes:
         return ir, plan
     entry = copy.deepcopy(next(c for c in ir["case"]["test_case_set"]
                                if isinstance(c, dict)

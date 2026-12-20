@@ -1417,6 +1417,14 @@ class RunConfigurationTest(unittest.TestCase):
                     self.assertEqual(payload["inputs.t_end"], 3.0)
                 # the base case alone is planned: another case's own pair is not asked
                 self.assertEqual(rc.plan_case(ir, "m0", step, None)[1].n_step, 4)
+                # a t_end the plan keeps the count over: the step is the plan's, not the case's
+                ir = self.shaped_ir(shape)
+                for case in ir["case"]["test_case_set"]:
+                    case["inputs"]["dmax"] = 0.3
+                _ir2, payload, plan = rc.evaluate_configuration(ir, "m0", {"t_end": 2.1}, step)
+                self.assertEqual((plan.n_step, payload[n_key]), (4, 4))
+                self.assertEqual(payload["inputs.dt" if shape == "inputs" else "derived.dt"],
+                                 float(plan.dt))
 
     def test_the_plan_reads_the_times_off_a_stand_in_loop(self) -> None:
         """A span that is not positive is the plan's refusal, in its words (a stand-in step
