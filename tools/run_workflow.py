@@ -4513,9 +4513,9 @@ def _resolve_dependency_closure(
         `problem_dependency_init_not_published` (a member that publishes `__init` needs a
         composite that publishes `__init`), the last two raised before the member is visited, so its
         closure is not certified first. A `dependencies.physics` pin (issue #865) that does not
-        resolve is `physics_pin_invalid`, and so is a `problems:` member bound to a `role:` of
-        the revision that is not the method the catalog's `roles:` binds to it
-        (`physics.role_violations`).
+        resolve is `physics_pin_invalid`, and so is a `role:` binding of `problems:` members that
+        is not one method per role of the revision, each pinning the revision the catalog's
+        `roles:` names for its role (`physics.role_violations`).
 
     Edges come from `<spec_ref>/deps.yaml` resolved against `spec_catalog.yaml`
     via the canonical runtime helpers (`_parse_dep_entries`,
