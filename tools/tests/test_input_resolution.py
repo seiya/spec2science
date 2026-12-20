@@ -211,6 +211,11 @@ class ExchangesTests(unittest.TestCase):
             self._spec("exchanges:\n  - id: a\n    argument: k\n", rules=False),
             frozenset({"k"}))
         self.assertIn("needs a Step rules subsection", got)
+        broken = self._spec("exchanges:\n  - id: a\n    argument: k\n")
+        broken.write_text(broken.read_text().replace("### 6.1 Step rules\n",
+                                                     "### 6.1 Step rules\n```\nx\n```\n"))
+        self.assertTrue(step_rules_violations(broken))
+        self.assertEqual(exchange_violations(broken, frozenset({"k"})), [])
         self.assertEqual(exchange_violations(self._spec("exchanges:\n  - id: a\n",
                                                         rules=False), frozenset()), [])
 

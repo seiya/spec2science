@@ -737,7 +737,7 @@ PINNED_INTERFACE: dict[str, str] = {
     # subsection the same way (the form, an `argument` that is a rank-0 real `in` dummy of
     # `__step`, Step rules beside an `argument`) and writes nothing of it into
     # `interface.yaml`. No spec of this repository or the SCALE Project has the subsection.
-    "interface-1": "497e4714a6d5bdd7c8311ccc7932475198fde68394966db11fb4b9ccaee8279e",
+    "interface-1": "52addcb246e07e8b5634ec054836f3fae26810fe66907e3d1226f1f02d8dba2e",
 }
 
 PINNED_CALIBRATION: dict[str, str] = {

@@ -269,7 +269,8 @@ def exchange_violations(controlled_spec_path: Path, step_real_inputs: frozenset[
     v = [f"Exchanges: {e.id}: argument {e.argument!r} is not a rank-0 real `in` dummy of "
          f"the node's __step in §5.1 (those are {sorted(step_real_inputs)})"
          for e in exchanges if e.argument is not None and e.argument not in step_real_inputs]
-    if any(e.argument is not None for e in exchanges) and step_rules_fence(text)[0] is None:
+    # a Step rules subsection that is present and malformed is its own finding
+    if any(e.argument is not None for e in exchanges) and step_rules_fence(text) == (None, None):
         v.append("Exchanges: an exchange with an `argument` (an interval) needs a Step rules "
                  "subsection in §6, whose plan the interval enters")
     return v
