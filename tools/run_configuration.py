@@ -598,11 +598,12 @@ def planned_input_paths(ir: dict[str, Any]) -> frozenset[str]:
 
 def step_rule_input_paths(rules: Any) -> frozenset[str]:
     """The `inputs.*` paths the Step rules' expressions read: an override of one moves the
-    plan, and is never refused as a no-op."""
+    plan, and is never refused as a no-op. Under `dt_choices` the plan evaluates no
+    expression (`input_resolution.resolve`), so there are none."""
     from tools.primary_evidence import expr_names, parse_expr
-    texts = [text for _name, text in rules.intermediates]
-    if rules.dt_max is not None:
-        texts.append(rules.dt_max)
+    if rules.dt_max is None:
+        return frozenset()
+    texts = [text for _name, text in rules.intermediates] + [rules.dt_max]
     return frozenset(r.name for text in texts for r in expr_names(parse_expr(text))
                      if r.kind == "inputs")
 

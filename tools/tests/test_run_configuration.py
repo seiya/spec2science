@@ -1500,6 +1500,19 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertEqual(self.run_tool({"base_case": "m0", "inputs": {"dmax": 0.3}}), 0)
         self.assertEqual(self.case_file("out")["inputs.n_step"], 4)
 
+    def test_an_intermediate_under_dt_choices_reads_nothing(self) -> None:
+        """The plan evaluates no intermediate under `dt_choices`: an input only one of them
+        names changes nothing, and is refused as such."""
+        from fractions import Fraction
+
+        from tools.step_rules import StepRules
+        step = rc.StepInputs(StepRules((("q", "inputs.unused * 1.0"),), (Fraction(1, 4),),
+                                       None), {}, {})
+        ir = self.shaped_ir("inputs")
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            rc.evaluate_configuration(ir, "m0", {"unused": 8}, step)
+        self.assertIn("inputs.unused: no key of the case file", str(ctx.exception))
+
 
 def _reap_proc(proc: subprocess.Popen) -> None:
     if proc.poll() is None:
