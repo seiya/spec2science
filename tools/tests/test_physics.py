@@ -427,6 +427,116 @@ class SpecInputTests(_Repo):
 
 
 
+_ASM = "spec/problem/d/f/a"
+
+
+class RoleTests(_Repo):
+    """The coupled model (issue #865 Part 3): assembly `a` pins physics `c` revision 1, whose
+    catalog entry binds role `dyn` to `p` revision 1; its member `m` pins `p` revision 1."""
+
+    _P1 = ("  - {physics_id: p, revision: 1, physics_path: spec/physics/d/f/p/r1/physics.md,"
+           " tests_path: spec/physics/d/f/p/r1/tests.md}\n")
+
+    def setUp(self) -> None:
+        super().setUp()
+        _write(self.repo / "spec/physics/d/f/c/r1/physics.md", "# C\n")
+        _write(self.repo / "spec/physics/d/f/c/r1/tests.md", "# Shared\n")
+        self.roles("{dyn: {physics_id: p, revision: 1}}")
+        self.members("[{problem_id: m, role: dyn}]")
+
+    def roles(self, value: str | None) -> None:
+        from tools.orchestration_runtime import _load_spec_catalog
+        roles = f", roles: {value}" if value is not None else ""
+        _write(self.repo / "spec/registry/spec_catalog.yaml",
+               "specs:\n  - {spec_kind: problem, spec_id: m, spec_version: 0.1.0,"
+               f" deps_path: {_SPEC}/deps.yaml}}\n"
+               "  - {spec_kind: problem, spec_id: a, spec_version: 0.1.0,"
+               f" deps_path: {_ASM}/deps.yaml}}\n"
+               "physics:\n" + self._P1 + "  - {physics_id: c, revision: 1, physics_path: "
+               "spec/physics/d/f/c/r1/physics.md, tests_path: spec/physics/d/f/c/r1/tests.md"
+               + roles + "}\n")
+        _load_spec_catalog.cache_clear()
+
+    def members(self, problems: str, pin: str | None = "{physics_id: c, revision: 1}") -> None:
+        _write(self.repo / _ASM / "deps.yaml",
+               f"dependencies:\n  components: []\n  profiles: []\n  problems: {problems}\n"
+               + (f"  physics: {pin}\n" if pin is not None else ""))
+
+    def test_a_member_bound_to_its_role_s_revision_passes(self) -> None:
+        self.assertEqual(physics.role_violations(self.repo, _ASM), [])
+
+    def test_a_member_without_a_role_is_not_checked(self) -> None:
+        self.members("[{problem_id: m}]", pin=None)
+        self.assertEqual(physics.role_violations(self.repo, _ASM), [])
+        self.roles(None)
+        self.members("[{problem_id: m}]")
+        self.assertEqual(physics.role_violations(self.repo, _ASM), [])
+
+    def test_a_role_needs_a_pin_whose_revision_declares_roles(self) -> None:
+        self.members("[{problem_id: m, role: dyn}]", pin=None)
+        self.assertRegex(physics.role_violations(self.repo, _ASM)[0], "pins no physics")
+        self.members("[{problem_id: m, role: dyn}]")
+        self.roles(None)
+        self.assertRegex(physics.role_violations(self.repo, _ASM)[0], "declares no `roles:`")
+
+    def test_the_binding_is_one_member_per_declared_role(self) -> None:
+        for problems, roles, needle in (
+                ("[{problem_id: m, role: ''}]", None, "not a non-empty string"),
+                ("[{problem_id: m, role: dyn}, {problem_id: a, role: dyn}]", None,
+                 "bound to both"),
+                ("[{problem_id: m, role: dyn}, {problem_id: m, role: phy}]",
+                 "{dyn: {physics_id: p, revision: 1}, phy: {physics_id: p, revision: 1}}",
+                 "bound to two roles"),
+                ("[{problem_id: m, role: phy}]", None, r"roles \['phy'\].*roles \['dyn'\]"),
+                ("[{problem_id: m, role: dyn}]",
+                 "{dyn: {physics_id: p, revision: 1}, phy: {physics_id: p, revision: 1}}",
+                 r"roles \['dyn'\].*roles \['dyn', 'phy'\]")):
+            with self.subTest(problems=problems):
+                self.roles(roles or "{dyn: {physics_id: p, revision: 1}}")
+                self.members(problems)
+                found = physics.role_violations(self.repo, _ASM)
+                self.assertEqual(len(found), 1, found)
+                self.assertRegex(found[0], needle)
+
+    def test_a_member_must_pin_the_revision_its_role_names(self) -> None:
+        for member_pin, needle in (
+                ("{physics_id: p, revision: 2}", "pins physics 'p' revision 2"),
+                ("{physics_id: c, revision: 1}", "pins physics 'c' revision 1"),
+                (None, "pins no physics revision"),
+                ("p", "dependencies.physics")):
+            with self.subTest(member_pin=member_pin):
+                self.pin(member_pin)
+                found = physics.role_violations(self.repo, _ASM)
+                self.assertEqual(len(found), 1, found)
+                self.assertRegex(found[0], needle)
+        (self.repo / _SPEC / "deps.yaml").unlink()
+        self.assertRegex(physics.role_violations(self.repo, _ASM)[0], "pins no physics")
+        self.members("[{problem_id: z, role: dyn}]")
+        self.assertRegex(physics.role_violations(self.repo, _ASM)[0], "no one spec directory")
+
+    def test_a_malformed_roles_entry_is_refused_by_resolve(self) -> None:
+        for value in ("{}", "[dyn]", "{dyn: {physics_id: p}}",
+                      "{dyn: {physics_id: p, revision: 0}}", "{'': {physics_id: p, revision: 1}}"):
+            with self.subTest(value=value):
+                self.roles(value)
+                with self.assertRaisesRegex(physics.PhysicsPinError, "`roles` is not"):
+                    physics.resolve(self.repo, _ASM)
+
+    def test_the_walk_refuses_a_role_defect_with_and_without_with_deps(self) -> None:
+        from tools import run_workflow
+        self.pin("{physics_id: p, revision: 2}")
+        _ordered, error = run_workflow._resolve_dependency_closure(self.repo, _ASM, None)
+        self.assertEqual(error["reason"], "physics_pin_invalid", error)
+        self.assertIn("role 'dyn': member 'm' pins physics 'p' revision 2", error["detail"])
+        verdict = run_workflow._library_verdict(self.repo, _ASM, FORTRAN_CPU, "Test_contract")
+        self.assertEqual((verdict["status"], verdict["reason"]), ("fail", "physics_pin_invalid"))
+        self.pin("{physics_id: p, revision: 1}")
+        with mock.patch("tools.spec_input_gates.problem_member_violation", return_value=None):
+            ordered, error = run_workflow._resolve_dependency_closure(self.repo, _ASM, None)
+        self.assertIsNone(error)
+        self.assertEqual([n["spec_ref"] for n in ordered], [_SPEC])
+
+
 class ExperimentBlockTests(unittest.TestCase):
     """The shared `tests.md` experiments block (issue #865 Part 2): `physics.
     experiment_observations`."""

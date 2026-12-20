@@ -22,6 +22,11 @@ same revision moves the keys of the phases seeded the edited file — `physics.m
 Generate, SourceReview; the shared `tests.md`: those but a default-shape Generate, which is
 seeded no tests — and the resolver no longer selects their certifications made before it.
 
+A coupled problem's revision binds each of its roles to the physics revision a method of it
+solves (the catalog entry's optional `roles:`, Part 3), and a method of the coupled revision binds
+each role to one `problems:` member with `role:` (`role_violations`, checked on every run with the
+pin). `roles:` reaches no key: no leaf reads the catalog.
+
 `orchestration_runtime`'s deps.yaml and catalog readers are imported inside the functions.
 """
 
@@ -70,6 +75,8 @@ def seed_text_digest(*, tests: bool) -> str:
 
 _PIN_KEYS = frozenset({"physics_id", "revision"})
 _CATALOG_KEYS = frozenset({"physics_id", "revision", "physics_path", "tests_path"})
+#: The optional key of a catalog entry (issue #865 Part 3): role -> the member revision.
+_CATALOG_ROLES = "roles"
 
 
 class PhysicsPinError(ValueError):
@@ -98,9 +105,7 @@ def parse_pin(deps_doc: Any) -> tuple[str, int] | None:
     if not isinstance(deps, dict) or "physics" not in deps:
         return None
     item = deps["physics"]
-    if not (isinstance(item, dict) and set(item) == _PIN_KEYS
-            and isinstance(item.get("physics_id"), str) and item["physics_id"]
-            and _is_revision(item.get("revision"))):
+    if not _is_pin(item):
         raise PhysicsPinError(
             "deps.yaml `dependencies.physics` must be one mapping "
             "`{physics_id: <id>, revision: <positive integer>}`")
@@ -124,29 +129,53 @@ def catalog_entries(repo_root: Path) -> list[Any]:
     return items
 
 
+def _is_pin(value: Any) -> bool:
+    return (isinstance(value, dict) and set(value) == _PIN_KEYS
+            and isinstance(value.get("physics_id"), str) and bool(value["physics_id"])
+            and _is_revision(value.get("revision")))
+
+
+def _entry(repo_root: Path, physics_id: str, revision: int, *, named_by: str) -> dict:
+    """The one catalog entry of the revision, of the closed shape: the four keys and, optionally,
+    `roles:`, a non-empty mapping of role names to `{physics_id, revision}`. Raises
+    `PhysicsPinError` otherwise; `named_by` says who names the revision."""
+    matches = [e for e in catalog_entries(repo_root) if isinstance(e, dict)
+               and e.get("physics_id") == physics_id and e.get("revision") == revision]
+    if len(matches) != 1:
+        raise PhysicsPinError(
+            f"{named_by} physics {physics_id!r} revision {revision}, and "
+            f"spec_catalog.yaml `physics:` lists {len(matches)} such entries (exactly one)")
+    (entry,) = matches
+    if not (set(entry) - {_CATALOG_ROLES} == _CATALOG_KEYS
+            and not isinstance(entry["revision"], bool)
+            and isinstance(entry["physics_path"], str) and isinstance(entry["tests_path"], str)):
+        raise PhysicsPinError(
+            f"spec_catalog.yaml `physics:` entry for {physics_id!r} revision {revision} is not "
+            f"a mapping of exactly {sorted(_CATALOG_KEYS)} (and optionally `roles`) with string "
+            "paths")
+    roles = entry.get(_CATALOG_ROLES)
+    if _CATALOG_ROLES in entry and not (
+            isinstance(roles, dict) and roles
+            and all(isinstance(r, str) and r and _is_pin(v) for r, v in roles.items())):
+        raise PhysicsPinError(
+            f"spec_catalog.yaml `physics:` entry for {physics_id!r} revision {revision}: "
+            "`roles` is not a non-empty mapping `{<role>: {physics_id: <id>, revision: "
+            "<positive integer>}}`")
+    return entry
+
+
 def resolve(repo_root: Path, spec_ref: str) -> Pin | None:
     """The pin of the node at `spec_ref`, resolved against the catalog; None when its deps.yaml
     declares none (or does not read: that is the deps.yaml gates' finding). Raises
     `PhysicsPinError` when the declaration is malformed, names no catalog entry or more than
-    one, or names one that is not of the closed shape or whose file is outside the Project root
-    or missing."""
+    one, or names one that is not of the closed shape (`roles:` included) or whose file is
+    outside the Project root or missing."""
     from tools.orchestration_runtime import _read_deps_yaml
     pinned = parse_pin(_read_deps_yaml(repo_root, spec_ref))
     if pinned is None:
         return None
     physics_id, revision = pinned
-    matches = [e for e in catalog_entries(repo_root) if isinstance(e, dict)
-               and e.get("physics_id") == physics_id and e.get("revision") == revision]
-    if len(matches) != 1:
-        raise PhysicsPinError(
-            f"{spec_ref}/deps.yaml pins physics {physics_id!r} revision {revision}, and "
-            f"spec_catalog.yaml `physics:` lists {len(matches)} such entries (exactly one)")
-    (entry,) = matches
-    if not (set(entry) == _CATALOG_KEYS and not isinstance(entry["revision"], bool)
-            and isinstance(entry["physics_path"], str) and isinstance(entry["tests_path"], str)):
-        raise PhysicsPinError(
-            f"spec_catalog.yaml `physics:` entry for {physics_id!r} revision {revision} is not "
-            f"a mapping of exactly {sorted(_CATALOG_KEYS)} with string paths")
+    entry = _entry(repo_root, physics_id, revision, named_by=f"{spec_ref}/deps.yaml pins")
     root = Path(repo_root).resolve()
     paths = []
     for field in ("physics_path", "tests_path"):
@@ -158,6 +187,71 @@ def resolve(repo_root: Path, spec_ref: str) -> Pin | None:
                 "under the Project root")
         paths.append(rel)
     return Pin(physics_id, revision, paths[0], paths[1])
+
+
+def role_violations(repo_root: Path, spec_ref: str) -> list[str]:
+    """The coupled model (issue #865 Part 3): a `problems:` member of the node at `spec_ref`
+    that carries `role: <name>` is the method the node's physics revision binds to that role.
+    Empty when no member carries `role:` — a member without it is not checked, so a composition
+    of unsplit members stays as it was. Otherwise each defect, in words:
+
+    - the node pins no physics revision, or one whose catalog entry carries no `roles:`;
+    - a role is not a non-empty string, a role is bound twice, a member is bound to two roles;
+    - the set of bound roles differs from the keys of `roles:`;
+    - a member does not resolve to one spec directory, or does not pin exactly the revision the
+      role names (a member that pins none, or whose deps.yaml does not read, included).
+
+    The catalog's `roles:` reaches no key: the check runs on every run and a leaf reads no
+    catalog, so a certification does not depend on it. Raises `PhysicsPinError` for a node pin
+    that does not resolve (`resolve` reports it first) and `SpecCatalogCorruption`."""
+    from tools.orchestration_runtime import _read_deps_yaml, resolve_spec_ref_for
+    deps_doc = _read_deps_yaml(repo_root, spec_ref)
+    deps = deps_doc.get("dependencies") if isinstance(deps_doc, dict) else None
+    items = deps.get("problems") if isinstance(deps, dict) else None
+    bound = [item for item in items or () if isinstance(item, dict) and "role" in item]
+    if not bound:
+        return []
+    pinned = parse_pin(deps_doc)
+    if pinned is None:
+        return [f"{spec_ref}/deps.yaml binds a member to a role and pins no physics revision"]
+    roles = _entry(repo_root, *pinned, named_by=f"{spec_ref}/deps.yaml pins").get(
+        _CATALOG_ROLES)
+    if roles is None:
+        return [(f"{spec_ref}/deps.yaml binds a member to a role, and physics {pinned[0]!r} "
+                 f"revision {pinned[1]} declares no `roles:` in spec_catalog.yaml")]
+    out: list[str] = []
+    members: dict[str, str] = {}
+    for item in bound:
+        role, member = item.get("role"), str(item.get("problem_id", "")).strip()
+        if not (isinstance(role, str) and role):
+            out.append(f"member {member!r}: `role` is not a non-empty string")
+        elif role in members:
+            out.append(f"role {role!r} is bound to both {members[role]!r} and {member!r}")
+        elif member in members.values():
+            out.append(f"member {member!r} is bound to two roles")
+        else:
+            members[role] = member
+    if not out and set(members) != set(roles):
+        out.append(f"the members bind roles {sorted(members)}, and physics {pinned[0]!r} "
+                   f"revision {pinned[1]} declares roles {sorted(roles)}")
+    for role, member in members.items():
+        if role not in roles:
+            continue
+        want = (roles[role]["physics_id"], roles[role]["revision"])
+        member_ref = resolve_spec_ref_for(repo_root, "problem", member)
+        if member_ref is None:
+            out.append(f"role {role!r}: member {member!r} resolves to no one spec directory")
+            continue
+        try:
+            got = parse_pin(_read_deps_yaml(repo_root, member_ref))
+        except PhysicsPinError as exc:
+            out.append(f"role {role!r}: member {member!r}: {exc}")
+            continue
+        if got != want:
+            have = (f"physics {got[0]!r} revision {got[1]}" if got else "no physics revision")
+            out.append(f"role {role!r}: member {member!r} pins {have}, and the role binds "
+                       f"physics {want[0]!r} revision {want[1]}")
+    return out
 
 
 def assemble(pin: Pin, spec_id: str, shared_text: str, method_text: str, *,
