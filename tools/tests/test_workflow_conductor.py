@@ -2384,6 +2384,28 @@ class RepairNoticeTest(unittest.TestCase):
                 self.assertIn("-x = a + b ! sum\n+x = a + b ! the sum\n", notice)
                 self.assertIn("--- a/src/x_model.f90\n+++ b/src/x_model.f90", notice)
 
+    def test_a_disagreement_s_notice_names_the_rows_that_decided_it(self) -> None:
+        """Review round 2 (Codex): the run's excerpt is bounded by its tail, so the row that
+        decided the route can be lost behind others. The notice is built from those rows of
+        `quality_check.json`, and from no other row."""
+        node = self.repo / self.refs.pipeline_ref / f"runs/run_20260101_001/{self.refs.safe}"
+        _sweep_record(node, verdict_match=True, state_agreement={"status": "disagree",
+                      "failures": [{"case": "c3", "quantity": "h", "value": 1.25, "rhs": 1e-12}]})
+        doc = json.loads((node / "quality_check.json").read_text("utf-8"))
+        doc["shapes"].append({"label": "mpi4", "run_ok": True, "verdict_available": True,
+                              "verdict_match": True, "launch_match": False,
+                              "state_agreement": {"status": "agree"}})
+        (node / "quality_check.json").write_text(json.dumps(doc), "utf-8")
+        trial = json.loads((node / "trial_meta.json").read_text("utf-8"))
+        trial["failure_excerpt"] = "[execute fail: quality_check] shape mpi4: launch_match"
+        (node / "trial_meta.json").write_text(json.dumps(trial), "utf-8")
+        self._asked("runs/run_20260101_001")
+        notice = self._notice() or ""
+        self.assertIn("disagree in value with the serial reference", notice)
+        self.assertIn("shape mpi2", notice)
+        self.assertIn("case c3 h = 1.25", notice)
+        self.assertNotIn("mpi4", notice)
+
     def test_a_second_repair_keeps_the_run_failure_the_first_was_asked_for(self) -> None:
         """Review round 1: S1 (a comment-only repair of S0's failed run) is failed by its review,
         and S2 repairs S1. S2's notice lists the review's finding with the diff S1 -> S2, and

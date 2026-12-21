@@ -3136,8 +3136,10 @@ PINNED_EXECUTE: dict[str, str] = {
     # execute-29 re-pinned in place by issue #865 Part 4: `quality_check.json` records whether
     # the serial reference ran (`reference_ok`), which the route of a failed run reads
     # (`_sweep_value_disagreement`); no gate, verdict or key reads it, the run's status is the
-    # same, and a record without it routes as before. The digest at d9317457 is kept above.
-    "execute-29": "02d178039c207a525e0f2135bdc4405a152a728803457ab9ce998831599054de",
+    # same, and a record without it routes as before. `_quality_check_failure_lines` also takes
+    # an optional `doc` for the repair notice; the run passes none and reads the file as before.
+    # The digest at d9317457 is kept above.
+    "execute-29": "a656c90c2bbcc240f9e8cf805ef7ba3bdd188bd7817745a0dbdf79d3e538408b",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

@@ -886,14 +886,21 @@ def _sweep_value_disagreement(node_dir: Path) -> bool:
     only the bounds-checked row's abort), launches that are not the shape's — answers no: the
     environment can cause those, or they repeat, so they stay on the revoking route. A record
     written before `reference_ok` existed answers no."""
+    return bool(_sweep_disagreeing_rows(node_dir))
+
+
+def _sweep_disagreeing_rows(node_dir: Path) -> list[dict[str, Any]]:
+    """The rows of the run recorded at `node_dir` that make it a disagreement in value
+    (`_sweep_value_disagreement`): none unless the record is one."""
     trial = _read_json(node_dir / "trial_meta.json")
     if not (isinstance(trial, dict) and trial.get("status") == "fail"
             and trial.get("failure_category") == "quality_check_mismatch"):
-        return False
+        return []
     doc = _read_json(node_dir / "quality_check.json")
     if not isinstance(doc, dict) or doc.get("reference_ok") is not True:
-        return False
+        return []
     from tools.checked_build import CHECKED_SHAPE_LABEL
+    rows: list[dict[str, Any]] = []
     for row in doc.get("shapes") or []:
         if (not isinstance(row, dict) or row.get("label") == CHECKED_SHAPE_LABEL
                 or row.get("run_ok") is not True or row.get("verdict_available") is not True
@@ -902,8 +909,8 @@ def _sweep_value_disagreement(node_dir: Path) -> bool:
         agreement = row.get("state_agreement")
         if row.get("verdict_match") is False or (
                 isinstance(agreement, dict) and agreement.get("status") == "disagree"):
-            return True
-    return False
+            rows.append(row)
+    return rows
 
 # --- the dispute of a failed test (issue #816 W-4b) -------------------------------------------
 #: A generator's dispute the decider decided a translation error: the route back to
@@ -14661,7 +14668,8 @@ class Conductor:
         return status
 
     @staticmethod
-    def _quality_check_failure_lines(node_dir: Path, ir: Any) -> list[str]:
+    def _quality_check_failure_lines(node_dir: Path, ir: Any,
+                                     doc: Mapping[str, Any] | None = None) -> list[str]:
         """What a failed quality check failed on, per shape, for the repair excerpt (issue
         #512): the shape, then whether it ran, which comparison failed and — for a state that
         disagrees — the case, the quantity, the value and its bound.
@@ -14671,8 +14679,10 @@ class Conductor:
         evaluates that case from on the first such row only, and by its id alone on the others,
         so that several rows failing at once leave room in the bounded excerpt for the gate's
         report. Its standard error is quoted only where the row carries it (a harness-shape
-        node's, `_execute_inproc`'s `run_failure`)."""
-        doc = _read_json(node_dir / "quality_check.json") or {}
+        node's, `_execute_inproc`'s `run_failure`). `doc` stands for the record's
+        `quality_check.json` when given (the repair notice's rows, `_repair_notice_text`)."""
+        if doc is None:
+            doc = _read_json(node_dir / "quality_check.json") or {}
         lines: list[str] = []
         quoted = False  # the first failed run's stderr is quoted at length, the others briefly
         fields_shown = False  # the first named case's fields are shown, the others' ids alone
@@ -18674,10 +18684,18 @@ class Conductor:
             else:
                 node_dir = record / refs.safe
                 text = (_read_json(node_dir / "trial_meta.json") or {}).get("failure_excerpt")
-                what = ("A Validate run of that source failed tests of its contract:"
-                        if (node_dir / "verdict.json").is_file() else
-                        "A Validate run of that source ran its execution shapes, and they "
-                        "disagree in value with the serial reference (one process, one thread):")
+                what = "A Validate run of that source failed tests of its contract:"
+                if not (node_dir / "verdict.json").is_file():
+                    what = ("A Validate run of that source ran its execution shapes, and they "
+                            "disagree in value with the serial reference (one process, one "
+                            "thread):")
+                    # The rows that decided the route, whole: the run's excerpt is bounded by
+                    # its tail and can lose them behind other rows (review round 2).
+                    rows = _sweep_disagreeing_rows(node_dir)
+                    if rows:
+                        doc = _read_json(node_dir / "quality_check.json") or {}
+                        text = "\n".join(self._quality_check_failure_lines(
+                            node_dir, None, doc={**doc, "shapes": rows}))
             text = text.strip() if isinstance(text, str) and text.strip() else "(none recorded)"
             before = files(failed / "codegen_bundle.json")
             if before is None:
