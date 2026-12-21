@@ -23867,8 +23867,8 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                     # names the state that disagrees (review round 3).
                     self.assertEqual((failure["case"], failure["quantity"], failure["expr"]),
                                      ("a", "cross_target_state_agreement",
-                                      "maxabs(final.h - comparand.final.h)"
-                                      " / max(maxabs(comparand.final.h), 1e-14)"))
+                                      ("maxabs(final.h - comparand.final.h)"
+                                       " / max(maxabs(comparand.final.h), 1e-14)")))
                     lines = wc.Conductor._quality_check_failure_lines(self.node, {})
                     self.assertTrue(lines and all("shape threads_2" in ln for ln in lines),
                                     lines)
