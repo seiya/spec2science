@@ -152,7 +152,7 @@ The table is `workflow_conductor.SUBSTEPS`. `SourceReview.confirm`, the source-b
 
 ### LLM context
 - The `step agent` and `substep agent` must not share the same `LLM` context. Each `agent_run_id` has a unique `context_id` and requires recording `context_isolated=true`.
-- `TestContract.generate` and `TestContract.verify` are launched in independent contexts. The same applies to `Generate.generate` and `SourceReview.verify` — the review of a repair is shown, by the host, the recorded failure and the diff from the source it was recorded on (`REPAIR_NOTICE.md`), never the producer's context —, and to `SourceReview.verify` and `SourceReview.confirm`, which is shown neither the source nor a finding's `summary`, and to `Generate.generate` and `TestContract.dispute`, which is shown neither the source, the run's values nor the failed-test notice.
+- `TestContract.generate` and `TestContract.verify` are launched in independent contexts. The same applies to `Generate.generate` and `SourceReview.verify` — the review of a repair is shown, by the host, the failures recorded along its repair chain and the diff from the source each was recorded on (`REPAIR_NOTICE.md`), never the producer's context —, and to `SourceReview.verify` and `SourceReview.confirm`, which is shown neither the source nor a finding's `summary`, and to `Generate.generate` and `TestContract.dispute`, which is shown neither the source, the run's values nor the failed-test notice.
 
 ### agent_run recording
 - For a phase that has `substep`, the conductor must launch the required `substep` group, make the completion judgment, and then finalize `step_result.json`.

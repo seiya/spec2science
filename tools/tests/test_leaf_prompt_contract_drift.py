@@ -1386,7 +1386,7 @@ PINNED: dict[str, str] = {
     # notice — every one recorded before it — reads as before, and a review with one has the
     # notice's digest in its key (`repair_notice`), so no key moves. The digest above is the
     # one before, last live at d9317457.
-    "leaf-137": "644800cb28dfd3b085dfd7c723e6c97e043a94ec1e14fbae44ee733977adb277",
+    "leaf-137": "1c99fd8fe83e48f5a8c2e81084754db36cd121aa4efcc26b371600d86d41f143",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1586,7 +1586,7 @@ PINNED_READER: dict[str, str] = {
     # source-review-20 re-pinned in place again (issue #865 Part 4, with leaf-137): the repair
     # paragraph, read only where the tree holds `REPAIR_NOTICE.md`, which the review's key binds
     # (`repair_notice`). The digest above is the one before, last live at d9317457.
-    "source-review-20": "a1672ecae78c9ccfe2a408d2006021a66917ca71e829c18022842daa2b31486d",
+    "source-review-20": "150ec594354799dac4bbd3f39febecaf03750c2963587591548c17439a342a6d",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
@@ -1625,7 +1625,7 @@ PINNED_READER: dict[str, str] = {
     "harness:source-review-harness-22@d9317457": "d2b76551cf2ca7584f4a33152aeaf817275641811542e4258c670437aa09edde",
     # ... and re-pinned in place by issue #865 Part 4, with source-review-20: the repair
     # paragraph. The digest above is the one before, last live at d9317457.
-    "harness:source-review-harness-22": "a6177a289cad748b5f03914f57733386a4b0c01c8626fedd2f87885a9fd6957d",
+    "harness:source-review-harness-22": "251da1493ac0bcca1a3400754248a56217b1446be1a2e63c5d0bf8417aa76dbe",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",

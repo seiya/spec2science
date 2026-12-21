@@ -18633,27 +18633,22 @@ class Conductor:
 
     def _repair_notice_text(self, refs: NodeRefs) -> str | None:
         """The notice of the repair this attempt is (issue #865 Part 4), or None when no record
-        asked for one (`_repair_of`): the failure the record holds, read off the record again,
-        and the unified diff of the bundle's files from the source it was recorded on to this
-        attempt's. Its review is seeded it (`REPAIR_NOTICE.md`) and keyed by it, so a review
-        that passed the failed source does not stand for its repair, and the reviewer sees what
-        changed. Every value is the host's: the record and the two bundles."""
-        parent = self._repair_of.get(refs.node_key)
-        if not isinstance(parent, dict):
+        asked for one (`_repair_of`). It lists every failure recorded along the repair chain
+        that ends here — the record that asked for this repair, then the one that asked for its
+        parent, back along each source's `repair_of` — each read off its record again, with the
+        unified diff of the bundle's files from the source that failure was recorded on to this
+        attempt's. The chain matters on a second repair: its record is often the review of the
+        first, which names only that review's finding, while the run failure the first repair
+        was asked for is still what the source must fix (review round 1). Each failure has its
+        own diff, so the change a failed intermediate source made is never credited to the
+        failure it did not fix. Its review is seeded the notice (`REPAIR_NOTICE.md`) and keyed
+        by it, so a review that passed a failed source does not stand for its repair. Every
+        value is the host's: the records, the metas and the bundles."""
+        link = self._repair_of.get(refs.node_key)
+        if not isinstance(link, dict):
             return None
-        record = self.repo_root / str(parent.get("record") or "")
-        if (record / "review_meta.json").is_file():
-            what = ("A source review of that source failed it, with this finding "
-                    "(`last_fail_reason`):")
-            text = (_read_json(record / "review_meta.json") or {}).get("last_fail_reason")
-        else:
-            node_dir = record / refs.safe
-            text = (_read_json(node_dir / "trial_meta.json") or {}).get("failure_excerpt")
-            what = ("A Validate run of that source failed tests of its contract:"
-                    if (node_dir / "verdict.json").is_file() else
-                    "A Validate run of that source ran its execution shapes, and they disagree "
-                    "in value with the serial reference (one process, one thread):")
-        text = text.strip() if isinstance(text, str) and text.strip() else "(none recorded)"
+        source_dir = self.repo_root / refs.source_dir()
+        pipelines = source_dir.parents[2]
 
         def files(bundle: Path) -> dict[str, str] | None:
             doc = _read_json(bundle)
@@ -18662,32 +18657,54 @@ class Conductor:
             return {str(f.get("logical_path")): str(f.get("content") or "")
                     for f in doc["files"] if isinstance(f, dict)}
 
-        source_dir = self.repo_root / refs.source_dir()
-        before = files(source_dir.parents[2] / str(parent.get("pipeline_id") or "") / "source"
-                       / str(parent.get("source_id") or "") / "codegen_bundle.json")
         after = files(source_dir / "codegen_bundle.json") or {}
-        if before is None:
-            change = ("The bundle of the source the failure was recorded on is no longer "
-                      "readable, so no diff is shown.")
-        else:
-            diff = "".join(
-                line if line.endswith("\n") else line + "\n"
-                for path in sorted(set(before) | set(after))
-                for line in difflib.unified_diff(
-                    before.get(path, "").splitlines(keepends=True),
-                    after.get(path, "").splitlines(keepends=True),
-                    fromfile=f"a/{path}", tofile=f"b/{path}"))
-            change = (_fenced(diff, "diff") if diff else
-                      "The diff is empty: every file of this bundle is byte-identical to that "
-                      "source's.")
-        return (f"# Repair notice\n\n"
-                f"This source is a repair of source `{parent.get('source_id')}` (pipeline "
-                f"`{parent.get('pipeline_id')}`), which the host's record "
-                f"`{parent.get('record')}` failed.\n\n"
-                f"## The recorded failure\n\n{what}\n\n{_fenced(text, 'text')}\n"
-                f"## The change from that source to this one\n\n"
-                f"The unified diff of each file of the bundle (`a/` that source, `b/` this "
-                f"one).\n\n{change}\n")
+        sections: list[str] = []
+        seen: set[tuple[str, str]] = set()
+        while isinstance(link, dict):
+            failed = pipelines / str(link.get("pipeline_id") or "") / "source" / str(
+                link.get("source_id") or "")
+            if (failed.name, failed.parent.parent.name) in seen:
+                break
+            seen.add((failed.name, failed.parent.parent.name))
+            record = self.repo_root / str(link.get("record") or "")
+            if (record / "review_meta.json").is_file():
+                what = ("A source review of that source failed it, with this finding "
+                        "(`last_fail_reason`):")
+                text = (_read_json(record / "review_meta.json") or {}).get("last_fail_reason")
+            else:
+                node_dir = record / refs.safe
+                text = (_read_json(node_dir / "trial_meta.json") or {}).get("failure_excerpt")
+                what = ("A Validate run of that source failed tests of its contract:"
+                        if (node_dir / "verdict.json").is_file() else
+                        "A Validate run of that source ran its execution shapes, and they "
+                        "disagree in value with the serial reference (one process, one thread):")
+            text = text.strip() if isinstance(text, str) and text.strip() else "(none recorded)"
+            before = files(failed / "codegen_bundle.json")
+            if before is None:
+                change = ("The bundle of that source is no longer readable, so no diff is "
+                          "shown.")
+            else:
+                diff = "".join(
+                    line if line.endswith("\n") else line + "\n"
+                    for path in sorted(set(before) | set(after))
+                    for line in difflib.unified_diff(
+                        before.get(path, "").splitlines(keepends=True),
+                        after.get(path, "").splitlines(keepends=True),
+                        fromfile=f"a/{path}", tofile=f"b/{path}"))
+                change = (_fenced(diff, "diff") if diff else
+                          "The diff is empty: every file of this bundle is byte-identical to "
+                          "that source's.")
+            sections.append(
+                f"## Failure {len(sections) + 1}: source `{link.get('source_id')}` (pipeline "
+                f"`{link.get('pipeline_id')}`), record `{link.get('record')}`\n\n"
+                f"{what}\n\n{_fenced(text, 'text')}\n"
+                f"The change from that source to this one: the unified diff of each file of "
+                f"the bundle (`a/` that source, `b/` this one).\n\n{change}")
+            meta = _read_json(failed / "source_meta.json")
+            link = meta.get("repair_of") if isinstance(meta, dict) else None
+        return ("# Repair notice\n\n"
+                "This source repairs the failures below, which the host recorded on the "
+                "sources it descends from, the latest first.\n\n" + "\n".join(sections))
 
     def _repair_chain_length(self, source_meta: Path) -> int:
         """How many repairs end at the source whose meta is `source_meta`: the length of its

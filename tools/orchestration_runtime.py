@@ -9110,8 +9110,8 @@ SOURCE_REVIEW_PROPOSAL_REPAIR_REASON = "source_review_proposal_repair"
 FAILED_TEST_REPAIR_REASON = "failed_test_repair"
 
 #: The notice the host writes beside a repaired source's `source_meta.json` when a record asked
-#: for the repair (issue #865 Part 4, `Conductor._repair_notice_text`): the failure that asked
-#: and the change from the source it was recorded on. The source review is seeded it as
+#: for the repair (issue #865 Part 4, `Conductor._repair_notice_text`): each failure recorded
+#: along its repair chain and the change from the source each was recorded on. The source review is seeded it as
 #: `REPAIR_NOTICE.md` and keyed by its digest (`repair_notice`). Not under `src/`: no
 #: deliverable of the source, no input of its build.
 REPAIR_NOTICE_FILENAME = "repair_notice.md"

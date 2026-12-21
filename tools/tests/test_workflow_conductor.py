@@ -2309,7 +2309,8 @@ class SweepDisagreementTest(unittest.TestCase):
 class RepairNoticeTest(unittest.TestCase):
     """The repair notice (issue #865 Part 4): when the gate passes a source a record asked for
     (`_repair_of`), the host writes `repair_notice.md` beside it before its certifying meta:
-    the recorded failure, read off the record, and the diff from the source it was recorded on.
+    each failure recorded along its repair chain, read off its record, and the diff from the
+    source it was recorded on.
     The gate's retry, a Build failure and a `--resume` keep `_repair_of` (`GenerateTurnTest`,
     `SeedRepairsFromRevocationsTest`), so each writes the notice through this one condition."""
 
@@ -2382,6 +2383,41 @@ class RepairNoticeTest(unittest.TestCase):
                 self.assertIn(f"```text\n{text}\n```", notice)
                 self.assertIn("-x = a + b ! sum\n+x = a + b ! the sum\n", notice)
                 self.assertIn("--- a/src/x_model.f90\n+++ b/src/x_model.f90", notice)
+
+    def test_a_second_repair_keeps_the_run_failure_the_first_was_asked_for(self) -> None:
+        """Review round 1: S1 (a comment-only repair of S0's failed run) is failed by its review,
+        and S2 repairs S1. S2's notice lists the review's finding with the diff S1 -> S2, and
+        the run's failure with its own diff S0 -> S2 — never S1's changes credited to it."""
+        self._bundle("src_20260101_003", "x = a + b ! the sum, again\n")
+        run = self.repo / self.refs.pipeline_ref / f"runs/run_20260101_001/{self.refs.safe}"
+        run.mkdir(parents=True)
+        (run / "trial_meta.json").write_text(json.dumps(
+            {"failure_excerpt": "shape omp4: case c3: h = 1.25 (reference 1.37)"}), "utf-8")
+        review = self.repo / self.refs.pipeline_ref / "review/rev_20260101_001"
+        review.mkdir(parents=True)
+        (review / "review_meta.json").write_text(json.dumps(
+            {"last_fail_reason": "the recorded failure is not repaired"}), "utf-8")
+        (self.repo / self.refs.source_dir("src_20260101_002") / "source_meta.json").write_text(
+            json.dumps({"repair_of": {
+                "source_id": "src_20260101_001", "pipeline_id": self.PIPE,
+                "record": f"{self.refs.pipeline_ref}/runs/run_20260101_001"}}), "utf-8")
+        self.refs.source_id = "src_20260101_003"
+        self.c._repair_of[self.refs.node_key] = {
+            "source_id": "src_20260101_002", "pipeline_id": self.PIPE,
+            "record": f"{self.refs.pipeline_ref}/review/rev_20260101_001"}
+        notice = self.c._repair_notice_text(self.refs) or ""
+        first, second = notice.split("## Failure 2: ")
+        self.assertIn("## Failure 1: source `src_20260101_002`", first)
+        self.assertIn("the recorded failure is not repaired", first)
+        self.assertIn("-x = a + b ! the sum\n+x = a + b ! the sum, again\n", first)
+        self.assertTrue(second.startswith("source `src_20260101_001`"), second)
+        self.assertIn("h = 1.25 (reference 1.37)", second)
+        self.assertIn("-x = a + b ! sum\n+x = a + b ! the sum, again\n", second)
+        # A chain that loops back ends at the first source seen again.
+        (self.repo / self.refs.source_dir("src_20260101_001") / "source_meta.json").write_text(
+            json.dumps({"repair_of": {"source_id": "src_20260101_002",
+                                      "pipeline_id": self.PIPE, "record": "x"}}), "utf-8")
+        self.assertEqual((self.c._repair_notice_text(self.refs) or "").count("## Failure "), 2)
 
     def test_an_empty_diff_and_a_parent_that_is_gone_are_said(self) -> None:
         self._asked("review/rev_20260101_001")
