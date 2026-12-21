@@ -1385,8 +1385,10 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertEqual(self.run_tool({"base_case": "m0"}, "full"), 0)
         leader = subprocess.Popen(
             [sys.executable, "-c",
+             # the rank's stdout is not the pipe: `tail -f` exits about 1 s after its
+             # output pipe's reader closes (measured), which raced the assertions below
              ("import os, subprocess; p = subprocess.Popen(['tail', '-f', '/dev/null'], "
-              "preexec_fn=os.setpgrp); print(p.pid, flush=True)")],
+              "preexec_fn=os.setpgrp, stdout=subprocess.DEVNULL); print(p.pid, flush=True)")],
             start_new_session=True, stdout=subprocess.PIPE, text=True)
         rank = int(leader.stdout.readline())
         self.addCleanup(_reap, [rank])
@@ -2166,8 +2168,10 @@ class LauncherRunConfigurationTest(unittest.TestCase):
         # a leader that started a rank in a process group of its own, and exited
         leader = subprocess.Popen(
             [sys.executable, "-c",
+             # the rank's stdout is not the pipe: `tail -f` exits about 1 s after its
+             # output pipe's reader closes (measured), which raced the assertions below
              ("import os, subprocess; p = subprocess.Popen(['tail', '-f', '/dev/null'], "
-              "preexec_fn=os.setpgrp); print(p.pid, flush=True)")],
+              "preexec_fn=os.setpgrp, stdout=subprocess.DEVNULL); print(p.pid, flush=True)")],
             start_new_session=True, stdout=subprocess.PIPE, text=True)
         rank = int(leader.stdout.readline())
         self.addCleanup(_reap, [rank])
