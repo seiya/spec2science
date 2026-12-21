@@ -95,3 +95,6 @@ Select a staged strategy.
 - after fixing, move to regression (physics + performance).
 - re-tune only for a new architecture / new compiler
 - promote the adopted variant to `releases/` with the optional flow `Promote`.
+
+## 7. Implementation choices
+An implementation choice is a variant of one node version on one target that a run can request: data layout (structure of arrays or array of structures) or traversal (one column per call or one volume per call). The core workflow has none; a node version has one implementation per target, and a column call and a volume call are two `spec_id`s. `Tune`'s design owns the choice and its coordinates: the choice in the derivation keys, readiness and repair per choice, agreement among the implementations of one target, and retirement of a choice. `docs/design/physical_problem_and_methods.md` states the requirements, and its §Decision criteria rows on SoA and AoS variants and on column and volume calls are `Tune`'s acceptance ([issue #865](https://github.com/seiya/spec2science/issues/865) Part 4).
