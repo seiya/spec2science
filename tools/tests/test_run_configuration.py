@@ -1377,6 +1377,30 @@ class RunConfigurationTest(unittest.TestCase):
         holder.wait()
         self.assertEqual(self._continue("full", 2, "o2"), 0)
 
+    def test_a_source_whose_launcher_died_and_whose_ranks_run_is_still_running(self) -> None:
+        """The source's session, not its leader or its process group, says whether it still
+        runs: a launcher gone with a rank (in a process group of its own) computing is a
+        running source. Kills the liveness read back on the process group."""
+        self.certify()
+        self.assertEqual(self.run_tool({"base_case": "m0"}, "full"), 0)
+        leader = subprocess.Popen(
+            [sys.executable, "-c",
+             ("import subprocess; p = subprocess.Popen(['tail', '-f', '/dev/null'], "
+              "process_group=0); print(p.pid, flush=True)")],
+            start_new_session=True, stdout=subprocess.PIPE, text=True)
+        rank = int(leader.stdout.readline())
+        self.addCleanup(_reap, [rank])
+        leader.wait()
+        leader.stdout.close()
+        rec_path = self.tmp / "full" / rc.RUN_RECORD
+        rec = json.loads(rec_path.read_text())
+        rec_path.write_text(json.dumps({**rec, "status": "running", "binary_pgid": leader.pid}))
+        self.assertIn("is still running", self.refused({"base_case": "m0"}, "o1",
+                                                       restart_from=self._sample("full", 2)))
+        os.kill(rank, signal.SIGKILL)
+        self.assertFalse(_alive(rank))
+        self.assertEqual(self._continue("full", 2, "o2"), 0)
+
     def test_sigint_exits_130_without_a_traceback(self) -> None:
         self.certify(exe_bytes=b"#!/bin/sh\necho $$ > binary.pid\nexec tail -f /dev/null\n")
         out = self.tmp / "int"
@@ -1921,7 +1945,8 @@ class LauncherRunConfigurationTest(unittest.TestCase):
         grace.start()
         self.addCleanup(grace.stop)
 
-    def certify(self, script: bytes, ir: dict[str, Any] | None = None) -> None:
+    def certify(self, script: bytes, ir: dict[str, Any] | None = None,
+                node: str = NODE) -> None:
         from tools.target_profile import load_target_profile
         harness = "harness_fortran_cpu_mpi"
         mpi = load_target_profile(SAMPLE_ROOT, "fortran_cpu_mpi")
@@ -1931,7 +1956,7 @@ class LauncherRunConfigurationTest(unittest.TestCase):
                      ir_text=yaml.safe_dump({"public_api": {"signatures": _mpi_signatures()}}),
                      model_text=(Path(__file__).parent / "data" / "driver_e2e" / "mpi"
                                  / f"{harness}_model.f90").read_text())
-        refs = certify_node(self.repo, "orch_seed", NODE, target=mpi,
+        refs = certify_node(self.repo, "orch_seed", node, target=mpi,
                             ir_text=yaml.safe_dump(ir or _Built.get("loop")[0]),
                             exe_bytes=script, ir_id="drv-toy_20260101_001",
                             pipeline_id="drv-toy_20260101_001")
@@ -1941,10 +1966,10 @@ class LauncherRunConfigurationTest(unittest.TestCase):
         doc["environment"] = {"build_site": {"site": "local", "host": None}}
         meta.write_text(json.dumps(doc))
 
-    def run_tool(self, doc: Any, out: str = "out", **kw: Any) -> int:
+    def run_tool(self, doc: Any, out: str = "out", spec_ref: str = SPEC_REF, **kw: Any) -> int:
         config = self.tmp / f"{out}.yaml"
         config.write_text(yaml.safe_dump(doc))
-        return rc.run_configuration(self.repo, SPEC_REF, "fortran_cpu_mpi", config,
+        return rc.run_configuration(self.repo, spec_ref, "fortran_cpu_mpi", config,
                                     self.tmp / out, **kw)
 
     def record(self, out: str = "out") -> dict[str, Any]:
@@ -1986,6 +2011,23 @@ class LauncherRunConfigurationTest(unittest.TestCase):
         self.assertIn("axis x: inputs.n_step = 2 is below 2 rank(s) x min_block 2",
                       str(ctx.exception))
         self.assertFalse((self.tmp / "o2").exists())
+
+    def test_the_ghost_check_reaches_a_problem_and_not_a_component(self) -> None:
+        """The node's kind is the selection's: on a `problem` a block (4 cells on 2 ranks)
+        narrower than the overridden ghost width is refused; the same override on a
+        `component` runs. Kills the call site passing a constant."""
+        ir = copy.deepcopy(_Built.get("loop")[0])
+        ir["drive"]["distribute"] = {"axes": [{"name": "x", "cells": "inputs.n_step",
+                                               "ghost": "inputs.every", "min_block": 1}]}
+        override = {"base_case": "m0", "inputs": {"every": 3}}
+        self.certify(_RANK_ENDS, ir)
+        self.assertEqual(self.run_tool(override, "component"), 0, self.record("component"))
+        self.repo = self.tmp / "problem_repo"   # the catalog names one kind per spec id
+        self.repo.mkdir()
+        self.certify(_RANK_ENDS, ir, node="problem/drv_toy@0.1.0")
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            self.run_tool(override, "problem", spec_ref="spec/problem/drv_toy")
+        self.assertIn("narrower than the ghost width inputs.every = 3", str(ctx.exception))
 
     def test_a_replicated_base_runs_replicated_whatever_its_overrides(self) -> None:
         """The record's `distributed` is the base's row (what the driver does), not the
@@ -2070,6 +2112,25 @@ class LauncherRunConfigurationTest(unittest.TestCase):
         """A launcher that exits on SIGTERM without stopping its ranks: they are killed by
         the session's SIGKILL. Kills dropping that step."""
         self.assertTrue(self._stopped("abandon")["timed_out"])
+
+    def test_a_leader_that_ignores_sigterm_is_killed_after_the_grace(self) -> None:
+        """The wait for the leader is bounded: one that ignores SIGTERM is killed with the
+        rest of its session. `_kill` runs in a thread joined with a bound, so an unbounded
+        wait fails the row instead of hanging it. Kills `proc.wait()` without its timeout."""
+        leader = subprocess.Popen(
+            [sys.executable, "-c",
+             "import signal, sys; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+             "print('up', flush=True); signal.pause()"],
+            start_new_session=True, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(_reap_proc, leader)
+        self.assertEqual(leader.stdout.readline().strip(), "up")
+        leader.stdout.close()
+        with mock.patch.object(rc, "_TERM_GRACE_SEC", 0.5):
+            worker = threading.Thread(target=rc._kill, args=(leader,), daemon=True)
+            worker.start()
+            worker.join(timeout=20)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(leader.returncode, -signal.SIGKILL)
 
     def test_a_signal_while_the_session_is_stopped_does_not_cut_it_short(self) -> None:
         """A second signal (another Ctrl-C) while `_kill` runs is held until the session is
