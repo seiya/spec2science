@@ -1860,8 +1860,10 @@ class RunConfigurationTest(unittest.TestCase):
 #: A stand-in for `mpirun -n <N> <argv>` shaped as Open MPI 5 was measured to be (issue #865
 #: Part 5): it starts N ranks, each in a process group of its own and in the launcher's
 #: session, and waits for them (no `exec`: a launcher that is its rank would die with a
-#: process group's kill and hide the defect). `FAKE_MPIRUN_ON_TERM` is `forward` (SIGTERM
-#: stops the ranks, then the launcher) or `abandon` (the launcher exits and leaves its ranks).
+#: process group's kill and hide the defect). `FAKE_MPIRUN_ON_TERM` is `forward` (SIGTERM is
+#: passed on to the ranks, noted in `forwarded`, and the launcher exits when they have) or
+#: `abandon` (the launcher exits at once and leaves its ranks). The handler signals and does
+#: not wait: the main thread's wait holds the lock a second `Popen.wait` would block on.
 _FAKE_MPIRUN = """\
 import os, signal, subprocess, sys
 assert sys.argv[1] == "-n"
@@ -1870,12 +1872,11 @@ ranks = []
 
 
 def on_term(*_):
-    if os.environ.get("FAKE_MPIRUN_ON_TERM") == "forward":
-        for r in ranks:
-            r.terminate()
-        for r in ranks:
-            r.wait()
-    os._exit(143)
+    if os.environ.get("FAKE_MPIRUN_ON_TERM") != "forward":
+        os._exit(143)
+    for r in ranks:
+        os.kill(r.pid, signal.SIGTERM)
+    open("forwarded", "w").close()
 
 
 signal.signal(signal.SIGTERM, on_term)
@@ -2029,9 +2030,41 @@ class LauncherRunConfigurationTest(unittest.TestCase):
 
     def test_the_timeout_stops_the_launcher_s_ranks(self) -> None:
         """Each rank is in a process group of its own: a process group's kill would leave all
-        four. Kills `_kill` back on `killpg`."""
+        four. The launcher is asked first (SIGTERM, which it passes on and exits on, inside
+        the grace). Kills `_kill` back on `killpg`, and a `_kill` that sends SIGKILL alone."""
         rec = self._stopped("forward")
         self.assertTrue(rec["timed_out"])
+        self.assertTrue((self.tmp / "out" / "forwarded").is_file())
+
+    def test_ranks_a_launcher_killed_from_outside_leaves_are_killed(self) -> None:
+        """A launcher killed from outside (`kill -9`, the OOM killer) ends the wait with its
+        ranks still running: they are killed before the record says the run ended (a review
+        finding, round 1). Kills dropping the sweep after the wait."""
+        self.certify(_RANK_WAITS)
+        out = self.tmp / "out"
+        pids: list[int] = []
+        self.addCleanup(_reap, pids)
+        real_run = rc._run
+
+        def run(cmd: Any, cwd: Any, env: Any, timeout: Any, started: Any) -> Any:
+            def kill_launcher(pid: int) -> None:
+                started(pid)
+                deadline = time.monotonic() + 30
+                while len(list(out.glob("rank*.pid"))) < 4 and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                time.sleep(0.2)   # each rank's `exec`
+                pids.extend(int(p.read_text()) for p in out.glob("rank*.pid"))
+                os.kill(pid, signal.SIGKILL)
+            return real_run(cmd, cwd, env, timeout, kill_launcher)
+        with mock.patch.object(rc, "_run", run):
+            self.assertEqual(self.run_tool({"base_case": "m0"}, timeout_sec=60.0),
+                             rc.EXIT_RAN_FAILED)
+        rec = self.record()
+        self.assertEqual((rec["exit_status"], rec["timed_out"]), (-9, False))
+        self.assertEqual(len(pids), 4)
+        self.assertEqual(rc._session_pids(rec["binary_pgid"]), [])
+        for pid in pids:
+            self.assertFalse(_alive(pid), pid)
 
     def test_ranks_a_launcher_leaves_on_sigterm_are_killed(self) -> None:
         """A launcher that exits on SIGTERM without stopping its ranks: they are killed by
@@ -2136,7 +2169,11 @@ class DistributionRefusalTest(unittest.TestCase):
         self.assertIsNone(self.refusal({"nx": 8, "hx": 2}, {"nx": 5, "hx": 3}, problem=False))
 
     def test_an_axis_on_one_rank_is_not_compared_with_its_ghost(self) -> None:
-        self.assertIsNone(self.refusal({"nx": 8, "hx": 2}, {"nx": 5, "hx": 3}, grid=(1, 2)))
+        """On grid (2, 1) the case is split along x and whole along y: y's 2 cells under a
+        ghost of 3 are no block boundary. Kills dropping the one-rank skip."""
+        y = {"name": "y", "cells": "inputs.ny", "ghost": "inputs.hy", "min_block": 1}
+        base = _axis_ir([self.X, y], nx=8, hx=2, ny=2, hy=3)
+        self.assertIsNone(rc.distribution_refusal(base, copy.deepcopy(base), "b", (2, 1), True))
 
     def test_a_replicated_base_and_one_process_say_nothing(self) -> None:
         # base replicated (too few cells), run splittable: the driver replicates it

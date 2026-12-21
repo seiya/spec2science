@@ -105,7 +105,7 @@ What it does, in order (each refusal exits 2 before anything runs):
    condition that fails (too few cells for the ranks and `min_block`, or an `extended` extent
    not overridden with its cells); and on a `problem` node a split axis that declares `ghost`
    whose smallest block (`cells // p`) is narrower than the ghost width is refused (the
-   problem's halo exchange, which the harness stops at start). Without these, the kernel's
+   problem's halo exchange; the kernel's guard or the harness stops such a run at start). Without these, the kernel's
    guard stops the run and the record says the kernel refused the configuration, which runs
    in one process. A base that is replicated runs replicated whatever its overrides
    (`distributed` in the record, step 5).
@@ -118,7 +118,10 @@ What it does, in order (each refusal exits 2 before anything runs):
    on SIGINT, and on SIGTERM or SIGHUP to the tool (a `kill`, a closed terminal), that session
    is stopped and the record says so: SIGTERM to its leader, a bounded wait, then SIGKILL to
    whatever is left in it (a launcher's ranks are in the session but each in a process group
-   of its own, so a process group's kill would leave them). A SIGKILL to the tool cannot be
+   of its own, so a process group's kill would leave them). When the leader exits, whatever
+   is left in its session is killed (a launcher killed from outside leaves its ranks
+   running), so a record that says the run ended is not written while they compute. A
+   SIGKILL to the tool cannot be
    caught, and the binary then outlives it with the record left `running` (the record carries
    the session's id, which is also the leader's pid and process group, as `binary_pgid`, and a
    continuation from that run is refused while the session has a live process). A signal that arrives
@@ -1209,7 +1212,8 @@ def _run(cmd: list[str], cwd: Path, env: dict[str, str], timeout: float | None,
          started: Any = None) -> tuple[int | None, bool]:
     """(the exit status, None when killed; whether the timeout fired). The child runs in a
     session of its own, and that session is stopped (`_kill`) on the timeout and on any
-    exception while it runs (`Terminated`, `KeyboardInterrupt`). The signals of `_HELD` are
+    exception while it runs (`Terminated`, `KeyboardInterrupt`); once the child exits, what
+    is left in its session is killed (a launcher killed from outside leaves its ranks). The signals of `_HELD` are
     blocked from before the fork until the process is bound, so a signal sent then is
     delivered inside the `try` that kills it. ``started(pid)`` is called with the child's pid,
     which is its session's id (and its process group's), before the wait. Raises `OSError`
@@ -1227,7 +1231,11 @@ def _run(cmd: list[str], cwd: Path, env: dict[str, str], timeout: float | None,
             _unhold()   # a signal held since the fork is delivered here, inside the try
             if started is not None:
                 started(proc.pid)
-            return proc.wait(timeout=timeout), False
+            rc = proc.wait(timeout=timeout)
+            # A launcher that dies from outside (a `kill -9`, the OOM killer) leaves its ranks
+            # running in the session; the record must not say the run ended while they do.
+            _kill_session(proc.pid)
+            return rc, False
         except subprocess.TimeoutExpired:
             _kill(proc)
             return None, True
@@ -1237,8 +1245,8 @@ def _run(cmd: list[str], cwd: Path, env: dict[str, str], timeout: float | None,
 
 
 #: How long `_kill` waits for the session leader to end on SIGTERM before it kills what is
-#: left (a launcher passes SIGTERM on to its ranks and removes its session directory: 0.26 s
-#: measured for Open MPI 5 with four ranks).
+#: left (a launcher passes SIGTERM on to its ranks and removes its session directory, which a
+#: launcher killed outright leaves behind).
 _TERM_GRACE_SEC = 10.0
 
 
@@ -1259,14 +1267,19 @@ def _kill(proc: subprocess.Popen) -> None:
             proc.wait(timeout=_TERM_GRACE_SEC)
         except subprocess.TimeoutExpired:
             pass
-        for pid in _session_pids(proc.pid):
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        _kill_session(proc.pid)
         proc.wait()
     finally:
         _unhold()
+
+
+def _kill_session(sid: int) -> None:
+    """SIGKILL every live process of session ``sid`` (`_session_pids`)."""
+    for pid in _session_pids(sid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
 
 def _launch(repo_root: Path, profile: Any) -> Any:
@@ -1306,8 +1319,8 @@ def distribution_refusal(ir: dict[str, Any], ir2: dict[str, Any], base: str,
     2. On a `problem` node (``problem``) whose case is split: an axis that declares `ghost`
        and is split over more than one rank whose smallest block (`cells // p`, the
        remainder going to the leading ranks) is narrower than the ghost width. A problem
-       exchanges its halo between neighbouring blocks, and the harness stops such a run at
-       start. A component is not refused: its margin is sliced from the global array.
+       exchanges its halo between neighbouring blocks, and such a run stops at start (the
+       kernel's guard where it has one, else the harness). A component is not refused: its margin is sliced from the global array.
 
     Neither is reached without a launcher: the grid is then (1, 1) and no case is split."""
     from tools.primary_evidence import _cases_by_id
@@ -1321,12 +1334,11 @@ def distribution_refusal(ir: dict[str, Any], ir2: dict[str, Any], base: str,
         for k, axis in enumerate(axes):
             cells = _case_int(case, axis.cells)
             ghost = _case_int(case, axis.ghost) if axis.ghost is not None else None
+            # a ghost that is not an integer is refused before, as a type change
             if cells is None or cells < grid[k] * axis.min_block:
                 why.append(f"axis {axis.name}: inputs.{axis.cells} = "
                            f"{_case_input_text(case, axis.cells)} is below {grid[k]} rank(s) "
                            f"x min_block {axis.min_block}")
-            elif axis.ghost is not None and ghost is None:
-                why.append(f"axis {axis.name}: inputs.{axis.ghost} is not an integer")
             elif axis.extended is not None and \
                     _case_int(case, axis.extended) != cells + 2 * ghost:
                 why.append(f"axis {axis.name}: inputs.{axis.extended} = "
@@ -1335,7 +1347,9 @@ def distribution_refusal(ir: dict[str, Any], ir2: dict[str, Any], base: str,
                            f" (override inputs.{axis.extended} too)")
         return (f"on the certified process grid {list(grid)} the base case {base} is split, and "
                 f"the overridden case cannot be ({'; '.join(why)}): the driver splits by the "
-                "base's row of the table Build rendered, so this configuration is not run")
+                "base's row of the table Build rendered, so this configuration is not run; "
+                "override a base case that is replicated on that grid, or run it on a target "
+                "without a launcher")
     if not problem:
         return None
     for k, axis in enumerate(axes):
@@ -1348,7 +1362,7 @@ def distribution_refusal(ir: dict[str, Any], ir2: dict[str, Any], base: str,
                     f"{block}, is narrower than the ghost width inputs.{axis.ghost} = {ghost} "
                     "on the certified process grid "
                     f"{list(grid)}: a problem exchanges its halo between neighbouring blocks, "
-                    "and the harness stops such a run at start")
+                    "and such a run stops at start (the kernel's guard, or the harness)")
     return None
 
 
