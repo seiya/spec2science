@@ -397,13 +397,6 @@ class RunConfigurationTest(unittest.TestCase):
                 self.certify(build_site=site)
                 why = self.refused({"base_case": "m0"})
                 self.assertIn(f"built at site {shown}", why)
-        # a launcher target
-        from tools.target_profile import load_target_profile
-        install_target_profile(self.repo, load_target_profile(SAMPLE_ROOT, "fortran_cpu_mpi"))
-        with self.assertRaises(rc.ConfigurationRefused) as ctx:
-            rc.run_configuration(self.repo, SPEC_REF, "fortran_cpu_mpi",
-                                 self.config({"base_case": "m0"}), self.tmp / "mpi")
-        self.assertIn("under a launcher", str(ctx.exception))
 
     # --- the method form (issue #865) -------------------------------------------------------
 
@@ -1375,10 +1368,37 @@ class RunConfigurationTest(unittest.TestCase):
         rec_path = self.tmp / "full" / rc.RUN_RECORD
         rec = json.loads(rec_path.read_text())
         rec_path.write_text(json.dumps({**rec, "status": "running", "binary_pgid": holder.pid}))
-        self.assertIn("is still running", self.refused({"base_case": "m0"}, "o1",
-                                                       restart_from=self._sample("full", 2)))
+        why = self.refused({"base_case": "m0"}, "o1", restart_from=self._sample("full", 2))
+        self.assertIn("is still running", why)
+        # the remedy stops the session, whose ranks a process group's kill would leave
+        self.assertIn(f"kill -TERM {holder.pid}", why)
+        self.assertIn(f"pkill -KILL -s {holder.pid}", why)
         holder.kill()
         holder.wait()
+        self.assertEqual(self._continue("full", 2, "o2"), 0)
+
+    def test_a_source_whose_launcher_died_and_whose_ranks_run_is_still_running(self) -> None:
+        """The source's session, not its leader or its process group, says whether it still
+        runs: a launcher gone with a rank (in a process group of its own) computing is a
+        running source. Kills the liveness read back on the process group."""
+        self.certify()
+        self.assertEqual(self.run_tool({"base_case": "m0"}, "full"), 0)
+        leader = subprocess.Popen(
+            [sys.executable, "-c",
+             ("import os, subprocess; p = subprocess.Popen(['tail', '-f', '/dev/null'], "
+              "preexec_fn=os.setpgrp); print(p.pid, flush=True)")],
+            start_new_session=True, stdout=subprocess.PIPE, text=True)
+        rank = int(leader.stdout.readline())
+        self.addCleanup(_reap, [rank])
+        leader.wait()
+        leader.stdout.close()
+        rec_path = self.tmp / "full" / rc.RUN_RECORD
+        rec = json.loads(rec_path.read_text())
+        rec_path.write_text(json.dumps({**rec, "status": "running", "binary_pgid": leader.pid}))
+        self.assertIn("is still running", self.refused({"base_case": "m0"}, "o1",
+                                                       restart_from=self._sample("full", 2)))
+        os.kill(rank, signal.SIGKILL)
+        self.assertFalse(_alive(rank))
         self.assertEqual(self._continue("full", 2, "o2"), 0)
 
     def test_sigint_exits_130_without_a_traceback(self) -> None:
@@ -1858,6 +1878,372 @@ class RunConfigurationTest(unittest.TestCase):
             rc.evaluate_configuration(ir, "m0", {"unused": 8}, step)
         self.assertIn("inputs.unused: the run is the same with and without it",
                       str(ctx.exception))
+
+
+
+_SESSION_PIDS = rc._session_pids
+
+#: A stand-in for `mpirun -n <N> <argv>` shaped as Open MPI 5 was measured to be (issue #865
+#: Part 5): it starts N ranks, each in a process group of its own and in the launcher's
+#: session, and waits for them (no `exec`: a launcher that is its rank would die with a
+#: process group's kill and hide the defect). Each rank's group is set in the child
+#: (`setpgrp`), which Python 3.10, CI's interpreter, admits (`process_group=` is 3.11).
+#: `FAKE_MPIRUN_ON_TERM` is `forward` (SIGTERM is passed on to the ranks, noted in
+#: `forwarded`, and the launcher exits when they have) or `abandon` (the launcher exits at once and leaves its ranks). The handler signals and does
+#: not wait: the main thread's wait holds the lock a second `Popen.wait` would block on.
+_FAKE_MPIRUN = """\
+import os, signal, subprocess, sys
+assert sys.argv[1] == "-n"
+n, argv = int(sys.argv[2]), sys.argv[3:]
+ranks = []
+
+
+def on_term(*_):
+    if os.environ.get("FAKE_MPIRUN_ON_TERM") != "forward":
+        os._exit(143)
+    for r in ranks:
+        os.kill(r.pid, signal.SIGTERM)
+    open("forwarded", "w").close()
+
+
+signal.signal(signal.SIGTERM, on_term)
+with open("launcher.pid", "w") as f:
+    f.write(str(os.getpid()))
+for i in range(n):
+    ranks.append(subprocess.Popen(argv, env={**os.environ, "FAKE_RANK": str(i)},
+                                  preexec_fn=os.setpgrp))
+sys.exit(max(r.wait() for r in ranks))
+"""
+
+#: A rank that reaches its end: rank 0 writes the final capture and the harness's record of
+#: the run's parallelism; every rank notes the grid it was given.
+_RANK_ENDS = (b'#!/bin/sh\necho "$SPEC2SCIENCE_PROCESS_GRID" > grid$FAKE_RANK.txt\n'
+              b'[ "$FAKE_RANK" = 0 ] || exit 0\n'
+              b'echo \'{"parallelism": {"mpi_ranks": 4, "process_grid": [2, 2], '
+              b'"threads_per_rank": 1}}\' > perf.json\n' + FINAL)
+#: A rank that runs until it is killed.
+_RANK_WAITS = b"#!/bin/sh\necho $$ > rank$FAKE_RANK.pid\nexec tail -f /dev/null\n"
+
+
+class LauncherRunConfigurationTest(unittest.TestCase):
+    """`run_configuration` on a target whose parallel backend declares a launcher (issue #865
+    Part 5): the toy node certified for `fortran_cpu_mpi` (4 ranks, grid (2, 2)) over a
+    certified MPI harness, its binary a script, `mpirun` the stand-in above, first on PATH."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        fake = self.tmp / "fakebin"
+        fake.mkdir()
+        (fake / "mpirun").write_text(f"#!{sys.executable}\n{_FAKE_MPIRUN}")
+        (fake / "mpirun").chmod(0o755)
+        env = mock.patch.dict(os.environ, {"PATH": f"{fake}:{os.environ.get('PATH', '')}",
+                                           "FAKE_MPIRUN_ON_TERM": "forward"})
+        env.start()
+        self.addCleanup(env.stop)
+        grace = mock.patch.object(rc, "_TERM_GRACE_SEC", 2.0)
+        grace.start()
+        self.addCleanup(grace.stop)
+
+    def certify(self, script: bytes, ir: dict[str, Any] | None = None,
+                node: str = NODE) -> None:
+        from tools.target_profile import load_target_profile
+        harness = "harness_fortran_cpu_mpi"
+        mpi = load_target_profile(SAMPLE_ROOT, "fortran_cpu_mpi")
+        certify_node(self.repo, "orch_harness", f"infrastructure/{harness}@0.7.0",
+                     ir_id="harness-mpi_20260101_001", pipeline_id="harness-mpi_20260101_001",
+                     reserve=False, target=mpi,
+                     ir_text=yaml.safe_dump({"public_api": {"signatures": _mpi_signatures()}}),
+                     model_text=(Path(__file__).parent / "data" / "driver_e2e" / "mpi"
+                                 / f"{harness}_model.f90").read_text())
+        refs = certify_node(self.repo, "orch_seed", node, target=mpi,
+                            ir_text=yaml.safe_dump(ir or _Built.get("loop")[0]),
+                            exe_bytes=script, ir_id="drv-toy_20260101_001",
+                            pipeline_id="drv-toy_20260101_001")
+        (self.repo / refs["exe_ref"]).chmod(0o755)
+        meta = self.repo / refs["binary_meta"]
+        doc = json.loads(meta.read_text())
+        doc["environment"] = {"build_site": {"site": "local", "host": None}}
+        meta.write_text(json.dumps(doc))
+
+    def run_tool(self, doc: Any, out: str = "out", spec_ref: str = SPEC_REF, **kw: Any) -> int:
+        config = self.tmp / f"{out}.yaml"
+        config.write_text(yaml.safe_dump(doc))
+        return rc.run_configuration(self.repo, spec_ref, "fortran_cpu_mpi", config,
+                                    self.tmp / out, **kw)
+
+    def record(self, out: str = "out") -> dict[str, Any]:
+        return json.loads((self.tmp / out / rc.RUN_RECORD).read_text())
+
+    def test_the_run_is_under_the_launcher_in_the_certified_shape(self) -> None:
+        """The launcher target is selected (it was refused before Part 5); the command starts
+        with the launcher and the certified shape's ranks and no trace, every rank gets the
+        certified grid, and the record carries the site, the shape and what the harness
+        reported."""
+        self.certify(_RANK_ENDS)
+        self.assertEqual(self.run_tool({"base_case": "m0"}), 0, self.record())
+        rec = self.record()
+        self.assertEqual(rec["command"][:3], ["mpirun", "-n", "4"])
+        self.assertTrue(rec["command"][3].endswith("drv_toy_runner"))
+        self.assertEqual(rec["launch_env"], {"SPEC2SCIENCE_PROCESS_GRID": "2,2"})
+        for i in range(4):
+            self.assertEqual((self.tmp / "out" / f"grid{i}.txt").read_text(), "2,2\n")
+        self.assertEqual(rec["execution"], {
+            "site": "local", "grid": [2, 2], "distributed": False,
+            "shape": {"label": "certified", "ranks": 4, "process_grid": [2, 2],
+                      "threads_per_rank": 1, "block_size": None},
+            "observed": {"mpi_ranks": 4, "process_grid": [2, 2], "threads_per_rank": 1}})
+        self.assertEqual(rec["binary_pgid"],
+                         int((self.tmp / "out" / "launcher.pid").read_text()))
+
+    def test_a_split_base_whose_override_cannot_be_split_is_refused(self) -> None:
+        """The driver splits by the base's row of Build's table: a base split on (2, 2) whose
+        override leaves too few cells for 2 ranks x min_block is refused before anything is
+        written; the base itself runs, recorded as split."""
+        ir = copy.deepcopy(_Built.get("loop")[0])
+        ir["drive"]["distribute"] = {"axes": [{"name": "x", "cells": "inputs.n_step",
+                                               "min_block": 2}]}
+        self.certify(_RANK_ENDS, ir)
+        self.assertEqual(self.run_tool({"base_case": "m0"}), 0, self.record())
+        self.assertTrue(self.record()["execution"]["distributed"])
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            self.run_tool({"base_case": "m0", "inputs": {"n_step": 2, "t_end": 1.5}}, "o2")
+        self.assertIn("axis x: inputs.n_step = 2 is below 2 rank(s) x min_block 2",
+                      str(ctx.exception))
+        self.assertFalse((self.tmp / "o2").exists())
+
+    def test_the_ghost_check_reaches_a_problem_and_not_a_component(self) -> None:
+        """The node's kind is the selection's: on a `problem` a block (4 cells on 2 ranks)
+        narrower than the overridden ghost width is refused; the same override on a
+        `component` runs. Kills the call site passing a constant."""
+        ir = copy.deepcopy(_Built.get("loop")[0])
+        ir["drive"]["distribute"] = {"axes": [{"name": "x", "cells": "inputs.n_step",
+                                               "ghost": "inputs.every", "min_block": 1}]}
+        override = {"base_case": "m0", "inputs": {"every": 3}}
+        self.certify(_RANK_ENDS, ir)
+        self.assertEqual(self.run_tool(override, "component"), 0, self.record("component"))
+        self.repo = self.tmp / "problem_repo"   # the catalog names one kind per spec id
+        self.repo.mkdir()
+        self.certify(_RANK_ENDS, ir, node="problem/drv_toy@0.1.0")
+        with self.assertRaises(rc.ConfigurationRefused) as ctx:
+            self.run_tool(override, "problem", spec_ref="spec/problem/drv_toy")
+        self.assertIn("narrower than the ghost width inputs.every = 3", str(ctx.exception))
+
+    def test_a_replicated_base_runs_replicated_whatever_its_overrides(self) -> None:
+        """The record's `distributed` is the base's row (what the driver does), not the
+        overridden case's: with min_block 3, 4 cells replicate on 2 ranks and 8 would split."""
+        ir = copy.deepcopy(_Built.get("loop")[0])
+        ir["drive"]["distribute"] = {"axes": [{"name": "x", "cells": "inputs.n_step",
+                                               "min_block": 3}]}
+        self.certify(_RANK_ENDS, ir)
+        self.assertEqual(self.run_tool({"base_case": "m0", "inputs": {"n_step": 8,
+                                                                       "t_end": 3.0}}), 0)
+        self.assertFalse(self.record()["execution"]["distributed"])
+
+    def _stopped(self, mode: str) -> dict[str, Any]:
+        """A run of four waiting ranks stopped at a 3 s timeout under launcher ``mode``; the
+        session it ran in has no live process afterwards."""
+        os.environ["FAKE_MPIRUN_ON_TERM"] = mode
+        self.certify(_RANK_WAITS)
+        out = self.tmp / "out"
+        pids: list[int] = []
+        self.addCleanup(_reap, pids)
+        real_run = rc._run
+
+        def run(cmd: Any, cwd: Any, env: Any, timeout: Any, started: Any) -> Any:
+            def ranks_up(pid: int) -> None:
+                started(pid)
+                # every rank is up before the bound starts
+                deadline = time.monotonic() + 30
+                while len(list(out.glob("rank*.pid"))) < 4 and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                time.sleep(0.2)   # each rank's `exec`
+                pids.extend(int(p.read_text()) for p in out.glob("rank*.pid"))
+            return real_run(cmd, cwd, env, timeout, ranks_up)
+        with mock.patch.object(rc, "_run", run):
+            code = self.run_tool({"base_case": "m0"}, timeout_sec=3.0)
+        self.assertEqual(code, rc.EXIT_RAN_FAILED)
+        rec = self.record()
+        self.assertEqual(len(pids), 4)
+        # the module's function, not a row's patch of it (one sends a signal)
+        self.assertEqual(_SESSION_PIDS(rec["binary_pgid"]), [])
+        for pid in pids:
+            self.assertFalse(_alive(pid), pid)
+        return rec
+
+    def test_the_timeout_stops_the_launcher_s_ranks(self) -> None:
+        """Each rank is in a process group of its own: a process group's kill would leave all
+        four. The launcher is asked first (SIGTERM, which it passes on and exits on, inside
+        the grace). Kills `_kill` back on `killpg`, and a `_kill` that sends SIGKILL alone."""
+        rec = self._stopped("forward")
+        self.assertTrue(rec["timed_out"])
+        self.assertTrue((self.tmp / "out" / "forwarded").is_file())
+
+    def test_ranks_a_launcher_killed_from_outside_leaves_are_killed(self) -> None:
+        """A launcher killed from outside (`kill -9`, the OOM killer) ends the wait with its
+        ranks still running: they are killed before the record says the run ended (a review
+        finding, round 1). Kills dropping the sweep after the wait."""
+        self.certify(_RANK_WAITS)
+        out = self.tmp / "out"
+        pids: list[int] = []
+        self.addCleanup(_reap, pids)
+        real_run = rc._run
+
+        def run(cmd: Any, cwd: Any, env: Any, timeout: Any, started: Any) -> Any:
+            def kill_launcher(pid: int) -> None:
+                started(pid)
+                deadline = time.monotonic() + 30
+                while len(list(out.glob("rank*.pid"))) < 4 and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                time.sleep(0.2)   # each rank's `exec`
+                pids.extend(int(p.read_text()) for p in out.glob("rank*.pid"))
+                os.kill(pid, signal.SIGKILL)
+            return real_run(cmd, cwd, env, timeout, kill_launcher)
+        with mock.patch.object(rc, "_run", run):
+            self.assertEqual(self.run_tool({"base_case": "m0"}, timeout_sec=60.0),
+                             rc.EXIT_RAN_FAILED)
+        rec = self.record()
+        self.assertEqual((rec["exit_status"], rec["timed_out"]), (-9, False))
+        self.assertEqual(len(pids), 4)
+        self.assertEqual(rc._session_pids(rec["binary_pgid"]), [])
+        for pid in pids:
+            self.assertFalse(_alive(pid), pid)
+
+    def test_ranks_a_launcher_leaves_on_sigterm_are_killed(self) -> None:
+        """A launcher that exits on SIGTERM without stopping its ranks: they are killed by
+        the session's SIGKILL. Kills dropping that step."""
+        self.assertTrue(self._stopped("abandon")["timed_out"])
+
+    def test_a_leader_that_ignores_sigterm_is_killed_after_the_grace(self) -> None:
+        """The wait for the leader is bounded: one that ignores SIGTERM is killed with the
+        rest of its session. `_kill` runs in a thread joined with a bound, so an unbounded
+        wait fails the row instead of hanging it. Kills `proc.wait()` without its timeout."""
+        leader = subprocess.Popen(
+            [sys.executable, "-c",
+             ("import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+              "print('up', flush=True); signal.pause()")],
+            start_new_session=True, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(_reap_proc, leader)
+        self.assertEqual(leader.stdout.readline().strip(), "up")
+        leader.stdout.close()
+        with mock.patch.object(rc, "_TERM_GRACE_SEC", 0.5):
+            worker = threading.Thread(target=rc._kill, args=(leader,), daemon=True)
+            worker.start()
+            worker.join(timeout=20)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(leader.returncode, -signal.SIGKILL)
+
+    def test_a_signal_while_the_session_is_stopped_does_not_cut_it_short(self) -> None:
+        """A second signal (another Ctrl-C) while `_kill` runs is held until the session is
+        empty, then ends the tool. Kills dropping the signal block in `_kill`."""
+        real = rc._session_pids
+
+        def interrupted(sid: int) -> list[int]:
+            signal.pthread_kill(threading.get_ident(), signal.SIGTERM)
+            return real(sid)
+        with mock.patch.object(rc, "_session_pids", interrupted), \
+                self.assertRaises(rc.Terminated):
+            self._stopped("abandon")
+        rec = self.record()
+        self.assertEqual(rec["status"], "interrupted")
+        self.assertEqual(real(rec["binary_pgid"]), [])
+
+    def test_a_session_is_alive_while_any_of_its_processes_is_not_a_zombie(self) -> None:
+        """The leader dead and a rank alive is a live session; a session whose only process
+        is a zombie is not. Kills dropping the zombie exclusion and reading the leader
+        alone."""
+        zombie = subprocess.Popen(["true"], start_new_session=True)
+        self.addCleanup(_reap_proc, zombie)
+        deadline = time.monotonic() + 10
+        while Path(f"/proc/{zombie.pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z" \
+                and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertFalse(rc._session_alive(zombie.pid))
+        zombie.wait()
+        # a leader that started a rank in a process group of its own, and exited
+        leader = subprocess.Popen(
+            [sys.executable, "-c",
+             ("import os, subprocess; p = subprocess.Popen(['tail', '-f', '/dev/null'], "
+              "preexec_fn=os.setpgrp); print(p.pid, flush=True)")],
+            start_new_session=True, stdout=subprocess.PIPE, text=True)
+        rank = int(leader.stdout.readline())
+        self.addCleanup(_reap, [rank])
+        leader.wait()
+        leader.stdout.close()
+        self.assertTrue(rc._session_alive(leader.pid))
+        self.assertEqual(rc._session_pids(leader.pid), [rank])
+        os.kill(rank, signal.SIGKILL)
+        self.assertFalse(_alive(rank))
+        self.assertFalse(rc._session_alive(leader.pid))
+
+
+def _mpi_signatures() -> list[dict[str, Any]]:
+    """The certified MPI harness's `public_api.signatures`, synthesized from the block the
+    driver is rendered against."""
+    from tools.backends.language.fortran.runner import harness_interface_block
+    from tools.backends.language.fortran.signatures import parse_signatures_from_fortran
+    from tools.tests.target_fixtures import provides_for
+    harness = "harness_fortran_cpu_mpi"
+    struct = parse_signatures_from_fortran(
+        harness_interface_block(harness, provides_for(harness)))
+    return [{"symbol": s["name"], "signature": s}
+            for s in [*struct["procedures"], *struct["types"]]]
+
+
+def _axis_ir(axes: list[dict[str, Any]], **inputs: Any) -> dict[str, Any]:
+    return {"drive": {"distribute": {"axes": axes}},
+            "case": {"test_case_set": [{"case_id": "b", "inputs": inputs}]}}
+
+
+class DistributionRefusalTest(unittest.TestCase):
+    """`run_configuration.distribution_refusal` (issue #865 Part 5, plan §2.2): the base IR's
+    row against the overridden one, on the certified grid."""
+
+    X: ClassVar[dict[str, Any]] = {"name": "x", "cells": "inputs.nx", "ghost": "inputs.hx",
+                                   "min_block": 2}
+
+    def refusal(self, base: dict[str, Any], run: dict[str, Any], grid: tuple[int, int] = (2, 2),
+                problem: bool = True) -> str | None:
+        return rc.distribution_refusal(_axis_ir([self.X], **base), _axis_ir([self.X], **run),
+                                       "b", grid, problem)
+
+    def test_a_split_base_and_an_unsplittable_run_is_refused_naming_the_axis(self) -> None:
+        why = self.refusal({"nx": 8, "hx": 2}, {"nx": 3, "hx": 2})
+        self.assertIn("axis x: inputs.nx = 3 is below 2 rank(s) x min_block 2", why)
+        self.assertIn("base case b is split", why)
+
+    def test_an_extent_not_overridden_with_its_cells_is_named(self) -> None:
+        axis = {**self.X, "extended": "inputs.ex"}
+        why = rc.distribution_refusal(_axis_ir([axis], nx=8, hx=2, ex=12),
+                                      _axis_ir([axis], nx=10, hx=2, ex=12), "b", (2, 2), False)
+        self.assertIn("inputs.ex = 12 is not inputs.nx + 2 * inputs.hx = 14 "
+                      "(override inputs.ex too)", why)
+
+    def test_a_problem_block_narrower_than_its_ghost_is_refused(self) -> None:
+        # nx 5 on 2 ranks: blocks 3 and 2
+        why = self.refusal({"nx": 8, "hx": 2}, {"nx": 5, "hx": 3})
+        self.assertIn("axis x: the smallest block, inputs.nx // 2 = 2, is narrower than the "
+                      "ghost width inputs.hx = 3", why)
+        self.assertIsNone(self.refusal({"nx": 8, "hx": 2}, {"nx": 6, "hx": 3}))
+        self.assertIsNone(self.refusal({"nx": 8, "hx": 2}, {"nx": 5, "hx": 2}))
+
+    def test_a_component_s_margin_is_not_compared_with_its_block(self) -> None:
+        self.assertIsNone(self.refusal({"nx": 8, "hx": 2}, {"nx": 5, "hx": 3}, problem=False))
+
+    def test_an_axis_on_one_rank_is_not_compared_with_its_ghost(self) -> None:
+        """On grid (2, 1) the case is split along x and whole along y: y's 2 cells under a
+        ghost of 3 are no block boundary. Kills dropping the one-rank skip."""
+        y = {"name": "y", "cells": "inputs.ny", "ghost": "inputs.hy", "min_block": 1}
+        base = _axis_ir([self.X, y], nx=8, hx=2, ny=2, hy=3)
+        self.assertIsNone(rc.distribution_refusal(base, copy.deepcopy(base), "b", (2, 1), True))
+
+    def test_a_replicated_base_and_one_process_say_nothing(self) -> None:
+        # base replicated (too few cells), run splittable: the driver replicates it
+        self.assertIsNone(self.refusal({"nx": 3, "hx": 2}, {"nx": 8, "hx": 2}))
+        self.assertIsNone(self.refusal({"nx": 8, "hx": 2}, {"nx": 1, "hx": 9}, grid=(1, 1)))
 
 
 def _reap_proc(proc: subprocess.Popen) -> None:

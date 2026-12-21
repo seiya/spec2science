@@ -254,7 +254,8 @@ def serial_execution_env(parallel_backend: str,
                           block_size)
 
 
-def launch_shape(profile: Any, site: Any = None, shape: Any = None) -> LaunchShape:
+def launch_shape(profile: Any, site: Any = None, shape: Any = None, *,
+                 device_trace: bool = True) -> LaunchShape:
     """The launch shape of a binary built for `profile` (a `target_profile.TargetProfile`) at
     `site` (an `execution_sites.Site`; None is the local site with its default `executes`, the
     configuration with no `sites.yaml`) in the execution `shape` (a `target_profile.
@@ -262,7 +263,9 @@ def launch_shape(profile: Any, site: Any = None, shape: Any = None) -> LaunchSha
 
     The argv prefix is the parallel backend's launcher with the shape's `ranks` when it
     declares one, then its device trace's when it declares one (`launch_argv_prefix`); `trace` is
-    the trace's summary half; a sweep shape is launched without the trace. The environment is
+    the trace's summary half; a sweep shape is launched without the trace, and so is any shape
+    when `device_trace` is False (a person's run, `run_configuration`, which certifies nothing
+    and reads no trace). The environment is
     the backend's for the shape's threads per rank and, when the shape imposes one, its process
     grid and its thread-block size (issue #512).
 
@@ -313,8 +316,8 @@ def launch_shape(profile: Any, site: Any = None, shape: Any = None) -> LaunchSha
                                 f"refuses it ({exc})") from exc
     # The device trace runs on the certified shape alone: its summary is read once, by the
     # post-execute gate, of the run that certifies; a sweep shape is compared by its state.
-    trace_prefix, trace = _device_trace(backend) if shape == profile.certified_shape \
-        else ((), None)
+    trace_prefix, trace = _device_trace(backend) \
+        if device_trace and shape == profile.certified_shape else ((), None)
     return LaunchShape(argv_prefix=(*_launcher(backend, shape.ranks), *trace_prefix), env=env,
                        site=site_id, platform_probe=_platform_probe(profile.hardware_class),
                        trace=trace, runtime_probe=_runtime_probe(backend))
@@ -329,9 +332,9 @@ def perf_parallelism(target: dict[str, Any]) -> tuple[int, int, int]:
     and the
     rank count under a launcher (below). The rank count is the profile's
     `execution.ranks` (1 when it states none, issue #316): a CONFIGURED value, which a runner of a launcher target must not pass —
-    the post-execute gate compares the recorded count with this same value, so it has to be the
-    count the harness observes at run time (`validate_pipeline_semantics.
-    _validate_launched_ranks`). The CUDA C++ runner passes it for a backend with no launcher,
+    the quality check compares the recorded count with the shape's, so it has to be the
+    count the harness observes at run time (`launch_match`, `workflow_conductor.Conductor.
+    _author_quality_check`). The CUDA C++ runner passes it for a backend with no launcher,
     whose runs are one process. A hardware class that declares `perf_facts` answers the per-rank half
     (`parallelism`, whose rank member this replaces); one that declares none is the profile's
     threads on no device, which is what the in-process CPU launch runs. Pure; raises

@@ -163,6 +163,14 @@ class DeviceTraceLaunchTests(unittest.TestCase):
                          ["bin", "--cases"])
         self.assertEqual(shape.record()["argv_prefix"], list(shape.argv_prefix))
 
+    def test_device_trace_false_launches_the_certified_shape_bare(self) -> None:
+        """A person's run (`run_configuration`, issue #865 Part 5) asks the certified shape
+        without the trace; the default still carries it."""
+        bare = he.launch_shape(self.CUDA_GPU, self._gpu_site(), device_trace=False)
+        self.assertEqual((bare.argv_prefix, bare.trace), ((), None))
+        self.assertEqual(bare.env, he.launch_shape(self.CUDA_GPU, self._gpu_site()).env)
+        self.assertIsNotNone(he.launch_shape(self.CUDA_GPU, self._gpu_site()).trace)
+
     def test_the_stem_is_the_seams_constant(self) -> None:
         """The prefix and the summary are asked with ONE stem, so the summary reads the report
         the prefix wrote; a backend handed a different stem must show it."""
