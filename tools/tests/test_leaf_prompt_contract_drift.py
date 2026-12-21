@@ -1380,7 +1380,13 @@ PINNED: dict[str, str] = {
     # wrapper's `tools/list` answers each kind of producing lineage. Their text did not
     # change, so a leaf reads what it read at aa67e12a and the version stamped on a record still
     # names it; the digest above is the one before the member joined.
-    "leaf-137": "2272d7cca7dea0b5cc783417f0f922371f1dc0344d432e1503d4aaaf90c52492",
+    "leaf-137@d9317457": "2272d7cca7dea0b5cc783417f0f922371f1dc0344d432e1503d4aaaf90c52492",
+    # leaf-137 re-pinned in place again (issue #865 Part 4): the two source reviewers judge a
+    # repair by the notice the host seeds beside it (`REPAIR_NOTICE.md`). A review with no
+    # notice — every one recorded before it — reads as before, and a review with one has the
+    # notice's digest in its key (`repair_notice`), so no key moves. The digest above is the
+    # one before, last live at d9317457.
+    "leaf-137": "92ef35a6ba75224f07f52a7503d7de1a02b0affa38492033e5273d2de3c23811",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1576,7 +1582,11 @@ PINNED_READER: dict[str, str] = {
     # 1e9. That only removes findings; the repair turn over a refused test also names the test
     # reviewer's fifth condition, which changes nothing the reviewer judges. No key moves. The digest it shipped with, last live at 192be848:
     "source-review-20@192be848": "7cbffdfba3b6ce0da1ee8ab703281ab5b3f360b46451b767b9de784f2eacbaf4",
-    "source-review-20": "bb65f6810742f40ea9ca5a23b7a15a7ea533499947224d9374e8c6adf48e5a2d",
+    "source-review-20@d9317457": "bb65f6810742f40ea9ca5a23b7a15a7ea533499947224d9374e8c6adf48e5a2d",
+    # source-review-20 re-pinned in place again (issue #865 Part 4, with leaf-137): the repair
+    # paragraph, read only where the tree holds `REPAIR_NOTICE.md`, which the review's key binds
+    # (`repair_notice`). The digest above is the one before, last live at d9317457.
+    "source-review-20": "c7063e7f4e32892171af862d5f079054f22f35c3527dfd365ab0ea0a284339a2",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
@@ -1612,7 +1622,10 @@ PINNED_READER: dict[str, str] = {
     # ... and by issue #816 (stage D), with generate-verify-20. The digest at 85d5af59:
     "harness:generate-verify-harness-22@85d5af59": "3b641df4827de64f9127d597d4166301f4e582460ba1341c97b39c9e0737f7a0",
     # Named source-review-harness-22 since issue #816 (no text moved, never shipped).
-    "harness:source-review-harness-22": "d2b76551cf2ca7584f4a33152aeaf817275641811542e4258c670437aa09edde",
+    "harness:source-review-harness-22@d9317457": "d2b76551cf2ca7584f4a33152aeaf817275641811542e4258c670437aa09edde",
+    # ... and re-pinned in place by issue #865 Part 4, with source-review-20: the repair
+    # paragraph. The digest above is the one before, last live at d9317457.
+    "harness:source-review-harness-22": "251da1493ac0bcca1a3400754248a56217b1446be1a2e63c5d0bf8417aa76dbe",
     # validate-judge-9 (issue #644 P4a): the runner-output contract's §3 slice (the capture
     # groups and operations) and the judge template's wording of a case's series.
     "validate-judge-9": "8cd65f44cb987a2c1501c14c94ca4606941c1f6df245f2ccd0fffb4512808517",

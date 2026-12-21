@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import difflib
 import hashlib
 import json
 import locale
@@ -279,6 +280,7 @@ from tools.orchestration_runtime import AUDIT_LOG_BASENAMES as _OPTIONAL_OUTPUT_
 # launch and step_result of the attempt.
 from tools.orchestration_runtime import (
     FAILED_TEST_REPAIR_REASON,
+    REPAIR_NOTICE_FILENAME,
     SOURCE_REVIEW_PROPOSAL_REPAIR_REASON,
     WORKSHOP_CUT_READ_REPAIR_REASON,
     DerivationInputsUnresolvable,
@@ -781,6 +783,9 @@ def _cross_target_disagreement_report(cross: Mapping[str, Any]) -> list[str]:
 # test is (issue #816 stage D-1; the design note's §Repair and routes). An execute failure
 # with no category this table or the terminal set knows is a host defect, and
 # `classify_failure` raises on it.
+# A `quality_check_mismatch` that is a disagreement in value between shapes that ran
+# (`_sweep_value_disagreement`, issue #865 Part 4) leaves this table: its record carries it, as a
+# failed test's does (`SWEEP_DISAGREEMENT_REASON`), and it neither revokes nor counts toward C2.
 # The C2 counter / TestContract-reopen backstop runs first and is unaffected.
 VALIDATE_EXECUTE_FAILURE_ROUTING: dict[str, tuple[str, str]] = {
     "runtime_error": ("generate", "reuse"),
@@ -855,6 +860,72 @@ TEST_FAILURE_CLASSES: tuple[str, ...] = ("physics_fail", "structural_violation")
 #: (issue #816 W-4a): it asks Generate's turn to find the demand (`_repair_demand`) rather than
 #: hand a repair itself, and names the phase whose record it is.
 REPAIR_DEMAND_ROUTE = "repair_demand_route"
+
+#: The route reason of a `quality_check_mismatch` run whose execution shapes ran and disagree in
+#: value with the serial reference (`_sweep_value_disagreement`, issue #865 Part 4): carried by
+#: the run's record as a failed test is. Its suffix is no key of
+#: `VALIDATE_EXECUTE_FAILURE_ROUTING`, so nothing reads it as a revoking route.
+SWEEP_DISAGREEMENT_REASON = "validate_execute_sweep_disagreement"
+
+
+def _fenced(text: str, info: str) -> str:
+    """`text` in a Markdown code fence longer than any run of backticks in it."""
+    longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    body = text if text.endswith("\n") else text + "\n"
+    return f"{fence}{info}\n{body}{fence}\n"
+
+
+def _sweep_value_disagreement(node_dir: Path) -> bool:
+    """Whether the run recorded at `node_dir` failed its quality check with a disagreement in
+    value (issue #865 Part 4): a `quality_check_mismatch` whose serial reference ran
+    (`reference_ok`) and one of whose shapes ran, launched as it should and was compared, and
+    then disagreed in a test's status or in its captured state. Such a shape decides it,
+    whatever the other rows failed on: the disagreement is evidence against the source. A
+    record where no shape is such — a reference that did not run, shapes that did not run (or
+    only the bounds-checked row's abort), launches that are not the shape's — answers no: the
+    environment can cause those, or they repeat, so they stay on the revoking route. A record
+    written before `reference_ok` existed answers no."""
+    return bool(_sweep_disagreeing_rows(node_dir))
+
+
+def _sweep_disagreement_text(node_dir: Path) -> str | None:
+    """What the run recorded at `node_dir` disagreed on, when it is a disagreement in value
+    (`_sweep_value_disagreement`): the rows that decided its route, whole, from
+    `quality_check.json`. The run's `failure_excerpt` is bounded by its tail and can lose them
+    behind other rows (review rounds 2 and 3): the review is told this instead
+    (`_repair_notice_text`), and the repair this ahead of the excerpt (`_repair_demand`). None
+    for any other record."""
+    rows = _sweep_disagreeing_rows(node_dir)
+    if not rows:
+        return None
+    doc = _read_json(node_dir / "quality_check.json") or {}
+    return "\n".join(Conductor._quality_check_failure_lines(
+        node_dir, None, doc={**doc, "shapes": rows}))
+
+
+def _sweep_disagreeing_rows(node_dir: Path) -> list[dict[str, Any]]:
+    """The rows of the run recorded at `node_dir` that make it a disagreement in value
+    (`_sweep_value_disagreement`): none unless the record is one."""
+    trial = _read_json(node_dir / "trial_meta.json")
+    if not (isinstance(trial, dict)
+            and trial.get("failure_category") == "quality_check_mismatch"):
+        return []
+    doc = _read_json(node_dir / "quality_check.json")
+    if not isinstance(doc, dict) or doc.get("reference_ok") is not True:
+        return []
+    from tools.checked_build import CHECKED_SHAPE_LABEL
+    rows: list[dict[str, Any]] = []
+    for row in doc.get("shapes") or []:
+        if (not isinstance(row, dict) or row.get("label") == CHECKED_SHAPE_LABEL
+                or row.get("run_ok") is not True or row.get("verdict_available") is not True
+                or any(row.get(k) is False for k in _LAUNCH_TIE_KEYS)):
+            continue
+        agreement = row.get("state_agreement")
+        if row.get("verdict_match") is False or (
+                isinstance(agreement, dict) and agreement.get("status") == "disagree"):
+            rows.append(row)
+    return rows
 
 # --- the dispute of a failed test (issue #816 W-4b) -------------------------------------------
 #: A generator's dispute the decider decided a translation error: the route back to
@@ -1177,8 +1248,9 @@ class RepairDemand:
     repair_of: dict[str, str]
     #: How many repairs the parent already is the end of (the `repair_of` chain from it).
     chain: int
-    #: Whether the record is a run's (a failed test), not a review's: only such a repair is
-    #: offered the dispute of a failed test (issue #816 W-4b).
+    #: Whether the record is a run's failed test, not a review's or a run's disagreement in
+    #: value between its shapes (issue #865 Part 4): only such a repair is offered the dispute
+    #: of a failed test (issue #816 W-4b).
     from_run: bool = False
 
 
@@ -7631,6 +7703,9 @@ class Conductor:
         #: and published before its meta is written (the default source reviewer, issue #816
         #: W-3; `_confirm_review_tests`).
         confirm_tests: bool = False
+        #: Whether the tree is seeded the source's repair notice, when the host wrote one
+        #: (`REPAIR_NOTICE.md`, issue #865 Part 4): the source reviewer's, on both shapes.
+        workshop_repair_notice: bool = False
         #: (tree, reserved names) -> the document, or an `AssemblyFailure` of `schema_category`.
         workshop_assemble: Callable[..., Any] | None = None
         workshop_freeze_context: Callable[..., Any] | None = None
@@ -7819,6 +7894,8 @@ class Conductor:
     }
     #: The host-composed orientation the pure template splices in, seeded as files.
     _WORKSHOP_DEPENDENCIES_SEED: ClassVar[str] = "DEPENDENCIES.md"
+    #: The tree name of a repaired source's notice in its review's tree (issue #865 Part 4).
+    _WORKSHOP_REPAIR_NOTICE_SEED: ClassVar[str] = "REPAIR_NOTICE.md"
     #: The rendered launch prompt of the lineage's latest COLD launch, so the leaf can re-read
     #: its contract after the CLI compacts the conversation. Written after `record_launch`
     #: renders it, never re-placed by a warm launch (whose prompt is a repair turn).
@@ -7936,6 +8013,13 @@ class Conductor:
             if name in seeds:
                 raise RuntimeError(f"workshop seeds: two seeds named {name!r}")
             seeds[name] = dependency_facts.strip() + "\n"
+        notice = self.repo_root / refs.source_dir() / REPAIR_NOTICE_FILENAME
+        if getattr(spec, "workshop_repair_notice", False) and notice.is_file():
+            # The bytes the review's key binds (`repair_notice`), as the host wrote them.
+            name = self._WORKSHOP_REPAIR_NOTICE_SEED
+            if name in seeds:
+                raise RuntimeError(f"workshop seeds: two seeds named {name!r}")
+            seeds[name] = notice.read_text(encoding="utf-8")
         if self._WORKSHOP_CONTRACT_SEED in seeds:
             raise RuntimeError(
                 f"workshop seeds: two seeds named {self._WORKSHOP_CONTRACT_SEED!r}")
@@ -9327,9 +9411,11 @@ class Conductor:
         recorded by another orchestration, or under an earlier test contract, ends the count, so
         it starts afresh in a fresh orchestration and at every reopen of the test contract, which
         publishes a new one even when its bytes are the old one's. A run that recorded no
-        warm-table category ends the count too (a pass, a failed test, another category); a
-        terminal category's run (`VALIDATE_EXECUTE_FAILURE_TERMINAL`, answered before the count)
-        neither counts nor ends it."""
+        warm-table category ends the count too (a pass, a failed test, another category), and so
+        does a `quality_check_mismatch` that is a disagreement in value
+        (`_sweep_value_disagreement`, carried by its record as a failed test is); a terminal
+        category's run (`VALIDATE_EXECUTE_FAILURE_TERMINAL`, answered before the count) neither
+        counts nor ends it."""
         from tools.orchestration_runtime import _stage_meta_candidates
         count = 0
         for _, path in sorted(_stage_meta_candidates(
@@ -9344,7 +9430,8 @@ class Conductor:
                 "status") == "fail" else ""
             if category in VALIDATE_EXECUTE_FAILURE_TERMINAL:
                 continue
-            if category not in VALIDATE_EXECUTE_FAILURE_ROUTING:
+            if (category not in VALIDATE_EXECUTE_FAILURE_ROUTING
+                    or _sweep_value_disagreement(path.parent)):
                 break
             count += 1
         return count
@@ -9540,6 +9627,7 @@ class Conductor:
                 summary_of=self._verify_verdict_summary("pure_verify"),
                 document_name="verify verdict",
                 pure_shape="harness",
+                workshop_repair_notice=True,
                 **self._workshop_reviewer_fields(
                     "source_review", "verify", "harness", SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION),
             )
@@ -9554,6 +9642,7 @@ class Conductor:
             runner_host_authored=_runner_host_authored_m3c,
             violations=self._source_review_verdict_violations,
             confirm_tests=True,
+            workshop_repair_notice=True,
             schema_category=SOURCE_REVIEW_VERDICT_SCHEMA_VIOLATION,
             status_of=lambda doc: doc["verification_status"],
             reply_of=self._verify_verdict_reply,
@@ -13577,6 +13666,12 @@ class Conductor:
             json.dumps(gate_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
         if gate_ok:
+            # A repair a record asked for (issue #865 Part 4): the notice its review is shown and
+            # keyed by. Written before the certifying meta, so a host that stops between the two
+            # leaves no certified repair without its notice.
+            notice = self._repair_notice_text(refs)
+            if notice is not None:
+                (meta_path.parent / REPAIR_NOTICE_FILENAME).write_text(notice, encoding="utf-8")
             # The phase's certifying meta: passing the gate is what completes Generate. A
             # failing gate writes none.
             (meta_path.parent / "source_meta.json").write_text(json.dumps({
@@ -14405,7 +14500,8 @@ class Conductor:
         the answer is `not_applicable`.
 
         `status` is `agree`, `disagree` (a comparison failed: `failures` names the case, the
-        quantity and the value), `unevaluable` (an evaluation error, or no capture; `error`) or
+        quantity, the predicate's `expr` — the state it compares, which the quantity alone does
+        not name — and the value), `unevaluable` (an evaluation error, or no capture; `error`) or
         `not_applicable`. `worst` lists the five comparisons nearest their bound, for the
         record. ``cases`` compares in those cases alone (`evaluate_primary_predicates`'s
         ``only_cases``); none of them is `unevaluable`, since nothing is compared."""
@@ -14438,6 +14534,7 @@ class Conductor:
                     "error": str(structural[0].get("error") or "not evaluated")[:400],
                     "records_count": len(records)}
         failures = [{"case": ev.get("case"), "quantity": r.get("quantity"),
+                     **({"expr": r["expr"]} if r.get("expr") else {}),
                      **({"value": ev["value"], "rhs": ev.get("rhs")} if "value" in ev
                         else {"reason": ev.get("reason"), "error": ev.get("error")})}
                     for r, ev in evaluated if not ev.get("satisfied")]
@@ -14561,6 +14658,9 @@ class Conductor:
         doc = {
             "status": status,
             "preset": preset,
+            # Whether the serial reference itself ran: a shape compared with a reference that
+            # failed is no disagreement in value (`_sweep_value_disagreement`).
+            "reference_ok": bool(reference_ok),
             "checks": {
                 "verdict_available": certified["verdict_available"],
                 "verdict_match": certified["verdict_match"],
@@ -14585,7 +14685,8 @@ class Conductor:
         return status
 
     @staticmethod
-    def _quality_check_failure_lines(node_dir: Path, ir: Any) -> list[str]:
+    def _quality_check_failure_lines(node_dir: Path, ir: Any,
+                                     doc: Mapping[str, Any] | None = None) -> list[str]:
         """What a failed quality check failed on, per shape, for the repair excerpt (issue
         #512): the shape, then whether it ran, which comparison failed and — for a state that
         disagrees — the case, the quantity, the value and its bound.
@@ -14595,8 +14696,11 @@ class Conductor:
         evaluates that case from on the first such row only, and by its id alone on the others,
         so that several rows failing at once leave room in the bounded excerpt for the gate's
         report. Its standard error is quoted only where the row carries it (a harness-shape
-        node's, `_execute_inproc`'s `run_failure`)."""
-        doc = _read_json(node_dir / "quality_check.json") or {}
+        node's, `_execute_inproc`'s `run_failure`). `doc` stands for the record's
+        `quality_check.json` when given: a disagreement's deciding rows alone
+        (`_sweep_disagreement_text`, which the repair's findings and its notice read)."""
+        if doc is None:
+            doc = _read_json(node_dir / "quality_check.json") or {}
         lines: list[str] = []
         quoted = False  # the first failed run's stderr is quoted at length, the others briefly
         fields_shown = False  # the first named case's fields are shown, the others' ids alone
@@ -14692,7 +14796,8 @@ class Conductor:
                     lines.append(f"[execute fail: quality_check] {where}: the captured state "
                                  f"disagrees with the serial reference: case {f.get('case')} "
                                  f"{f.get('quantity')} = {f.get('value', f.get('reason'))} "
-                                 f"(bound {f.get('rhs', f.get('error'))})")
+                                 f"(bound {f.get('rhs', f.get('error'))}"
+                                 + (f"; expr {f['expr']!r}" if f.get("expr") else "") + ")")
             elif agreement.get("status") == "unevaluable":
                 lines.append(f"[execute fail: quality_check] {where}: the state comparison "
                              f"could not be evaluated: {agreement.get('error')}")
@@ -17356,13 +17461,24 @@ class Conductor:
         Any other route back here while such a repair is open — its gate or its bundle in-phase,
         a Build failure, or in prod a Validate runtime or structural failure — carries the
         payload `conduct` composed; that payload runs as it is, over the parent still certified,
-        and the provenance is kept."""
+        and the provenance is kept. Such a route over a repair this run adopted certified, which
+        the failure revoked, takes the provenance off the revocation, as a `--resume` does."""
         node_key = refs.node_key
         route = repair.get(REPAIR_DEMAND_ROUTE) if repair else None
         if repair is not None and route is None and node_key in self._repair_of:
             # The in-phase retry of a demanded repair: it runs, over its certified parent.
             return {"certified": False}, repair, None
         self._repair_of.pop(node_key, None)
+        if repair is not None and route is None:
+            # A route back here over a repair this run adopted certified rather than wrote (a
+            # cold re-run after its gate passed), whose Build or run then failed and revoked
+            # it: the next attempt is the same repair of the same parent, as on a `--resume`
+            # (`_seed_repairs_from_revocations`), so it is chained and noticed alike (review
+            # round 2).
+            revoked = self.check_phase_certified(node_key, "generate", record=False)
+            parent = revoked.get("revocation_repair_of")
+            if isinstance(parent, dict):
+                self._repair_of[node_key] = dict(parent)
         if route is None and "generate" in self.rederive:
             # Forced: it runs once although certified (a route back here looks for a demand).
             return self.check_phase_certified(node_key, "generate"), repair, None
@@ -18319,6 +18435,15 @@ class Conductor:
                         f"classify_failure: a failed validate execute with no verdict records "
                         f"no known failure category (trial_meta status "
                         f"{trial.get('status')!r}, category {category!r}): a host defect")
+                # A disagreement in value between the execution shapes and the serial reference
+                # (issue #865 Part 4) is carried by the run's record, as a failed test is: the
+                # repair names the source it failed on, and its review is told the failure and
+                # the change (`_repair_notice_text`). It does not count toward C2.
+                if (category == "quality_check_mismatch"
+                        and _sweep_value_disagreement(self.repo_root / refs.run_node_dir())):
+                    return RouteDecision("retry", target_phase="generate",
+                                         repair_strategy="reuse",
+                                         reason=SWEEP_DISAGREEMENT_REASON)
                 if (self._consecutive_execute_failures(refs)
                         >= C2_EXECUTE_FAIL_ESCALATION_THRESHOLD):
                     return RouteDecision("reopen", target_phase="test_contract",
@@ -18456,7 +18581,9 @@ class Conductor:
         `fail` asks for a repair and a `pass` does not. A review is consulted first; a run only
         when the review asks for none. Counted are a review's `pass` / `fail`, and a run's
         verdict: `pass`, or a test failure (`TEST_FAILURE_CLASSES` without a
-        `predicate_error`); a record of anything else (a run that failed structurally, an
+        `predicate_error`), or a run whose shapes disagree in value with the serial reference
+        and which wrote no verdict (`_sweep_value_disagreement`, issue #865 Part 4); a record
+        of anything else (a run that failed structurally, an
         environment's or a transport's failure, a record with no pair, an older run's record)
         is no answer, and neither creates a demand nor answers one."""
         from tools.orchestration_runtime import (
@@ -18504,7 +18631,9 @@ class Conductor:
         def run_verdict(path: Path, meta: dict[str, Any]) -> str | None:
             verdict = _read_json(path.parent / "verdict.json")
             if not isinstance(verdict, dict):
-                return None
+                # A disagreement in value with the serial reference writes no verdict (issue
+                # #865 Part 4): counted as a failed test is.
+                return "fail" if _sweep_value_disagreement(path.parent) else None
             fclass = verdict.get("failure_class")
             if fclass == "pass":
                 return "pass"
@@ -18524,7 +18653,12 @@ class Conductor:
                 return None
             # `runs/<run_id>/<node_key_safe>/trial_meta.json`: the run is the record.
             record_dir, meta = found[0].parent.parent, found[1]
-            findings = meta.get("failure_excerpt")
+            # A disagreement's deciding rows first, whole, then the run's excerpt: its tail can
+            # lose those rows, and it carries what else the run failed on — a later shape's
+            # crash, the checked row's abort — which the repair must fix too (review round 4).
+            findings = "\n".join(
+                t for t in (_sweep_disagreement_text(found[0].parent),
+                            meta.get("failure_excerpt")) if isinstance(t, str) and t.strip())
             severity = "major"
         findings = findings.strip() if isinstance(findings, str) else ""
         pipeline_ref = str(cert.get("pipeline_ref") or "")
@@ -18539,7 +18673,85 @@ class Conductor:
         chain = self._repair_chain_length(self.repo_root / meta_ref) if meta_ref else 0
         return RepairDemand(record=repair_of["record"], findings=findings, severity=severity,
                             repair_of=repair_of, chain=chain,
-                            from_run=found[0].name == "trial_meta.json")
+                            from_run=(found[0].name == "trial_meta.json"
+                                      and (found[0].parent / "verdict.json").is_file()))
+
+    def _repair_notice_text(self, refs: NodeRefs) -> str | None:
+        """The notice of the repair this attempt is (issue #865 Part 4), or None when no record
+        asked for one (`_repair_of`). It lists every failure recorded along the repair chain
+        that ends here — the record that asked for this repair, then the one that asked for its
+        parent, back along each source's `repair_of` — each read off its record again, with the
+        unified diff of the bundle's files from the source that failure was recorded on to this
+        attempt's. The chain matters on a second repair: its record is often the review of the
+        first, which names only that review's finding, while the run failure the first repair
+        was asked for is still what the source must fix (review round 1). Each failure has its
+        own diff, so the change a failed intermediate source made is never credited to the
+        failure it did not fix. Its review is seeded the notice (`REPAIR_NOTICE.md`) and keyed
+        by it, so a review that passed a failed source does not stand for its repair. Every
+        value is the host's: the records, the metas and the bundles."""
+        link = self._repair_of.get(refs.node_key)
+        if not isinstance(link, dict):
+            return None
+        source_dir = self.repo_root / refs.source_dir()
+        pipelines = source_dir.parents[2]
+
+        def files(bundle: Path) -> dict[str, str] | None:
+            doc = _read_json(bundle)
+            if not isinstance(doc, dict) or not isinstance(doc.get("files"), list):
+                return None
+            return {str(f.get("logical_path")): str(f.get("content") or "")
+                    for f in doc["files"] if isinstance(f, dict)}
+
+        after = files(source_dir / "codegen_bundle.json") or {}
+        sections: list[str] = []
+        seen: set[tuple[str, str]] = set()
+        while isinstance(link, dict):
+            failed = pipelines / str(link.get("pipeline_id") or "") / "source" / str(
+                link.get("source_id") or "")
+            if (failed.name, failed.parent.parent.name) in seen:
+                break
+            seen.add((failed.name, failed.parent.parent.name))
+            record = self.repo_root / str(link.get("record") or "")
+            if (record / "review_meta.json").is_file():
+                what = ("A source review of that source failed it, with this finding "
+                        "(`last_fail_reason`):")
+                text = (_read_json(record / "review_meta.json") or {}).get("last_fail_reason")
+            else:
+                node_dir = record / refs.safe
+                text = (_read_json(node_dir / "trial_meta.json") or {}).get("failure_excerpt")
+                what = "A Validate run of that source failed tests of its contract:"
+                if not (node_dir / "verdict.json").is_file():
+                    what = ("A Validate run of that source ran its execution shapes, and they "
+                            "disagree in value with the serial reference (one process, one "
+                            "thread):")
+                    text = _sweep_disagreement_text(node_dir) or text
+            text = text.strip() if isinstance(text, str) and text.strip() else "(none recorded)"
+            before = files(failed / "codegen_bundle.json")
+            if before is None:
+                change = ("The bundle of that source is no longer readable, so no diff is "
+                          "shown.")
+            else:
+                diff = "".join(
+                    line if line.endswith("\n") else line + "\n"
+                    for path in sorted(set(before) | set(after))
+                    for line in difflib.unified_diff(
+                        before.get(path, "").splitlines(keepends=True),
+                        after.get(path, "").splitlines(keepends=True),
+                        fromfile=f"a/{path}", tofile=f"b/{path}"))
+                change = (_fenced(diff, "diff") if diff else
+                          "The diff is empty: every file of this bundle is byte-identical to "
+                          "that source's.")
+            sections.append(
+                f"## Failure {len(sections) + 1}: source `{link.get('source_id')}` (pipeline "
+                f"`{link.get('pipeline_id')}`), record `{link.get('record')}`\n\n"
+                f"{what}\n\n{_fenced(text, 'text')}\n"
+                f"The change from that source to this one: the unified diff of each file of "
+                f"the bundle (`a/` that source, `b/` this one).\n\n{change}")
+            meta = _read_json(failed / "source_meta.json")
+            link = meta.get("repair_of") if isinstance(meta, dict) else None
+        return ("# Repair notice\n\n"
+                "This source was generated to repair the failures below, which the host "
+                "recorded on the sources it descends from, the latest first.\n\n" + "\n".join(sections))
 
     def _repair_chain_length(self, source_meta: Path) -> int:
         """How many repairs end at the source whose meta is `source_meta`: the length of its
@@ -18931,9 +19143,11 @@ class Conductor:
             if target == "generate" and (
                     phase == "source_review"
                     or (phase == "validate" and findings_reason in {
-                        f"{VALIDATE_EXECUTE_REASON_PREFIX}{c}" for c in TEST_FAILURE_CLASSES})):
-                # A source review's `fail`, or a test the source fails (issue #816 W-4a): the
-                # failure's own record names the source and the contract, and Generate's turn
+                        SWEEP_DISAGREEMENT_REASON,
+                        *(f"{VALIDATE_EXECUTE_REASON_PREFIX}{c}" for c in TEST_FAILURE_CLASSES)})):
+                # A source review's `fail`, or a test the source fails (issue #816 W-4a), or its
+                # execution shapes' disagreement in value with the serial reference (issue #865
+                # Part 4): the failure's own record names the source and the contract, and Generate's turn
                 # reads it (`_generate_turn` / `_repair_demand`) — the same path a later run
                 # takes. Nothing is revoked, and no in-memory attempt is spent: the repairs are
                 # counted along the parent chain the repaired sources record. In dev too: these

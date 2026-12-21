@@ -866,8 +866,12 @@ class FakeLeafTests(unittest.TestCase):
     def test_a_repair_returning_the_same_bytes_is_reviewed_again(self) -> None:
         """Round 2 (V2): a forced review of a certified source fails and stops the run; the next
         run repairs it, and the repair returns the same bytes, so the review's key is the one
-        an older `pass` certified. The latest record of the pair is the `fail`, so the review
-        runs again rather than skip on the older pass and certify an unrepaired source."""
+        an older `pass` certified but for its notice. The review runs again rather than skip on
+        the older pass and certify an unrepaired source: since issue #865 Part 4 because the
+        repair's notice (`repair_notice.md`, the review's failure and an empty diff) is a member
+        of its key, so no older review stands for it; the latest-record rerun
+        (`phase_failed_record_rerun`) that used to carry this row is pinned in
+        `test_workflow_conductor.py`."""
         code, _, out = self._run("validate", "--rederive", "source_review",
                                  reviews={NODE_KEY: [_fail("major")]})
         self.assertNotEqual(code, 0)
@@ -876,7 +880,9 @@ class FakeLeafTests(unittest.TestCase):
         self.assertEqual(leaves, ["generate.generate", "source_review.verify"])
         first, repaired = self._sources()
         self.assertEqual(first["output_hash"], repaired["output_hash"])
-        self.assertIn("phase_failed_record_rerun", out)
+        (notice,) = (self.project / "workspace").glob(
+            f"pipelines/{SAFE}/fortran_cpu/*/source/{repaired['source_id']}/repair_notice.md")
+        self.assertIn("The diff is empty", notice.read_text(encoding="utf-8"))
 
     def _revision(self) -> tuple[dict, dict]:
         """The contract revision of the run: its `spec.ir.yaml` and its `ir_meta.json`."""

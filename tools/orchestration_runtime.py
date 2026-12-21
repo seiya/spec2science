@@ -2232,7 +2232,10 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #               as for generate: what the reviewer's `DEPENDENCIES.md` states. No `source`:
 #               the reviewer is shown no dependency's implementation;
 #             profiles — on the default shape, as for generate: the model reviewer is seeded
-#               each adopted profile's text.
+#               each adopted profile's text;
+#             repair_notice — present only on a repair a record asked for (issue #865 Part
+#               4): the digest of the `repair_notice.md` beside the source, which the reviewer
+#               is seeded (`REPAIR_NOTICE.md`). Absent, every earlier key is as it was.
 #   build     source — this node's certified generate output hash (the leaf's bundle);
 #             driver — on a physics node, the hash of the driver Build renders
 #               (`host_render.node_runner_text`): an IR edit that moves the driver and
@@ -3502,6 +3505,12 @@ def phase_derivation_inputs(
             if profiles:
                 review_inputs["profiles"] = profiles
         review_inputs |= _physics_members(repo_root, node_key, spec, tests=True)
+        notice = repo_root / source / REPAIR_NOTICE_FILENAME
+        if notice.is_file():
+            # A repair a record asked for (issue #865 Part 4): its review is shown the notice,
+            # so the notice is the review's. Absent on every other source, whose key it leaves
+            # as it was.
+            review_inputs["repair_notice"] = _sha256_hex(notice.read_bytes())
         return review_inputs
 
     if step_token == "build":
@@ -9099,6 +9108,13 @@ SOURCE_REVIEW_PROPOSAL_REPAIR_REASON = "source_review_proposal_repair"
 #: that offers the dispute (`workshop bundle repair.failed_test`). Any other generator repair turn
 #: (a gate's, a bundle's, a review finding's) is not offered it.
 FAILED_TEST_REPAIR_REASON = "failed_test_repair"
+
+#: The notice the host writes beside a repaired source's `source_meta.json` when a record asked
+#: for the repair (issue #865 Part 4, `Conductor._repair_notice_text`): each failure recorded
+#: along its repair chain and the change from the source each was recorded on. The source review is seeded it as
+#: `REPAIR_NOTICE.md` and keyed by its digest (`repair_notice`). Not under `src/`: no
+#: deliverable of the source, no input of its build.
+REPAIR_NOTICE_FILENAME = "repair_notice.md"
 
 #: The verdict repair template's inline instruction slot, `<repair_instruction>`, by refusal
 #: kind. The SHAPE text is the template's own before issue #547, so a schema repair renders as

@@ -3132,7 +3132,17 @@ PINNED_EXECUTE: dict[str, str] = {
     # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
     # 57d86e80:
     "execute-29@57d86e80": "730812324c48af9f70e165ed1e62acd6319042973ae21fb0c443b62eba2ac5d5",
-    "execute-29": "523fab7d180a8f5638ed5e86e040d0ac99cb68e9a06d79badd3091c5630b32af",
+    "execute-29@d9317457": "523fab7d180a8f5638ed5e86e040d0ac99cb68e9a06d79badd3091c5630b32af",
+    # execute-29 re-pinned in place by issue #865 Part 4: `quality_check.json` records whether
+    # the serial reference ran (`reference_ok`), which the route of a failed run reads
+    # (`_sweep_value_disagreement`); no gate, verdict or key reads it, the run's status is the
+    # same, and a record without it routes as before. `_quality_check_failure_lines` also takes
+    # an optional `doc` (a disagreement's deciding rows, for the repair's findings and
+    # notice); the run passes none and reads the file as before.
+    # A state disagreement's `failures` also name the predicate's `expr`, and its excerpt line
+    # quotes it: what the run records and tells a repair grows; no status, gate or key reads it.
+    # The digest at d9317457 is kept above.
+    "execute-29": "4f4a7c45042b1cd57fda4444d6074c0157648b1aee9e25b1d1e1322c18203249",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
