@@ -889,6 +889,20 @@ def _sweep_value_disagreement(node_dir: Path) -> bool:
     return bool(_sweep_disagreeing_rows(node_dir))
 
 
+def _sweep_disagreement_text(node_dir: Path) -> str | None:
+    """What the run recorded at `node_dir` disagreed on, when it is a disagreement in value
+    (`_sweep_value_disagreement`): the rows that decided its route, whole, from
+    `quality_check.json`. The run's `failure_excerpt` is bounded by its tail and can lose them
+    behind other rows (review rounds 2 and 3), so both the repair (`_repair_demand`'s findings)
+    and its review (`_repair_notice_text`) are told this instead. None for any other record."""
+    rows = _sweep_disagreeing_rows(node_dir)
+    if not rows:
+        return None
+    doc = _read_json(node_dir / "quality_check.json") or {}
+    return "\n".join(Conductor._quality_check_failure_lines(
+        node_dir, None, doc={**doc, "shapes": rows}))
+
+
 def _sweep_disagreeing_rows(node_dir: Path) -> list[dict[str, Any]]:
     """The rows of the run recorded at `node_dir` that make it a disagreement in value
     (`_sweep_value_disagreement`): none unless the record is one."""
@@ -18637,7 +18651,8 @@ class Conductor:
                 return None
             # `runs/<run_id>/<node_key_safe>/trial_meta.json`: the run is the record.
             record_dir, meta = found[0].parent.parent, found[1]
-            findings = meta.get("failure_excerpt")
+            findings = (_sweep_disagreement_text(found[0].parent)
+                        or meta.get("failure_excerpt"))
             severity = "major"
         findings = findings.strip() if isinstance(findings, str) else ""
         pipeline_ref = str(cert.get("pipeline_ref") or "")
@@ -18703,13 +18718,7 @@ class Conductor:
                     what = ("A Validate run of that source ran its execution shapes, and they "
                             "disagree in value with the serial reference (one process, one "
                             "thread):")
-                    # The rows that decided the route, whole: the run's excerpt is bounded by
-                    # its tail and can lose them behind other rows (review round 2).
-                    rows = _sweep_disagreeing_rows(node_dir)
-                    if rows:
-                        doc = _read_json(node_dir / "quality_check.json") or {}
-                        text = "\n".join(self._quality_check_failure_lines(
-                            node_dir, None, doc={**doc, "shapes": rows}))
+                    text = _sweep_disagreement_text(node_dir) or text
             text = text.strip() if isinstance(text, str) and text.strip() else "(none recorded)"
             before = files(failed / "codegen_bundle.json")
             if before is None:

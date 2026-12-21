@@ -2160,11 +2160,18 @@ class RepairDemandTest(unittest.TestCase):
         _sweep_record(node, run_ok=False)
         self.assertIsNone(self._demand())
         _sweep_record(node)
+        # Its findings are the deciding rows of `quality_check.json`, not the run's excerpt,
+        # which is bounded by its tail and can lose them (review round 3).
+        trial = json.loads((node / "trial_meta.json").read_text("utf-8"))
+        trial["failure_excerpt"] = "the excerpt's tail"
+        (node / "trial_meta.json").write_text(json.dumps(trial), "utf-8")
         demand = self._demand()
         assert demand is not None
-        self.assertEqual((demand.findings, demand.from_run),
-                         ("[execute fail: quality_check] shape mpi2: verdict_match is false",
-                          False))
+        self.assertFalse(demand.from_run)
+        self.assertTrue(demand.findings.startswith("[execute fail: quality_check] shape mpi2 "),
+                        demand.findings)
+        self.assertIn("verdict_match is false against the serial reference", demand.findings)
+        self.assertNotIn("the excerpt's tail", demand.findings)
         self._run(2, "physics_fail")
         self.assertTrue(self._demand().from_run)  # type: ignore[union-attr]
 
