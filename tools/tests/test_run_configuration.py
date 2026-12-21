@@ -1385,8 +1385,8 @@ class RunConfigurationTest(unittest.TestCase):
         self.assertEqual(self.run_tool({"base_case": "m0"}, "full"), 0)
         leader = subprocess.Popen(
             [sys.executable, "-c",
-             ("import subprocess; p = subprocess.Popen(['tail', '-f', '/dev/null'], "
-              "process_group=0); print(p.pid, flush=True)")],
+             ("import os, subprocess; p = subprocess.Popen(['tail', '-f', '/dev/null'], "
+              "preexec_fn=os.setpgrp); print(p.pid, flush=True)")],
             start_new_session=True, stdout=subprocess.PIPE, text=True)
         rank = int(leader.stdout.readline())
         self.addCleanup(_reap, [rank])
@@ -1881,12 +1881,15 @@ class RunConfigurationTest(unittest.TestCase):
 
 
 
+_SESSION_PIDS = rc._session_pids
+
 #: A stand-in for `mpirun -n <N> <argv>` shaped as Open MPI 5 was measured to be (issue #865
 #: Part 5): it starts N ranks, each in a process group of its own and in the launcher's
 #: session, and waits for them (no `exec`: a launcher that is its rank would die with a
-#: process group's kill and hide the defect). `FAKE_MPIRUN_ON_TERM` is `forward` (SIGTERM is
-#: passed on to the ranks, noted in `forwarded`, and the launcher exits when they have) or
-#: `abandon` (the launcher exits at once and leaves its ranks). The handler signals and does
+#: process group's kill and hide the defect). Each rank's group is set in the child
+#: (`setpgrp`), which Python 3.10, CI's interpreter, admits (`process_group=` is 3.11).
+#: `FAKE_MPIRUN_ON_TERM` is `forward` (SIGTERM is passed on to the ranks, noted in
+#: `forwarded`, and the launcher exits when they have) or `abandon` (the launcher exits at once and leaves its ranks). The handler signals and does
 #: not wait: the main thread's wait holds the lock a second `Popen.wait` would block on.
 _FAKE_MPIRUN = """\
 import os, signal, subprocess, sys
@@ -1908,7 +1911,7 @@ with open("launcher.pid", "w") as f:
     f.write(str(os.getpid()))
 for i in range(n):
     ranks.append(subprocess.Popen(argv, env={**os.environ, "FAKE_RANK": str(i)},
-                                  process_group=0))
+                                  preexec_fn=os.setpgrp))
 sys.exit(max(r.wait() for r in ranks))
 """
 
@@ -2065,7 +2068,8 @@ class LauncherRunConfigurationTest(unittest.TestCase):
         self.assertEqual(code, rc.EXIT_RAN_FAILED)
         rec = self.record()
         self.assertEqual(len(pids), 4)
-        self.assertEqual(rc._session_pids(rec["binary_pgid"]), [])
+        # the module's function, not a row's patch of it (one sends a signal)
+        self.assertEqual(_SESSION_PIDS(rec["binary_pgid"]), [])
         for pid in pids:
             self.assertFalse(_alive(pid), pid)
         return rec
@@ -2119,8 +2123,8 @@ class LauncherRunConfigurationTest(unittest.TestCase):
         wait fails the row instead of hanging it. Kills `proc.wait()` without its timeout."""
         leader = subprocess.Popen(
             [sys.executable, "-c",
-             "import signal, sys; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-             "print('up', flush=True); signal.pause()"],
+             ("import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+              "print('up', flush=True); signal.pause()")],
             start_new_session=True, stdout=subprocess.PIPE, text=True)
         self.addCleanup(_reap_proc, leader)
         self.assertEqual(leader.stdout.readline().strip(), "up")
@@ -2162,8 +2166,8 @@ class LauncherRunConfigurationTest(unittest.TestCase):
         # a leader that started a rank in a process group of its own, and exited
         leader = subprocess.Popen(
             [sys.executable, "-c",
-             ("import subprocess; p = subprocess.Popen(['tail', '-f', '/dev/null'], "
-              "process_group=0); print(p.pid, flush=True)")],
+             ("import os, subprocess; p = subprocess.Popen(['tail', '-f', '/dev/null'], "
+              "preexec_fn=os.setpgrp); print(p.pid, flush=True)")],
             start_new_session=True, stdout=subprocess.PIPE, text=True)
         rank = int(leader.stdout.readline())
         self.addCleanup(_reap, [rank])
