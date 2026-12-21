@@ -14485,7 +14485,8 @@ class Conductor:
         the answer is `not_applicable`.
 
         `status` is `agree`, `disagree` (a comparison failed: `failures` names the case, the
-        quantity and the value), `unevaluable` (an evaluation error, or no capture; `error`) or
+        quantity, the predicate's `expr` — the state it compares, which the quantity alone does
+        not name — and the value), `unevaluable` (an evaluation error, or no capture; `error`) or
         `not_applicable`. `worst` lists the five comparisons nearest their bound, for the
         record. ``cases`` compares in those cases alone (`evaluate_primary_predicates`'s
         ``only_cases``); none of them is `unevaluable`, since nothing is compared."""
@@ -14518,6 +14519,7 @@ class Conductor:
                     "error": str(structural[0].get("error") or "not evaluated")[:400],
                     "records_count": len(records)}
         failures = [{"case": ev.get("case"), "quantity": r.get("quantity"),
+                     **({"expr": r["expr"]} if r.get("expr") else {}),
                      **({"value": ev["value"], "rhs": ev.get("rhs")} if "value" in ev
                         else {"reason": ev.get("reason"), "error": ev.get("error")})}
                     for r, ev in evaluated if not ev.get("satisfied")]
@@ -14778,7 +14780,8 @@ class Conductor:
                     lines.append(f"[execute fail: quality_check] {where}: the captured state "
                                  f"disagrees with the serial reference: case {f.get('case')} "
                                  f"{f.get('quantity')} = {f.get('value', f.get('reason'))} "
-                                 f"(bound {f.get('rhs', f.get('error'))})")
+                                 f"(bound {f.get('rhs', f.get('error'))}"
+                                 + (f"; expr {f['expr']!r}" if f.get("expr") else "") + ")")
             elif agreement.get("status") == "unevaluable":
                 lines.append(f"[execute fail: quality_check] {where}: the state comparison "
                              f"could not be evaluated: {agreement.get('error')}")

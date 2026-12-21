@@ -23855,12 +23855,17 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                 if expected == "fail":
                     self.assertEqual(row["state_agreement"]["status"], "disagree")
                     failure = row["state_agreement"]["failures"][0]
-                    self.assertEqual((failure["case"], failure["quantity"]),
-                                     ("a", "cross_target_state_agreement"))
+                    # The quantity is the same for every cross-target predicate; the `expr`
+                    # names the state that disagrees (review round 3).
+                    self.assertEqual((failure["case"], failure["quantity"], failure["expr"]),
+                                     ("a", "cross_target_state_agreement",
+                                      "maxabs(final.h - comparand.final.h)"
+                                      " / max(maxabs(comparand.final.h), 1e-14)"))
                     lines = wc.Conductor._quality_check_failure_lines(self.node, {})
                     self.assertTrue(lines and all("shape threads_2" in ln for ln in lines),
                                     lines)
                     self.assertIn("case a cross_target_state_agreement", lines[0])
+                    self.assertIn("expr 'maxabs(final.h - comparand.final.h) /", lines[0])
                     self.assertEqual(doc["shapes"][0]["status"], "pass")
 
     def test_a_malformed_test_entry_is_unevaluable_not_a_crash(self) -> None:

@@ -3138,8 +3138,10 @@ PINNED_EXECUTE: dict[str, str] = {
     # (`_sweep_value_disagreement`); no gate, verdict or key reads it, the run's status is the
     # same, and a record without it routes as before. `_quality_check_failure_lines` also takes
     # an optional `doc` for the repair notice; the run passes none and reads the file as before.
+    # A state disagreement's `failures` also name the predicate's `expr`, and its excerpt line
+    # quotes it: what the run records and tells a repair grows; no status, gate or key reads it.
     # The digest at d9317457 is kept above.
-    "execute-29": "a656c90c2bbcc240f9e8cf805ef7ba3bdd188bd7817745a0dbdf79d3e538408b",
+    "execute-29": "93ebd1bc577aa5792b89b2c03ea3d140e3a6411d2ded1ab5a559749b60c60533",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
