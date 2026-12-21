@@ -2452,18 +2452,20 @@ class RepairNoticeTest(unittest.TestCase):
         self.assertEqual(wc._fenced("a ```` b", "text"), "`````text\na ```` b\n`````\n")
 
     def test_the_notice_is_written_before_the_certifying_meta(self) -> None:
+        """The order of the two writes themselves (round 3): a host that stops between them
+        leaves a notice without a certifying meta, never a certified repair without it."""
         self._asked("review/rev_20260101_001")
-        meta = self.repo / self.refs.source_dir() / "source_meta.json"
-        seen: list[bool] = []
-        real = self.c._repair_notice_text
+        written: list[str] = []
+        real = Path.write_text
 
-        def text(refs: wc.NodeRefs) -> str | None:
-            seen.append(meta.exists())
-            return real(refs)
+        def write_text(path: Path, *args: Any, **kwargs: Any) -> int:
+            written.append(path.name)
+            return real(path, *args, **kwargs)
 
-        self.c._repair_notice_text = text  # type: ignore[method-assign]
-        self.assertIsNotNone(self._notice())
-        self.assertEqual(seen, [False])
+        with mock.patch.object(Path, "write_text", write_text):
+            self.assertIsNotNone(self._notice())
+        names = [n for n in written if n in (wc.REPAIR_NOTICE_FILENAME, "source_meta.json")]
+        self.assertEqual(names, [wc.REPAIR_NOTICE_FILENAME, "source_meta.json"])
 
     def test_a_failed_gate_writes_none(self) -> None:
         self._asked("review/rev_20260101_001")
