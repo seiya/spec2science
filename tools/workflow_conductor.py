@@ -14697,7 +14697,8 @@ class Conductor:
         so that several rows failing at once leave room in the bounded excerpt for the gate's
         report. Its standard error is quoted only where the row carries it (a harness-shape
         node's, `_execute_inproc`'s `run_failure`). `doc` stands for the record's
-        `quality_check.json` when given (the repair notice's rows, `_repair_notice_text`)."""
+        `quality_check.json` when given: a disagreement's deciding rows alone
+        (`_sweep_disagreement_text`, which the repair's findings and its notice read)."""
         if doc is None:
             doc = _read_json(node_dir / "quality_check.json") or {}
         lines: list[str] = []
@@ -18749,8 +18750,8 @@ class Conductor:
             meta = _read_json(failed / "source_meta.json")
             link = meta.get("repair_of") if isinstance(meta, dict) else None
         return ("# Repair notice\n\n"
-                "This source repairs the failures below, which the host recorded on the "
-                "sources it descends from, the latest first.\n\n" + "\n".join(sections))
+                "This source was generated to repair the failures below, which the host "
+                "recorded on the sources it descends from, the latest first.\n\n" + "\n".join(sections))
 
     def _repair_chain_length(self, source_meta: Path) -> int:
         """How many repairs end at the source whose meta is `source_meta`: the length of its

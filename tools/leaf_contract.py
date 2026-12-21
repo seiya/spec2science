@@ -221,7 +221,7 @@ TEST_CONTRACT_VERIFY_CONTRACT_VERSION = "test-contract-verify-12"
 # source certified before it stays certified and no key moves.
 # Re-pinned in place again (issue #865 Part 4), with `source-review-harness-22`: a paragraph that
 # judges a repaired source by the notice the host seeds (`REPAIR_NOTICE.md`). A review without
-# the notice reads as before; one with it is keyed by the notice (`repair_notice`).
+# the notice judges as before (the paragraph applies only when it is seeded); one with it is keyed by the notice (`repair_notice`).
 SOURCE_REVIEW_CONTRACT_VERSION = "source-review-20"
 # The source-blind test reviewer's (`workshop_source_review_confirm.txt`, issue #816 W-3): it
 # admits or refuses each test the source review proposes. Recorded on each test a contract

@@ -3137,11 +3137,12 @@ PINNED_EXECUTE: dict[str, str] = {
     # the serial reference ran (`reference_ok`), which the route of a failed run reads
     # (`_sweep_value_disagreement`); no gate, verdict or key reads it, the run's status is the
     # same, and a record without it routes as before. `_quality_check_failure_lines` also takes
-    # an optional `doc` for the repair notice; the run passes none and reads the file as before.
+    # an optional `doc` (a disagreement's deciding rows, for the repair's findings and
+    # notice); the run passes none and reads the file as before.
     # A state disagreement's `failures` also name the predicate's `expr`, and its excerpt line
     # quotes it: what the run records and tells a repair grows; no status, gate or key reads it.
     # The digest at d9317457 is kept above.
-    "execute-29": "93ebd1bc577aa5792b89b2c03ea3d140e3a6411d2ded1ab5a559749b60c60533",
+    "execute-29": "4f4a7c45042b1cd57fda4444d6074c0157648b1aee9e25b1d1e1322c18203249",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
