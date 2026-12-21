@@ -877,13 +877,15 @@ def _fenced(text: str, info: str) -> str:
 
 
 def _sweep_value_disagreement(node_dir: Path) -> bool:
-    """Whether the run recorded at `node_dir` failed its quality check by a disagreement in
-    value alone (issue #865 Part 4): a `quality_check_mismatch` whose serial reference ran
+    """Whether the run recorded at `node_dir` failed its quality check with a disagreement in
+    value (issue #865 Part 4): a `quality_check_mismatch` whose serial reference ran
     (`reference_ok`) and one of whose shapes ran, launched as it should and was compared, and
-    then disagreed in a test's status or in its captured state. A reference that did not run, a
-    shape that did not run (or the bounds-checked row's abort) and a launch that is not the
-    shape's are not: the environment can cause those, or they repeat, so they stay on the
-    revoking route. A record written before `reference_ok` existed answers no."""
+    then disagreed in a test's status or in its captured state. Such a shape decides it,
+    whatever the other rows failed on: the disagreement is evidence against the source. A
+    record where no shape is such — a reference that did not run, shapes that did not run (or
+    only the bounds-checked row's abort), launches that are not the shape's — answers no: the
+    environment can cause those, or they repeat, so they stay on the revoking route. A record
+    written before `reference_ok` existed answers no."""
     trial = _read_json(node_dir / "trial_meta.json")
     if not (isinstance(trial, dict) and trial.get("status") == "fail"
             and trial.get("failure_category") == "quality_check_mismatch"):
