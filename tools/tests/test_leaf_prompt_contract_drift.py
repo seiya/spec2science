@@ -1386,7 +1386,7 @@ PINNED: dict[str, str] = {
     # notice — every one recorded before it — reads as before, and a review with one has the
     # notice's digest in its key (`repair_notice`), so no key moves. The digest above is the
     # one before, last live at d9317457.
-    "leaf-137": "1c99fd8fe83e48f5a8c2e81084754db36cd121aa4efcc26b371600d86d41f143",
+    "leaf-137": "f7b3f9c32e39e05a97490ba638d8e0e069c310fafa5a8fa005629eeca04bc47b",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
@@ -1586,7 +1586,7 @@ PINNED_READER: dict[str, str] = {
     # source-review-20 re-pinned in place again (issue #865 Part 4, with leaf-137): the repair
     # paragraph, read only where the tree holds `REPAIR_NOTICE.md`, which the review's key binds
     # (`repair_notice`). The digest above is the one before, last live at d9317457.
-    "source-review-20": "150ec594354799dac4bbd3f39febecaf03750c2963587591548c17439a342a6d",
+    "source-review-20": "91f49957d19377cc5ff73f52bf5b1eb2f06c3025184a806cd29515ef116baa23",
     "harness:generate-verify-18": "a58c2255f1339522a7d9c9cdd63a3607aa577d65abb562c52fbb2c87acde86f6",
     # generate-verify-harness-19 (issue #757): the harness reviewer's definition of a finding,
     # bounded where the producer's rule (12) tells it to add nothing.
