@@ -2024,7 +2024,13 @@ PINNED_RENDER: dict[str, str] = {
     # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
     # 57d86e80:
     "render-25@57d86e80": "9e30f18ddd819b0012749b0531ad60b3d0c9e5224156e8a639ad039fd9b1f898",
-    "render-25": "aac62cf84873284e54d0cd747e6b4d91a26da471fd89ba308d352e48e4ec9417",
+    # Re-pinned in place (issue #865 Part 5 PR-1): `host_execution.launch_shape` takes
+    # `device_trace`, default True, the behaviour every caller of the phase had; only the
+    # operator's `run_configuration` passes False. The rest is docstrings (citations of
+    # functions no longer in the tree, in `host_execution` and `checked_build`). Nothing the phase
+    # produces moves. The digest at fdb94237:
+    "render-25@fdb94237": "aac62cf84873284e54d0cd747e6b4d91a26da471fd89ba308d352e48e4ec9417",
+    "render-25": "f224fe71bdffde03ebd70e76feed822b3374487c926324a88fbd6359beb7141b",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2421,7 +2427,13 @@ PINNED_BUILD: dict[str, str] = {
     # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
     # 57d86e80:
     "build-7@57d86e80": "2e88efc2c2e4c6b2957a6b315be0d41b567fa12b005f2b4ebab9222a7f35f6ec",
-    "build-7": "0f2101f2e5a60940dc26138b75a4a36c0cb643e37a228902ee0d38722b94d182",
+    # Re-pinned in place (issue #865 Part 5 PR-1): `host_execution.launch_shape` takes
+    # `device_trace`, default True, the behaviour every caller of the phase had; only the
+    # operator's `run_configuration` passes False. The rest is docstrings (citations of
+    # functions no longer in the tree, in `host_execution` and `checked_build`). Nothing the phase
+    # produces moves. The digest at fdb94237:
+    "build-7@fdb94237": "0f2101f2e5a60940dc26138b75a4a36c0cb643e37a228902ee0d38722b94d182",
+    "build-7": "5693d68666bb9b22c9b10114e0f33fd71ba58a95e66af285fcdde2a5069dc7a5",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -3142,7 +3154,13 @@ PINNED_EXECUTE: dict[str, str] = {
     # A state disagreement's `failures` also name the predicate's `expr`, and its excerpt line
     # quotes it: what the run records and tells a repair grows; no status, gate or key reads it.
     # The digest at d9317457 is kept above.
-    "execute-29": "4f4a7c45042b1cd57fda4444d6074c0157648b1aee9e25b1d1e1322c18203249",
+    # Re-pinned in place (issue #865 Part 5 PR-1): `host_execution.launch_shape` takes
+    # `device_trace`, default True, the behaviour every caller of the phase had; only the
+    # operator's `run_configuration` passes False. The rest is docstrings (citations of
+    # functions no longer in the tree, in `host_execution` and `checked_build`). Nothing the phase
+    # produces moves. The digest at fdb94237:
+    "execute-29@fdb94237": "4f4a7c45042b1cd57fda4444d6074c0157648b1aee9e25b1d1e1322c18203249",
+    "execute-29": "e00adf6f4f753c10b86afcaecf61545beed4da30446765679166fcafd9afc2ea",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

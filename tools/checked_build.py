@@ -87,8 +87,7 @@ def checked_shape(profile: Any) -> Any:
     imposed process grid, the certified block size: the binary runs BARE — no launcher prefix
     on any target, under `host_execution.serial_execution_env`, as the quality check's serial reference does —
     so on a launcher target it is one process in the grid `(1, 1)`, not a shape of the profile.
-    `Validate.execute` runs it last, after every sweep shape, and the post-execute gate expects
-    it after them (`_validate_execution_shapes`)."""
+    `Validate.execute` runs it last, after every sweep shape."""
     if not checked_flags_for(profile):
         return None
     from tools.target_profile import ExecutionShape

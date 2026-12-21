@@ -56,10 +56,11 @@ What it does, in order (each refusal exits 2 before anything runs):
    resolver (`DerivationResolver.select(node_key, "validate")`) and refuses when there is none,
    naming the resolver's reason. It does not fall back to "the latest passed pipeline". The
    binary must have been built at the local site (`binary_meta.json#environment.build_site`),
-   `sites.yaml` must map the target to the local site (as a run reads it), the launch shape is
-   the one at that site (`host_execution.launch_shape`, whose refusals are refusals here), and
-   a target whose parallel backend starts its binary under a launcher is refused: this version
-   runs at the local site, one process.
+   `sites.yaml` must map the target to the local site (as a run reads it), and the launch shape
+   is the target's certified shape at that site (`host_execution.launch_shape`, whose refusals
+   are refusals here) without the device trace: a target whose parallel backend declares a
+   launcher (issue #865 Part 5) runs under it with the certified shape's ranks and process
+   grid. No other shape is offered.
 2. Applies the overrides to the base case and evaluates it with the host's evaluator
    (`primary_evidence.evaluate_case_inputs`), so every refusal a certified case meets (`n_step`,
    `dt`, the 4-ulp `t_end` rule, the strides, the extents) applies here too. Refused: a
@@ -96,16 +97,31 @@ What it does, in order (each refusal exits 2 before anything runs):
    other, and is not refused); and `dt` on a node without Step rules. The
    plan records which step each observation time falls on; whether the state is written at
    that step is the stride `drive.history` binds the variable to, an input like any other.
+2b. On the certified process grid (`runner_ir.distribute_grids`' first; (1, 1) without a
+   launcher, where nothing is refused), the overridden case must run the way the driver will
+   run it: the driver splits or replicates by the base's row of the table Build rendered
+   (`runner_ir.distribute_plan` on the certified IR), so a base that is split and an
+   overridden case that `distribute_plan` would not split is refused, naming per axis the
+   condition that fails (too few cells for the ranks and `min_block`, or an `extended` extent
+   not overridden with its cells); and on a `problem` node a split axis that declares `ghost`
+   whose smallest block (`cells // p`) is narrower than the ghost width is refused (the
+   problem's halo exchange, which the harness stops at start). Without these, the kernel's
+   guard stops the run and the record says the kernel refused the configuration, which runs
+   in one process. A base that is replicated runs replicated whatever its overrides
+   (`distributed` in the record, step 5).
 3. Writes `<out>/case_inputs/<base_case>.json` — the BASE's id, because a driver rendered in
    the list form stops on an id it does not know — then runs the certified binary with
    `--cases <out>/cases <base_case>` in `<out>` (the program reads the path's directory alone,
    as at `Validate.execute`), under the target's launch environment over this process's own. It
    starts the process itself (no 3600 s bound of the build-runtime library); `--timeout-sec`
-   is the only bound. On the bound, on SIGINT, and on SIGTERM or SIGHUP to the tool (a `kill`,
-   a closed terminal), the binary's process group is killed and the record says so; a SIGKILL
-   to the tool cannot be caught, and the binary then outlives it with the record left
-   `running` (the record carries the binary's process group as `binary_pgid`, and a
-   continuation from that run is refused while the group is alive). A signal that arrives
+   is the only bound. The binary (or its launcher) starts a session of its own. On the bound,
+   on SIGINT, and on SIGTERM or SIGHUP to the tool (a `kill`, a closed terminal), that session
+   is stopped and the record says so: SIGTERM to its leader, a bounded wait, then SIGKILL to
+   whatever is left in it (a launcher's ranks are in the session but each in a process group
+   of its own, so a process group's kill would leave them). A SIGKILL to the tool cannot be
+   caught, and the binary then outlives it with the record left `running` (the record carries
+   the session's id, which is also the leader's pid and process group, as `binary_pgid`, and a
+   continuation from that run is refused while the session has a live process). A signal that arrives
    after the binary exited and before the record is final
    leaves the record `interrupted`. Nothing under the certified IR's `case_inputs/` is
    written. The run is `ok` only when the binary exits 0 and its final capture holds every
@@ -137,7 +153,10 @@ What it does, in order (each refusal exits 2 before anything runs):
    fraction and its step count under this run's step; null on the other form), the switch
    source (`switch_from`: the earlier run, its node key and its roles; null without
    `--switch-from`), the command, the launch
-   environment the tool set over its own, the exit
+   environment the tool set over its own, the execution (`execution`: the site, the certified
+   shape, its process grid, whether the driver splits the case — the base's row, step 2b — and
+   `observed`, the harness's `perf.json#parallelism` after the run, null when absent; recorded,
+   not compared), the exit
    status, the final capture's step and the kernel's outcome, the start check, and the
    statement that the run certifies nothing. A run that did not reach its end (a non-zero
    exit, a timeout, a signal) also records `kept`: the steps of the restart points it
@@ -155,7 +174,8 @@ file and the record); 128 + the signal number on SIGINT, SIGTERM or SIGHUP (130,
 What it does not do (issue #632 §3): stop a run at a chosen step; extend a finished run (a
 final capture is refused by `K < n_step` where `n_step` is host data, and by the driver at run
 time, exit 1, where `init` writes it); continue with another
-configuration or `dt`; run at a remote site or under a launcher. `docs/RUNBOOK.md` §"Running a
+configuration or `dt`; run at a remote site; run in a shape other than the certified one.
+`docs/RUNBOOK.md` §"Running a
 person-written configuration" is the operator's procedure.
 """
 from __future__ import annotations
@@ -235,21 +255,22 @@ class _PlanRefused(Exception):
 
 
 class Terminated(BaseException):
-    """The tool received SIGTERM or SIGHUP while the binary ran (`_run`): the binary's process
-    group was killed and the record says so."""
+    """The tool received SIGTERM or SIGHUP while the binary ran (`_run`): the binary's session
+    was stopped (`_kill`) and the record says so."""
 
     def __init__(self, signum: int) -> None:
         super().__init__(signum)
         self.signum = signum
 
 #: The signals that end the tool from outside (a `kill`, a closed terminal) and are turned
-#: into `Terminated` from the first record write to the last, so that the binary's process
-#: group dies with the tool and the record says so. SIGINT arrives as `KeyboardInterrupt`.
+#: into `Terminated` from the first record write to the last, so that the binary's session
+#: dies with the tool and the record says so. SIGINT arrives as `KeyboardInterrupt`.
 #: SIGKILL cannot be caught: the binary then outlives the tool, in a session of its own, and
 #: the record stays `running`.
 _TERMINATING = (signal.SIGTERM, signal.SIGHUP)
 #: Held back while the binary is being started, so that none of them lands between the fork
-#: and the binding of the process the kill needs; the child unblocks them before its exec.
+#: and the binding of the process the kill needs (the child unblocks them before its exec),
+#: and while the session is being stopped (`_kill`).
 _HELD = (*_TERMINATING, signal.SIGINT)
 
 
@@ -927,8 +948,8 @@ class Selection:
 
 def select_certified(repo_root: Path, spec_ref: str, target_id: str) -> Selection:
     """The node's certified `Validate` output on ``target_id`` (the workflow's resolver), its
-    binary present and built at the local site; refuses a launcher target."""
-    from tools.host_execution import LOCAL_SITE, declares_launcher
+    binary present and built at the local site."""
+    from tools.host_execution import LOCAL_SITE
     from tools.orchestration_runtime import DerivationResolver
     from tools.target_profile import TargetProfileError, load_target_profile
     from tools.workflow_conductor import resolve_node
@@ -941,10 +962,6 @@ def select_certified(repo_root: Path, spec_ref: str, target_id: str) -> Selectio
         profile = load_target_profile(repo_root, target_id)
     except TargetProfileError as exc:
         raise ConfigurationRefused(f"--target {target_id!r}: {exc}") from None
-    if declares_launcher(profile.parallel_backend):
-        raise ConfigurationRefused(
-            f"target {target_id}: parallel backend {profile.parallel_backend} starts its binary "
-            "under a launcher, which this version does not run (local site, one process)")
     sel = DerivationResolver(repo_root, target=profile).select(node_key, "validate")
     if not sel.ok:
         raise ConfigurationRefused(
@@ -1006,14 +1023,30 @@ def _restart_source(capture: Path, base: str, output_format: str) -> RestartSour
     return RestartSource(snaps.parents[len(parts) - 1], group, point)
 
 
-def _group_alive(pgid: int) -> bool:
-    try:
-        os.killpg(pgid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+def _session_pids(sid: int) -> list[int]:
+    """The live processes of session ``sid``: every `/proc/<pid>/stat` whose session field is
+    ``sid`` and whose state is not `Z` (a zombie has exited). The session, not the process
+    group, is what holds a launcher's ranks: Open MPI 5 puts each rank in a process group of
+    its own, in the launcher's session (measured, issue #865 Part 5). A process that exits
+    while the table is read is skipped."""
+    pids: list[int] = []
+    for entry in os.scandir("/proc"):
+        if not entry.name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry.name}/stat", encoding="utf-8", errors="replace") as f:
+                stat = f.read()
+        except OSError:
+            continue
+        # the command name may hold spaces and `)`: the fields start after the last `)`
+        fields = stat.rpartition(")")[2].split()
+        if len(fields) > 3 and fields[0] != "Z" and fields[3] == str(sid):
+            pids.append(int(entry.name))
+    return pids
+
+
+def _session_alive(sid: int) -> bool:
+    return bool(_session_pids(sid))
 
 
 def _without_restart(payload: Any) -> Any:
@@ -1045,12 +1078,14 @@ def _check_source_record(prev: Path, sel: Selection, binary_sha: str, base: str,
             f"--restart-from: {prev / RUN_RECORD} is unreadable ({exc}); a restart source is a "
             "capture an earlier run of this tool wrote") from None
     cfg = rec.get("configuration") if isinstance(rec, dict) else None
-    pgid = rec.get("binary_pgid") if isinstance(rec, dict) else None
-    if isinstance(rec, dict) and rec.get("status") == "running" and isinstance(pgid, int) \
-            and _group_alive(pgid):
+    sid = rec.get("binary_pgid") if isinstance(rec, dict) else None
+    if isinstance(rec, dict) and rec.get("status") == "running" and isinstance(sid, int) \
+            and _session_alive(sid):
         raise ConfigurationRefused(
             f"--restart-from: the run at {prev} is still running (its record says `running` and "
-            f"process group {pgid} is alive): kill it first (kill -KILL -{pgid})")
+            f"session {sid} has a live process): stop it first (kill -TERM {sid}, which a "
+            f"launcher passes on to its ranks; if any process of the session remains, "
+            f"pkill -KILL -s {sid})")
     try:
         their_case = json.loads((prev / "case_inputs" / f"{base}.json")
                                 .read_text(encoding="utf-8"))
@@ -1173,11 +1208,12 @@ def _check_out(repo_root: Path, out: Path) -> Path:
 def _run(cmd: list[str], cwd: Path, env: dict[str, str], timeout: float | None,
          started: Any = None) -> tuple[int | None, bool]:
     """(the exit status, None when killed; whether the timeout fired). The child runs in a
-    session of its own, and its process group is killed on the timeout and on any exception
-    while it runs (`Terminated`, `KeyboardInterrupt`). The signals of `_HELD` are blocked from
-    before the fork until the process is bound, so a signal sent then is delivered inside the
-    `try` that kills it. ``started(pid)`` is called with the binary's pid, which is its
-    process group's id, before the wait. Raises `OSError` when the binary cannot be started."""
+    session of its own, and that session is stopped (`_kill`) on the timeout and on any
+    exception while it runs (`Terminated`, `KeyboardInterrupt`). The signals of `_HELD` are
+    blocked from before the fork until the process is bound, so a signal sent then is
+    delivered inside the `try` that kills it. ``started(pid)`` is called with the child's pid,
+    which is its session's id (and its process group's), before the wait. Raises `OSError`
+    when the binary cannot be started."""
     with (cwd / "stdout.txt").open("wb") as out, (cwd / "stderr.txt").open("wb") as err:
         signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
         try:
@@ -1200,12 +1236,37 @@ def _run(cmd: list[str], cwd: Path, env: dict[str, str], timeout: float | None,
             raise
 
 
+#: How long `_kill` waits for the session leader to end on SIGTERM before it kills what is
+#: left (a launcher passes SIGTERM on to its ranks and removes its session directory: 0.26 s
+#: measured for Open MPI 5 with four ranks).
+_TERM_GRACE_SEC = 10.0
+
+
 def _kill(proc: subprocess.Popen) -> None:
+    """Stop the child's session: SIGTERM to the leader (``proc``, the binary or its launcher),
+    a bounded wait, then SIGKILL to every process left in the session, then the leader's
+    reaping. The leader goes first so that a launcher stops starting ranks before the session
+    is read, and so that it cleans up after them (a launcher killed outright leaves its
+    session directory behind). The signals of `_HELD` are blocked meanwhile, so a second
+    Ctrl-C does not leave the session half stopped."""
+    signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    proc.wait()
+        try:
+            proc.send_signal(signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=_TERM_GRACE_SEC)
+        except subprocess.TimeoutExpired:
+            pass
+        for pid in _session_pids(proc.pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        proc.wait()
+    finally:
+        _unhold()
 
 
 def _launch(repo_root: Path, profile: Any) -> Any:
@@ -1223,9 +1284,94 @@ def _launch(repo_root: Path, profile: Any) -> Any:
             f"target {profile.target_id} runs at site {site.site_id} (sites.yaml): this version "
             "runs at the local site only")
     try:
-        return launch_shape(profile, site)
+        # the certified shape (no other is offered), without the device trace: a person's run
+        # certifies nothing, and nothing reads a trace of it
+        return launch_shape(profile, site, device_trace=False)
     except LaunchUnavailable as exc:
         raise ConfigurationRefused(f"target {profile.target_id}: {exc}") from None
+
+
+def distribution_refusal(ir: dict[str, Any], ir2: dict[str, Any], base: str,
+                         grid: tuple[int, int], problem: bool) -> str | None:
+    """Why the overridden case (``base`` of ``ir2``) cannot run on the process grid ``grid``
+    the way the driver will run it, or None. The driver decides split or replicate by the
+    table Build rendered for the certified IR (``ir``), keyed by case id and grid, and the
+    run is the base's id; `distribute_plan` is the function that table was drawn with.
+
+    1. The base is split and the overridden case is not: the driver would split a case whose
+       inputs no longer admit it, and the kernel's guard would stop it with a false
+       "refused the configuration". The reason names, per axis, the condition that fails.
+       The other way round (base replicated, run splittable) is not refused: the driver
+       replicates it, and every rank computes the whole case.
+    2. On a `problem` node (``problem``) whose case is split: an axis that declares `ghost`
+       and is split over more than one rank whose smallest block (`cells // p`, the
+       remainder going to the leading ranks) is narrower than the ghost width. A problem
+       exchanges its halo between neighbouring blocks, and the harness stops such a run at
+       start. A component is not refused: its margin is sliced from the global array.
+
+    Neither is reached without a launcher: the grid is then (1, 1) and no case is split."""
+    from tools.primary_evidence import _cases_by_id
+    from tools.runner_ir import _case_int, distribute_plan, drive_distribute_axes
+    if not _split(ir, base, grid):
+        return None
+    case = _cases_by_id(ir2)[base]
+    axes = drive_distribute_axes(ir2)
+    if not distribute_plan(ir2, case, grid):
+        why: list[str] = []
+        for k, axis in enumerate(axes):
+            cells = _case_int(case, axis.cells)
+            ghost = _case_int(case, axis.ghost) if axis.ghost is not None else None
+            if cells is None or cells < grid[k] * axis.min_block:
+                why.append(f"axis {axis.name}: inputs.{axis.cells} = "
+                           f"{_case_input_text(case, axis.cells)} is below {grid[k]} rank(s) "
+                           f"x min_block {axis.min_block}")
+            elif axis.ghost is not None and ghost is None:
+                why.append(f"axis {axis.name}: inputs.{axis.ghost} is not an integer")
+            elif axis.extended is not None and \
+                    _case_int(case, axis.extended) != cells + 2 * ghost:
+                why.append(f"axis {axis.name}: inputs.{axis.extended} = "
+                           f"{_case_input_text(case, axis.extended)} is not inputs.{axis.cells} "
+                           f"+ 2 * inputs.{axis.ghost} = {cells + 2 * ghost}"
+                           f" (override inputs.{axis.extended} too)")
+        return (f"on the certified process grid {list(grid)} the base case {base} is split, and "
+                f"the overridden case cannot be ({'; '.join(why)}): the driver splits by the "
+                "base's row of the table Build rendered, so this configuration is not run")
+    if not problem:
+        return None
+    for k, axis in enumerate(axes):
+        ghost = _case_int(case, axis.ghost) if axis.ghost is not None else None
+        if ghost is None or grid[k] <= 1:
+            continue
+        block = int(_case_int(case, axis.cells)) // grid[k]
+        if block < ghost:
+            return (f"axis {axis.name}: the smallest block, inputs.{axis.cells} // {grid[k]} = "
+                    f"{block}, is narrower than the ghost width inputs.{axis.ghost} = {ghost} "
+                    "on the certified process grid "
+                    f"{list(grid)}: a problem exchanges its halo between neighbouring blocks, "
+                    "and the harness stops such a run at start")
+    return None
+
+
+def _case_input_text(case: dict[str, Any], path: str | None) -> str:
+    from tools.runner_ir import _case_input
+    return repr(_case_input(case, path)) if path is not None else "None"
+
+
+def _split(ir: dict[str, Any], base: str, grid: tuple[int, int]) -> bool:
+    """Whether the driver splits ``base`` on ``grid``: the base's row of Build's table."""
+    from tools.primary_evidence import _cases_by_id
+    from tools.runner_ir import distribute_plan
+    return distribute_plan(ir, _cases_by_id(ir)[base], grid)
+
+
+def _observed_parallelism(out: Path) -> Any:
+    """`<out>/perf.json#parallelism` as the harness wrote it, or None when it is absent or
+    unreadable. Recorded, not compared: no certification reads this run."""
+    try:
+        doc = json.loads((out / "perf.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return doc.get("parallelism") if isinstance(doc, dict) else None
 
 
 def result_states(ir: dict[str, Any], base: str) -> list[str]:
@@ -1354,6 +1500,12 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
         if switched is not None:
             check_switch_intervals(Path(switch_from).resolve(), switched,
                                    coupling["exchanges"])
+    from tools.runner_ir import distribute_grids
+    # the certified grid, the first the table Build rendered lists; (1, 1) without a launcher
+    grid = distribute_grids(sel.profile.doc)[0]
+    why_not = distribution_refusal(ir, ir2, base, grid, sel.node_key.startswith("problem/"))
+    if why_not is not None:
+        raise ConfigurationRefused(why_not)
     binary_sha = _sha256(sel.binary)
     launch = _launch(repo_root, sel.profile)
     # the captures are written and read in the target's output format
@@ -1381,9 +1533,9 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
     for parts in capture_store.run_dirs(output_format):
         out.joinpath(*parts).mkdir(parents=True, exist_ok=True)
 
-    # The launcher is refused above, so the launch prefix holds at most a device trace's
-    # profiling half, which a person's run does not take.
-    cmd = [str(sel.binary), "--cases", str(out / CASES_ARGUMENT_BASENAME), base]
+    # the launcher with the certified shape's ranks, when the target's backend declares one
+    cmd = [*launch.argv_prefix, str(sel.binary), "--cases", str(out / CASES_ARGUMENT_BASENAME),
+           base]
     # The closure's external libraries (issue #644): their directories ahead of the inherited
     # loader path, as the certifying run had them; recorded as the directories alone.
     from tools import external_library as xl
@@ -1409,6 +1561,9 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
             "run": str(Path(switch_from).resolve()), "node_key": switched.get("node_key"),
             "roles": switched["couplings"]["roles"], "result": "matched"},
         "restart": restart, "command": cmd, "launch_env": dict(sorted(launch.env.items())),
+        "execution": {"site": launch.site, "shape": sel.profile.certified_shape.record(),
+                      "grid": list(grid),
+                      "distributed": _split(ir, base, grid), "observed": None},
         "library_dirs": list(library_dirs),
         "cwd": str(out), "timeout_sec": timeout_sec, "started_at": _now(),
         "status": "running", "exit_status": None, "timed_out": False, "start_check": None,
@@ -1429,6 +1584,7 @@ def run_configuration(repo_root: Path, spec_ref: str | None, target_id: str, con
             _write_json(out / RUN_RECORD, record)
             return EXIT_REFUSED
         record.update(exit_status=rc, timed_out=timed_out, finished_at=_now())
+        record["execution"]["observed"] = _observed_parallelism(out)
         failed = rc != 0
         if failed:
             record["kept"] = kept_records(out, base, output_format)
@@ -1498,11 +1654,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"refused: {exc}", file=sys.stderr)
         return EXIT_REFUSED
     except Terminated as exc:
-        print(f"terminated by signal {exc.signum}: the run's process group was killed",
+        print(f"terminated by signal {exc.signum}: the run's session was stopped",
               file=sys.stderr)
         return 128 + exc.signum
     except KeyboardInterrupt:
-        print("interrupted: the run's process group was killed", file=sys.stderr)
+        print("interrupted: the run's session was stopped", file=sys.stderr)
         return 128 + int(signal.SIGINT)
     record = json.loads((a.out.resolve() / RUN_RECORD).read_text(encoding="utf-8"))
     print(f"{record['status']}: exit {record['exit_status']}"
