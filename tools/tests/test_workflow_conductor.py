@@ -2149,10 +2149,269 @@ class RepairDemandTest(unittest.TestCase):
         self._source("src_20260101_001", parent="src_20260101_003")
         self.assertEqual(self._demand().chain, 3)  # type: ignore[union-attr]
 
+    def test_a_disagreement_in_value_asks_for_a_repair_offered_no_dispute(self) -> None:
+        """A run whose shapes disagree in value with the serial reference (issue #865 Part 4)
+        writes no verdict, and its record asks for a repair as a failed test's does; it is no
+        failed test, so the repair is not offered the dispute of one (`from_run`). A quality
+        check that failed otherwise is no answer."""
+        node = self.repo / f"{self.refs.pipeline_ref}/runs/run_20260101_001/{self.refs.safe}"
+        self._write(f"{self.refs.pipeline_ref}/runs/run_20260101_001/{self.refs.safe}/"
+                    "trial_meta.json", {"source": self.S, "contract": self.C})
+        _sweep_record(node, run_ok=False)
+        self.assertIsNone(self._demand())
+        _sweep_record(node)
+        demand = self._demand()
+        assert demand is not None
+        self.assertEqual((demand.findings, demand.from_run),
+                         ("[execute fail: quality_check] shape mpi2: verdict_match is false",
+                          False))
+        self._run(2, "physics_fail")
+        self.assertTrue(self._demand().from_run)  # type: ignore[union-attr]
+
     def test_an_uncertified_source_has_no_demand(self) -> None:
         self._run(1, "physics_fail")
         self.cert["certified"] = False
         self.assertIsNone(self._demand())
+
+
+def _sweep_record(node_dir: Path, *, reference_ok: bool | None = True,
+                  category: str = "quality_check_mismatch", **row: Any) -> None:
+    """A run record `_execute_inproc` writes when its quality check fails (issue #865 Part 4):
+    `trial_meta.json` with the category and no `verdict.json`, and one shape's row in
+    `quality_check.json` (by default a shape that ran, was compared, and disagrees in value)."""
+    node_dir.mkdir(parents=True, exist_ok=True)
+    trial = _read_json_or_empty(node_dir / "trial_meta.json")
+    trial.update(status="fail", failure_category=category,
+                 failure_excerpt="[execute fail: quality_check] shape mpi2: verdict_match is false")
+    (node_dir / "trial_meta.json").write_text(json.dumps(trial), encoding="utf-8")
+    shape = {"label": "mpi2", "run_ok": True, "verdict_available": True, "verdict_match": False,
+             "launch_match": True, "state_agreement": {"status": "agree"}, **row}
+    doc: dict[str, Any] = {"status": "fail", "shapes": [shape]}
+    if reference_ok is not None:
+        doc["reference_ok"] = reference_ok
+    (node_dir / "quality_check.json").write_text(json.dumps(doc), encoding="utf-8")
+
+
+def _read_json_or_empty(path: Path) -> dict[str, Any]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        return {}
+
+
+class SweepDisagreementTest(unittest.TestCase):
+    """`_sweep_value_disagreement` (issue #865 Part 4): only a disagreement in value between a
+    shape that ran and a reference that ran is carried by the record; every other quality-check
+    failure stays on the revoking route."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.node = Path(tmp.name)
+
+    def test_a_disagreement_in_value_is_one(self) -> None:
+        _sweep_record(self.node)
+        self.assertTrue(wc._sweep_value_disagreement(self.node))
+        _sweep_record(self.node, verdict_match=True,
+                      state_agreement={"status": "disagree", "failures": []})
+        self.assertTrue(wc._sweep_value_disagreement(self.node))
+
+    def test_what_is_not_a_disagreement_in_value(self) -> None:
+        from tools.checked_build import CHECKED_SHAPE_LABEL
+        rows: tuple[tuple[str, dict[str, Any]], ...] = (
+            ("the reference did not run", {"reference_ok": False}),
+            ("a record before reference_ok", {"reference_ok": None}),
+            ("another category", {"category": "runtime_error"}),
+            ("the shape did not run", {"run_ok": False}),
+            ("no verdict to compare", {"verdict_available": False}),
+            ("a launch that is not the shape's", {"launch_match": False}),
+            ("a block size that is not the shape's", {"block_match": False}),
+            ("a thread count that is not the shape's", {"thread_match": False}),
+            ("the bounds-checked row", {"label": CHECKED_SHAPE_LABEL}),
+            ("an agreeing shape", {"verdict_match": True}),
+            ("an unevaluable state", {"verdict_match": True,
+                                      "state_agreement": {"status": "unevaluable"}}),
+        )
+        for name, kw in rows:
+            with self.subTest(name):
+                _sweep_record(self.node, **kw)
+                self.assertFalse(wc._sweep_value_disagreement(self.node))
+
+    def _route(self, repo: Path, run: int) -> wc.RouteDecision:
+        refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                           spec_path="spec/component/spec_x", ir_id="x_20260101_001",
+                           pipeline_id="x_20260101_001", run_id=f"run_20260101_{run:03d}")
+        c = _TargetedConductor(repo_root=repo, orchestration_id="o",
+                               orchestration_agent_run_id="O", llm_config=_cfg("claude"), env={})
+        return c.classify_failure(refs, "validate", [wc.SubstepOutcome("ex", "fail", [], 0)])
+
+    def _record(self, repo: Path, run: int, **kw: Any) -> None:
+        refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                           spec_path="spec/component/spec_x", ir_id="x_20260101_001",
+                           pipeline_id="x_20260101_001", run_id=f"run_20260101_{run:03d}")
+        node = repo / refs.run_node_dir()
+        node.mkdir(parents=True, exist_ok=True)
+        (node / "trial_meta.json").write_text(json.dumps(
+            {"orchestration_id": "o", "ir_ref": refs.ir_ref}), encoding="utf-8")
+        _sweep_record(node, **kw)
+
+    def test_a_disagreement_routes_by_its_record_and_counts_not_toward_c2(self) -> None:
+        """The disagreement takes the record's route (`SWEEP_DISAGREEMENT_REASON`) in both
+        places of the C2 count: after a no-verdict failure it does not reopen the contract, and
+        before one it ends the count as a failed test does. A quality-check failure that is no
+        disagreement keeps its revoking route and its count."""
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            self._record(repo, 1, run_ok=False)
+            self._record(repo, 2)
+            d = self._route(repo, 2)
+            self.assertEqual((d.action, d.target_phase, d.repair_strategy, d.reason),
+                             ("retry", "generate", "reuse", wc.SWEEP_DISAGREEMENT_REASON))
+            self._record(repo, 3, run_ok=False)
+            self.assertEqual(self._route(repo, 3).reason,
+                             "validate_execute_quality_check_mismatch")
+            self._record(repo, 4, run_ok=False)
+            self.assertEqual(self._route(repo, 4).reason, "validate_execute_fail_ir")
+
+    def test_conduct_hands_a_disagreement_to_generate_s_turn_and_revokes_nothing(self) -> None:
+        c = _FakeConductor(repo_root=_SHARED_REPO_ROOT, orchestration_id="o",
+                           orchestration_agent_run_id="ORCH", llm_config=_cfg("claude"), env={},
+                           workflow_mode="dev")
+        c.calls = []
+        revoked: list[Any] = []
+        c._revoke_and_reset_or_terminalize = (  # type: ignore[method-assign]
+            lambda *a, **k: revoked.append(a) or False)
+        routes: list[Any] = []
+
+        def run_phase(refs, phase, repair=None):  # type: ignore[no-untyped-def]
+            if phase == "generate" and repair is not None:
+                routes.append(repair)
+                return wc.PhaseOutcome(phase=phase, status="fail", decision=wc.RouteDecision(
+                    "fail_closed", reason="stop"))
+            if phase == "validate":
+                return wc.PhaseOutcome(
+                    phase=phase, status="fail", failed_substeps=["child-v"],
+                    decision=wc.RouteDecision("retry", target_phase="generate",
+                                              repair_strategy="reuse",
+                                              reason=wc.SWEEP_DISAGREEMENT_REASON))
+            return wc.PhaseOutcome(phase=phase, status="pass")
+
+        c.run_phase = run_phase  # type: ignore[method-assign]
+        refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                           spec_path="spec/component/spec_x", ir_id="x_1_001",
+                           pipeline_id="x_1_001")
+        with redirect_stdout(io.StringIO()):
+            c.conduct(refs, "validate")
+        self.assertEqual(routes, [{wc.REPAIR_DEMAND_ROUTE: "validate"}])
+        self.assertEqual(revoked, [])
+
+
+class RepairNoticeTest(unittest.TestCase):
+    """The repair notice (issue #865 Part 4): when the gate passes a source a record asked for
+    (`_repair_of`), the host writes `repair_notice.md` beside it before its certifying meta:
+    the recorded failure, read off the record, and the diff from the source it was recorded on.
+    The gate's retry, a Build failure and a `--resume` keep `_repair_of` (`GenerateTurnTest`,
+    `SeedRepairsFromRevocationsTest`), so each writes the notice through this one condition."""
+
+    PIPE = "x_20260101_001"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        self.c = _TargetedConductor(repo_root=self.repo, orchestration_id="o",
+                                    orchestration_agent_run_id="O", llm_config=_cfg("claude"),
+                                    env={}, workflow_mode="dev")
+        self.refs = wc.NodeRefs(target_id=_TARGET_ID, node_key="component/spec_x@0.1.0",
+                                spec_path="spec/component/spec_x", ir_id="x_20260101_001",
+                                pipeline_id=self.PIPE, source_id="src_20260101_002")
+        self._bundle("src_20260101_001", "x = a + b ! sum\n")
+        self._bundle("src_20260101_002", "x = a + b ! the sum\n")
+        self.c._gate_syntax_check = lambda refs, arid: {  # type: ignore[method-assign]
+            "status": "pass", "failure_category": None, "failure_excerpt": None}
+        self.c._gate_static_check = self.c._gate_syntax_check  # type: ignore[method-assign]
+
+    def _bundle(self, sid: str, content: str) -> None:
+        d = self.repo / self.refs.source_dir(sid)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "codegen_bundle.json").write_text(json.dumps({"files": [
+            {"logical_path": "src/x_model.f90", "content": content}]}), encoding="utf-8")
+
+    def _asked(self, record: str) -> None:
+        self.c._repair_of[self.refs.node_key] = {
+            "source_id": "src_20260101_001", "pipeline_id": self.PIPE, "output_hash": "h",
+            "record": f"{self.refs.pipeline_ref}/{record}", "feedback_sha256": "f"}
+
+    def _notice(self) -> str | None:
+        with redirect_stdout(io.StringIO()):
+            self.c._gate_inproc(self.refs, "child")
+        path = self.repo / self.refs.source_dir() / wc.REPAIR_NOTICE_FILENAME
+        return path.read_text(encoding="utf-8") if path.is_file() else None
+
+    def test_no_record_asked_no_notice(self) -> None:
+        self.assertIsNone(self._notice())
+        self.assertTrue((self.repo / self.refs.source_dir() / "source_meta.json").is_file())
+
+    def test_each_record_s_failure_and_the_diff(self) -> None:
+        run = f"runs/run_20260101_001/{self.refs.safe}"
+        rows = (
+            ("review/rev_20260101_001", "review_meta.json",
+             {"last_fail_reason": "the sum drops b"}, None,
+             "A source review of that source failed it", "the sum drops b"),
+            ("runs/run_20260101_001", f"{self.refs.safe}/trial_meta.json",
+             {"failure_excerpt": "test t1 failed on case c1"}, {"failure_class": "physics_fail"},
+             "failed tests of its contract", "test t1 failed on case c1"),
+            ("runs/run_20260101_001", f"{self.refs.safe}/trial_meta.json",
+             {"failure_excerpt": "shape mpi2 disagrees"}, None,
+             "disagree in value with the serial reference", "shape mpi2 disagrees"),
+        )
+        for record, meta_name, meta, verdict, what, text in rows:
+            with self.subTest(what):
+                shutil.rmtree(self.repo / self.refs.pipeline_ref / "review", ignore_errors=True)
+                shutil.rmtree(self.repo / self.refs.pipeline_ref / "runs", ignore_errors=True)
+                path = self.repo / self.refs.pipeline_ref / record / meta_name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(meta), encoding="utf-8")
+                if verdict is not None:
+                    (self.repo / self.refs.pipeline_ref / run / "verdict.json").write_text(
+                        json.dumps(verdict), encoding="utf-8")
+                self._asked(record)
+                notice = self._notice()
+                assert notice is not None
+                self.assertIn(what, notice)
+                self.assertIn(f"```text\n{text}\n```", notice)
+                self.assertIn("-x = a + b ! sum\n+x = a + b ! the sum\n", notice)
+                self.assertIn("--- a/src/x_model.f90\n+++ b/src/x_model.f90", notice)
+
+    def test_an_empty_diff_and_a_parent_that_is_gone_are_said(self) -> None:
+        self._asked("review/rev_20260101_001")
+        self._bundle("src_20260101_002", "x = a + b ! sum\n")
+        self.assertIn("The diff is empty", self._notice() or "")
+        shutil.rmtree(self.repo / self.refs.source_dir("src_20260101_001"))
+        self.assertIn("no diff is shown", self._notice() or "")
+
+    def test_a_fence_outlasts_the_text_it_holds(self) -> None:
+        self.assertEqual(wc._fenced("a ```` b", "text"), "`````text\na ```` b\n`````\n")
+
+    def test_the_notice_is_written_before_the_certifying_meta(self) -> None:
+        self._asked("review/rev_20260101_001")
+        meta = self.repo / self.refs.source_dir() / "source_meta.json"
+        seen: list[bool] = []
+        real = self.c._repair_notice_text
+
+        def text(refs: wc.NodeRefs) -> str | None:
+            seen.append(meta.exists())
+            return real(refs)
+
+        self.c._repair_notice_text = text  # type: ignore[method-assign]
+        self.assertIsNotNone(self._notice())
+        self.assertEqual(seen, [False])
+
+    def test_a_failed_gate_writes_none(self) -> None:
+        self._asked("review/rev_20260101_001")
+        self.c._gate_syntax_check = lambda refs, arid: {  # type: ignore[method-assign]
+            "status": "fail", "failure_category": "syntax_error", "failure_excerpt": "e"}
+        self.assertIsNone(self._notice())
 
 
 class GenerateTurnTest(unittest.TestCase):
@@ -9152,6 +9411,29 @@ class DiagnosticianTest(unittest.TestCase):
             wc._diagnosis_document("n", phase, [], context, workflow_mode))
         return c._workshop_seeds(self._refs(), req["pure_context"], req,
                                  c._diagnose_spec())["diagnosis.json"]
+
+    def test_a_source_reviewer_is_seeded_the_repair_notice_the_host_wrote(self) -> None:
+        """Issue #865 Part 4: a spec that asks for it (the two source reviewers) is seeded the
+        source's `repair_notice.md` as `REPAIR_NOTICE.md`, the bytes its key binds; no file, or
+        another spec, no seed."""
+        c = self._conductor()
+        refs = self._refs()
+        req = c._diagnose_request(refs, "validate", c.entry_for(None, None), "child-1",
+                                  wc._diagnosis_document("n", "validate", [], {}, "prod"))
+        reviewer = c._diagnose_spec()._replace(workshop_repair_notice=True)
+        self.assertTrue(c._leaf_reviewer_spec("source_review", "verify").workshop_repair_notice)
+        self.assertTrue(c._leaf_reviewer_spec("source_review", "verify",
+                                              "harness").workshop_repair_notice)
+
+        def seeds(spec: Any) -> dict[str, str]:
+            return c._workshop_seeds(refs, req["pure_context"], req, spec)
+
+        self.assertNotIn("REPAIR_NOTICE.md", seeds(reviewer))
+        notice = c.repo_root / refs.source_dir() / wc.REPAIR_NOTICE_FILENAME
+        notice.parent.mkdir(parents=True, exist_ok=True)
+        notice.write_text("# Repair notice\n", encoding="utf-8")
+        self.assertEqual(seeds(reviewer)["REPAIR_NOTICE.md"], "# Repair notice\n")
+        self.assertNotIn("REPAIR_NOTICE.md", seeds(c._diagnose_spec()))
 
     def test_the_diagnosis_document_is_a_seed_the_prompt_names_not_inlined(self) -> None:
         """The diagnostician's document is a seed the prompt names, not inlined (issue #534
@@ -23452,8 +23734,9 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
     def test_a_reference_that_did_not_succeed_fails_while_every_shape_agrees(self) -> None:
         """Issue #674: the re-run's own exit decides the status as well as the rows. With
         `reference_ok` false every row still agrees with what the re-run captured, the status
-        is `fail`, and the document is otherwise the one a succeeding re-run writes: the record
-        gains no key."""
+        is `fail`, and the document is otherwise the one a succeeding re-run writes but for
+        `reference_ok`, which says so (issue #865 Part 4: a shape compared with a reference
+        that failed is no disagreement in value, `_sweep_value_disagreement`)."""
         docs = {}
         for reference_ok in (True, False):
             status, docs[reference_ok] = self._author(
@@ -23462,10 +23745,12 @@ class AuthorQualityCheckShapesTests(unittest.TestCase):
                 reference_ok=reference_ok)
             self.assertEqual(status, "pass" if reference_ok else "fail")
             self.assertEqual(docs[reference_ok]["status"], status)
+            self.assertIs(docs[reference_ok]["reference_ok"], reference_ok)
         self.assertEqual([r["status"] for r in docs[False]["shapes"]], ["pass", "pass"])
 
         def without_status_and_dirs(doc: dict) -> str:
-            text = json.dumps({k: v for k, v in doc.items() if k != "status"}, sort_keys=True)
+            text = json.dumps({k: v for k, v in doc.items()
+                               if k not in ("status", "reference_ok")}, sort_keys=True)
             return text.replace("_True", "").replace("_False", "")
 
         self.assertEqual(without_status_and_dirs(docs[False]),

@@ -20988,6 +20988,15 @@ class DerivationInputsTests(unittest.TestCase):
                              self._meta_output_hash(repo, refs["interface_meta"]))
             self.assertEqual(set(self._inputs(repo, refs, "source_review")["spec"]),
                              {"controlled_spec", "tests"})
+            # A repaired source's notice (issue #865 Part 4) joins its review's key, by digest,
+            # when the host wrote one, and moves no other member.
+            before = self._inputs(repo, refs, "source_review")
+            notice = repo / str(self._own(refs)["source_ref"]) / ort.REPAIR_NOTICE_FILENAME
+            notice.write_bytes(b"# Repair notice\n")
+            self.assertEqual(self._inputs(repo, refs, "source_review"), {
+                **before,
+                "repair_notice": "sha256:" + hashlib.sha256(b"# Repair notice\n").hexdigest()})
+            notice.unlink()
             self.assertEqual(set(self._inputs(repo, refs, "build")["toolchain"]),
                              {"target_id", "language", "standard", "build_system", "backend",
                               "compiler", "compiler_version"})
