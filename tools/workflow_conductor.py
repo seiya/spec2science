@@ -893,8 +893,9 @@ def _sweep_disagreement_text(node_dir: Path) -> str | None:
     """What the run recorded at `node_dir` disagreed on, when it is a disagreement in value
     (`_sweep_value_disagreement`): the rows that decided its route, whole, from
     `quality_check.json`. The run's `failure_excerpt` is bounded by its tail and can lose them
-    behind other rows (review rounds 2 and 3), so both the repair (`_repair_demand`'s findings)
-    and its review (`_repair_notice_text`) are told this instead. None for any other record."""
+    behind other rows (review rounds 2 and 3): the review is told this instead
+    (`_repair_notice_text`), and the repair this ahead of the excerpt (`_repair_demand`). None
+    for any other record."""
     rows = _sweep_disagreeing_rows(node_dir)
     if not rows:
         return None
@@ -907,7 +908,7 @@ def _sweep_disagreeing_rows(node_dir: Path) -> list[dict[str, Any]]:
     """The rows of the run recorded at `node_dir` that make it a disagreement in value
     (`_sweep_value_disagreement`): none unless the record is one."""
     trial = _read_json(node_dir / "trial_meta.json")
-    if not (isinstance(trial, dict) and trial.get("status") == "fail"
+    if not (isinstance(trial, dict)
             and trial.get("failure_category") == "quality_check_mismatch"):
         return []
     doc = _read_json(node_dir / "quality_check.json")
@@ -17475,7 +17476,7 @@ class Conductor:
             # round 2).
             revoked = self.check_phase_certified(node_key, "generate", record=False)
             parent = revoked.get("revocation_repair_of")
-            if revoked.get("revoked") and isinstance(parent, dict):
+            if isinstance(parent, dict):
                 self._repair_of[node_key] = dict(parent)
         if route is None and "generate" in self.rederive:
             # Forced: it runs once although certified (a route back here looks for a demand).
@@ -18651,8 +18652,12 @@ class Conductor:
                 return None
             # `runs/<run_id>/<node_key_safe>/trial_meta.json`: the run is the record.
             record_dir, meta = found[0].parent.parent, found[1]
-            findings = (_sweep_disagreement_text(found[0].parent)
-                        or meta.get("failure_excerpt"))
+            # A disagreement's deciding rows first, whole, then the run's excerpt: its tail can
+            # lose those rows, and it carries what else the run failed on — a later shape's
+            # crash, the checked row's abort — which the repair must fix too (review round 4).
+            findings = "\n".join(
+                t for t in (_sweep_disagreement_text(found[0].parent),
+                            meta.get("failure_excerpt")) if isinstance(t, str) and t.strip())
             severity = "major"
         findings = findings.strip() if isinstance(findings, str) else ""
         pipeline_ref = str(cert.get("pipeline_ref") or "")

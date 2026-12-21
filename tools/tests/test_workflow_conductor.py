@@ -2160,18 +2160,19 @@ class RepairDemandTest(unittest.TestCase):
         _sweep_record(node, run_ok=False)
         self.assertIsNone(self._demand())
         _sweep_record(node)
-        # Its findings are the deciding rows of `quality_check.json`, not the run's excerpt,
-        # which is bounded by its tail and can lose them (review round 3).
+        # Its findings are the deciding rows of `quality_check.json`, which the run's excerpt
+        # can lose behind its tail (review round 3), then the excerpt, which carries what else
+        # the run failed on (review round 4).
         trial = json.loads((node / "trial_meta.json").read_text("utf-8"))
-        trial["failure_excerpt"] = "the excerpt's tail"
+        trial["failure_excerpt"] = "the checked row aborted: index 0 below lower bound"
         (node / "trial_meta.json").write_text(json.dumps(trial), "utf-8")
         demand = self._demand()
         assert demand is not None
         self.assertFalse(demand.from_run)
-        self.assertTrue(demand.findings.startswith("[execute fail: quality_check] shape mpi2 "),
-                        demand.findings)
-        self.assertIn("verdict_match is false against the serial reference", demand.findings)
-        self.assertNotIn("the excerpt's tail", demand.findings)
+        rows, excerpt = demand.findings.split("\n")
+        self.assertTrue(rows.startswith("[execute fail: quality_check] shape mpi2 "), rows)
+        self.assertIn("verdict_match is false against the serial reference", rows)
+        self.assertEqual(excerpt, "the checked row aborted: index 0 below lower bound")
         self._run(2, "physics_fail")
         self.assertTrue(self._demand().from_run)  # type: ignore[union-attr]
 
