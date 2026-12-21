@@ -17442,13 +17442,24 @@ class Conductor:
         Any other route back here while such a repair is open — its gate or its bundle in-phase,
         a Build failure, or in prod a Validate runtime or structural failure — carries the
         payload `conduct` composed; that payload runs as it is, over the parent still certified,
-        and the provenance is kept."""
+        and the provenance is kept. Such a route over a repair this run adopted certified, which
+        the failure revoked, takes the provenance off the revocation, as a `--resume` does."""
         node_key = refs.node_key
         route = repair.get(REPAIR_DEMAND_ROUTE) if repair else None
         if repair is not None and route is None and node_key in self._repair_of:
             # The in-phase retry of a demanded repair: it runs, over its certified parent.
             return {"certified": False}, repair, None
         self._repair_of.pop(node_key, None)
+        if repair is not None and route is None:
+            # A route back here over a repair this run adopted certified rather than wrote (a
+            # cold re-run after its gate passed), whose Build or run then failed and revoked
+            # it: the next attempt is the same repair of the same parent, as on a `--resume`
+            # (`_seed_repairs_from_revocations`), so it is chained and noticed alike (review
+            # round 2).
+            revoked = self.check_phase_certified(node_key, "generate", record=False)
+            parent = revoked.get("revocation_repair_of")
+            if revoked.get("revoked") and isinstance(parent, dict):
+                self._repair_of[node_key] = dict(parent)
         if route is None and "generate" in self.rederive:
             # Forced: it runs once although certified (a route back here looks for a demand).
             return self.check_phase_certified(node_key, "generate"), repair, None

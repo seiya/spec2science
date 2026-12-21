@@ -2551,6 +2551,29 @@ class GenerateTurnTest(unittest.TestCase):
         self.assertEqual(adopted, [("generate", "src_parent")])
         self.assertEqual(c._producer_arid.get("generate"), "GEN")
 
+    def test_a_route_back_over_an_adopted_repair_takes_its_parent_off_the_revocation(
+            self) -> None:
+        """Review round 2 (Codex P1-a): a cold re-run adopts a repair whose gate passed in an
+        earlier run (no provenance in this run), then its Build fails and revokes it. The
+        route back runs the same repair of the same parent, as a `--resume` would, so its
+        source is chained and noticed; a route back over a revocation with no parent, and a
+        fresh turn, carry none."""
+        parent = {"source_id": "src_parent", "pipeline_id": "p", "output_hash": "x",
+                  "record": "workspace/pipelines/p/runs/run_1", "feedback_sha256": "0"}
+        rows = (({"repair_strategy": "reuse", "repair_findings": "[build] x"},
+                 {"certified": False, "revoked": True, "revocation_repair_of": parent}, parent),
+                ({"repair_strategy": "reuse", "repair_findings": "[build] x"},
+                 {"certified": False, "revoked": True}, None),
+                (None, {"certified": False, "revoked": True, "revocation_repair_of": parent},
+                 None))
+        for repair, cert, expected in rows:
+            with self.subTest(repair=repair, cert=cert):
+                c = self._conductor(chain=None)
+                c.cert_fn = lambda phase, cert=cert: cert
+                with redirect_stdout(io.StringIO()):
+                    c._generate_turn(self._refs(), repair)
+                self.assertEqual(c._repair_of.get("component/spec_x@0.1.0"), expected)
+
     def test_a_fresh_turn_drops_an_earlier_repair_s_provenance(self) -> None:
         """Round 2 (V12, M31): a turn that is no retry of a repair drops the provenance an
         earlier repair of the node left. In prod a later cross-phase reopen (a new interface)
