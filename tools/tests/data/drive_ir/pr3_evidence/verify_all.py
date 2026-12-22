@@ -35,8 +35,8 @@ def one(f):
     return sid,r.returncode,lines,r.stderr[-400:] if r.returncode else ''
 # shallow_water2d_rotating and shallow_water2d_channel_subcycled compose a problem: their benches
 # are ../system_tier_evidence/bench.py and ../subcycle_evidence/bench.py. The two methods of physics
-# shallow_water2d r1 (issue #865 PR-3) have no kernel here yet: no hand-written model, and none
-# certified until their first run.
+# shallow_water2d r1 have no hand-written model: check one with verify_spec.py, giving --model and
+# --dep the certified sources of its closure.
 fs=[f for f in sorted(glob.glob(f'{S}/ir/*.yaml'))
     if os.path.basename(f) not in ('coriolis.yaml','shallow_water2d_rotating.yaml',
                                    'shallow_water2d_channel_subcycled.yaml',

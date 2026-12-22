@@ -26278,15 +26278,15 @@ class ProblemsDependencyKeyTests(unittest.TestCase):
             _load_spec_catalog.cache_clear()
 
     def test_the_corpus_graphs_do_not_move_with_the_problems_key(self) -> None:
-        """For two corpus problems that pin no physics, the closure signature and the direct-dependency set
-        the test_contract key reads are the same with the `problems` key in the tables and with the
-        tables put back to their previous members. Over the real `spec/`, no `workspace/`."""
+        """For three corpus problems without a member problem, the closure signature and the
+        direct-dependency set the test_contract key reads are the same with the `problems` key in
+        the tables and with the tables put back to their previous members. Over the real `spec/`, no `workspace/`."""
         import tools.orchestration_runtime as ort
         from tools.dependency_graph import build_dependency_graph
-        old_allowed = frozenset({"components", "profiles", "infrastructure"})
+        old_allowed = ort._DEPS_YAML_ALLOWED_KEYS - {"problems"}
         old_pairs = tuple(p for p in ort._DEPS_KEY_KIND_FIELDS if p[0] != "problems")
         self.assertNotEqual(old_pairs, ort._DEPS_KEY_KIND_FIELDS)
-        for sid in ("advdiff1d_linear", "shallow_water2d_channel"):
+        for sid in ("advdiff1d_linear", "shallow_water2d_rusanov_p0_ssprk2", "shallow_water2d_channel"):
             with self.subTest(sid=sid):
                 ref = ort.resolve_spec_ref_for(self._SAMPLE_ROOT, "problem", sid)
                 self.assertTrue(ref)

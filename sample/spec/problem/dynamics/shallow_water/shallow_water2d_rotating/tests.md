@@ -164,7 +164,7 @@ The physics revision's shared profile (`spec/physics/dynamics/shallow_water/shal
 - experiment_cases: inertial_oscillation = swr_rot_n016_k1_shared
 - experiment_cases: rotating_shear = swr_shear_n064_shared
 
-The comparisons of the shared profile that this suite realises: mass, on `rotating_shear` (6-3 over every sample, 6-6 at the final state); the momentum of the inertial oscillation, as the closed form of this method's `RK4` rotation (6-1); the coupling, on `rotating_shear` (6-6, whose bands depend on the dynamics, on the rotation process, on their order and on the interval); and symmetry, by the pairs 6-7 to 6-10, whose base has the initial state of `rotating_shear` under four times its `f`. Its comparison of two methods in the limit is no test of one method.
+The comparisons of the shared profile that this suite realises: mass, on `inertial_oscillation` (6-1 at the final state) and on `rotating_shear` (6-3 over every sample, 6-6 at the final state); the momentum of the inertial oscillation, as the closed form of this method's `RK4` rotation (6-1); the coupling, on `rotating_shear` (6-6, whose bands depend on the dynamics, on the rotation process, on their order and on the interval); and symmetry, by the pairs 6-7 to 6-10, whose base has the initial state of `rotating_shear` under four times its `f`. Its comparison of two methods in the limit is no test of one method.
 
 ## 5. Judged quantities
 ### 5-1. How a quantity is judged
@@ -264,9 +264,9 @@ Every band of a rotating case is calibrated against an independent reference imp
 ### 6-1. `l1_rotation_closed_form`
 - `target_cases`: `swr_rot_n016_k1`, `swr_rot_n016_k1_shared`, `swr_rot_n016_k4`, `swr_rot_n016_k4_rem3`
 - `level`: `L1`
-- `judgment`: the rotation alone against the closed form of the RK4 polynomial at the final state and over every sample (2-6, 5-5); `cfl.max`, `run.n_step`. The cross-target judgment is applied. The evaluation expression is `cross_target_state_agreement` over `h`, `hu`, `hv`, and the threshold is $\le 1.0e{-10}$.
+- `judgment`: the rotation alone against the closed form of the RK4 polynomial at the final state and over every sample (2-6, 5-5); mass; `cfl.max`, `run.n_step`. The cross-target judgment is applied. The evaluation expression is `cross_target_state_agreement` over `h`, `hu`, `hv`, and the threshold is $\le 1.0e{-10}$.
 - `expected_outcome`: `pass`
-- `quantities`: `rotation.closed_form.final_rel`, `rotation.closed_form.history_rel`, `cfl.max`, `run.n_step`
+- `quantities`: `rotation.closed_form.final_rel`, `rotation.closed_form.history_rel`, `mass_drift_rel`, `cfl.max`, `run.n_step`
 
 ### 6-2. `l2_inertia_gravity_wave_phase`
 - `target_cases`: `swr_pw_n128`

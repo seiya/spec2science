@@ -198,7 +198,7 @@ The gravitational acceleration `g`, the representative depth `H_0`, the two bott
 
 The case input requires the following.
 - `L_x`, `L_y`, `nx`, `ny`
-- `topography_profile`, and for `williamson_tc5_cone` its centre `x_c_fraction`, `y_c_fraction` (the defaults and admissible range of physics `shallow_water2d` revision 1; a value outside it is not a valid case)
+- `topography_profile`, and for `williamson_tc5_cone` its centre `x_c_fraction`, `y_c_fraction` (the defaults and admissible range of physics `shallow_water2d` revision 1; a value outside it is not a valid case); `z_b` sampled at the cell centres must satisfy `z_b>0` in at least 1 cell
 - `initial_condition` (`h`, `hu`, `hv`)
 - `t_start`, `t_end`
 - `dt_scale`, the factor on the step of the `dt` rule

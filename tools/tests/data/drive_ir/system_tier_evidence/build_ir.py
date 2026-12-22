@@ -415,6 +415,7 @@ def tests_and_predicates(case_set: list[dict[str, Any]]) -> tuple[list, list]:
           "max(max(abs(smax(history.hu) - eu)), max(abs(smin(history.hu) - eu)), "
           "max(abs(smax(history.hv) - ev)), max(abs(smin(history.hv) - ev))) / w0",
           "le", 1.0e-12, bind=his)
+    t.mass()
     t.common()
 
     # 6-2 the inertia-gravity wave on an f-plane (judgment 3)

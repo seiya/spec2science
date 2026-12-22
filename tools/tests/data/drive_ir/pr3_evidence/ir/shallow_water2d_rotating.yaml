@@ -1988,6 +1988,7 @@ io_contract:
     quantities:
     - rotation.closed_form.final_rel
     - rotation.closed_form.history_rel
+    - mass_drift_rel
     - cfl.max
     - run.n_step
   - test_id: l2_inertia_gravity_wave_phase
@@ -2295,6 +2296,17 @@ io_contract:
       ev: rho ** m * (u0 * sin(m * psi) + v0 * cos(m * psi))
     expr: max(max(abs(smax(history.hu) - eu)), max(abs(smin(history.hu) - eu)), max(abs(smax(history.hv)
       - ev)), max(abs(smin(history.hv) - ev))) / w0
+    op: le
+    value: 1.0e-12
+  - test_id: l1_rotation_closed_form
+    quantity: mass_drift_rel
+    target_cases:
+    - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
+    - swr_rot_n016_k4
+    - swr_rot_n016_k4_rem3
+    per_case: true
+    expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
     op: le
     value: 1.0e-12
   - test_id: l1_rotation_closed_form
