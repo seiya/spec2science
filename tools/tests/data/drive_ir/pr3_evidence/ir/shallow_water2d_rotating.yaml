@@ -1,9 +1,9 @@
 schema_version: '1.0'
 meta:
-  node_key: problem/shallow_water2d_rotating@0.1.2
+  node_key: problem/shallow_water2d_rotating@0.1.4
   spec_kind: problem
   spec_id: shallow_water2d_rotating
-  spec_version: 0.1.2
+  spec_version: 0.1.4
   source_refs:
     controlled_spec: spec/problem/dynamics/shallow_water/shallow_water2d_rotating/controlled_spec.md
     tests: spec/problem/dynamics/shallow_water/shallow_water2d_rotating/tests.md
@@ -20,13 +20,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 3
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: &id001
         initial_profile: uniform_flow
@@ -48,7 +48,7 @@ case:
         f_amp_y: 0.0
         f_phase_y: 0.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0
       hu: inputs.initial.mom_x0
@@ -61,7 +61,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_rot_n016_k4
@@ -74,13 +74,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 3
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id001
       topography:
@@ -99,7 +99,7 @@ case:
         f_amp_y: 0.0
         f_phase_y: 0.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0
       hu: inputs.initial.mom_x0
@@ -112,7 +112,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_rot_n016_k4_rem3
@@ -125,13 +125,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.205
+        dt_scale: 1.0
       history:
         every: 3
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id001
       topography:
@@ -150,7 +150,7 @@ case:
         f_amp_y: 0.0
         f_phase_y: 0.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0
       hu: inputs.initial.mom_x0
@@ -163,7 +163,58 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swr_rot_n016_k1_shared
+    inputs:
+      grid:
+        nx: 16
+        ny: 16
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      history:
+        every: 3
+      restart_points:
+        every: 0
+      dt_rule:
+        kind: cfl_ceil_n_step
+        cfl_target: 0.45
+      initial: *id001
+      topography:
+        topography_profile: flat
+      boundary:
+        kind: periodic
+      constants:
+        g: 9.81
+        H_0: 1.0
+      rotation:
+        'on': 1
+        every: 1
+        f0: 5.0
+        f_amp_x: 0.0
+        f_phase_x: 0.0
+        f_amp_y: 0.0
+        f_phase_y: 0.0
+      test_profile_id: shallow_water2d_rotating_baseline
+      test_profile_version: 0.4.0
+    initial_state:
+      h: inputs.constants.H_0
+      hu: inputs.initial.mom_x0
+      hv: inputs.initial.mom_y0
+      z_b: '0.0'
+      f: inputs.rotation.f0 + inputs.rotation.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.rotation.f_phase_x))
+        + inputs.rotation.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.rotation.f_phase_y))
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
+        / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_pw_n128
@@ -176,13 +227,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 10
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: poincare_wave_x
@@ -203,7 +254,7 @@ case:
         f_amp_y: 0.0
         f_phase_y: 0.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * cos(2 * pi * x / inputs.grid.L_x)
       hu: (sqrt(inputs.rotation.f0 * inputs.rotation.f0 + inputs.constants.g * inputs.constants.H_0 *
@@ -218,7 +269,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n032
@@ -231,13 +282,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: &id002
         initial_profile: shear_flow
@@ -267,7 +318,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -281,7 +332,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n064
@@ -294,13 +345,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -312,7 +363,7 @@ case:
         H_0: 1.0
       rotation: *id003
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -326,7 +377,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n128
@@ -339,13 +390,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -357,7 +408,7 @@ case:
         H_0: 1.0
       rotation: *id003
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -371,7 +422,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n256
@@ -384,13 +435,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -402,7 +453,7 @@ case:
         H_0: 1.0
       rotation: *id003
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -416,7 +467,59 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swr_shear_n064_shared
+    inputs:
+      grid:
+        nx: 64
+        ny: 64
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      history:
+        every: 20
+      restart_points:
+        every: 0
+      dt_rule:
+        kind: cfl_ceil_n_step
+        cfl_target: 0.45
+      initial: *id002
+      topography:
+        topography_profile: flat
+      boundary:
+        kind: periodic
+      constants:
+        g: 9.81
+        H_0: 1.0
+      rotation:
+        'on': 1
+        every: 2
+        f0: 5.0
+        f_amp_x: 2.5
+        f_phase_x: 0.2
+        f_amp_y: 2.0
+        f_phase_y: 0.05
+      test_profile_id: shallow_water2d_rotating_baseline
+      test_profile_version: 0.4.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
+        + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
+      hu: inputs.initial.mom_x0 + inputs.initial.mom_x1 * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.mom_phase_y))
+      hv: inputs.initial.mom_y0 + inputs.initial.mom_y1 * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.mom_phase_x))
+      z_b: '0.0'
+      f: inputs.rotation.f0 + inputs.rotation.f_amp_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.rotation.f_phase_x))
+        + inputs.rotation.f_amp_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.rotation.f_phase_y))
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
+        / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n064_axis
@@ -429,13 +532,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: shear_flow
@@ -465,7 +568,7 @@ case:
         f_amp_y: -10.0
         f_phase_y: 0.2
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -479,7 +582,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n064_xmir
@@ -492,13 +595,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: shear_flow
@@ -528,7 +631,7 @@ case:
         f_amp_y: -8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -542,7 +645,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n064_ymir
@@ -555,13 +658,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: shear_flow
@@ -591,7 +694,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.95
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -605,7 +708,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n064_shift
@@ -618,13 +721,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: shear_flow
@@ -654,7 +757,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.175
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -668,7 +771,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n064_rect
@@ -681,13 +784,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -699,7 +802,7 @@ case:
         H_0: 1.0
       rotation: *id003
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -713,7 +816,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n064_restart
@@ -726,13 +829,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 61
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -744,7 +847,7 @@ case:
         H_0: 1.0
       rotation: *id003
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -758,7 +861,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_shear_n064_restart_cont
@@ -771,13 +874,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 20
       restart_points:
         every: 61
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: shear_flow
@@ -807,13 +910,13 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     derived:
       dx: inputs.grid.L_x / inputs.grid.nx
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
     restart:
@@ -829,13 +932,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 90
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -853,7 +956,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
       rotation:
         'on': 0
         every: 3
@@ -895,7 +998,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_off_cone_n064_twin
@@ -908,13 +1011,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 90
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -932,7 +1035,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
       rotation:
         'on': 0
         every: 1
@@ -974,7 +1077,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_off_flat_n064
@@ -987,13 +1090,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 90
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1009,7 +1112,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
       rotation:
         'on': 0
         every: 2
@@ -1032,7 +1135,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_guard_every0_n032
@@ -1045,13 +1148,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -1070,7 +1173,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1084,7 +1187,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_guard_everyneg_n032
@@ -1097,13 +1200,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -1122,7 +1225,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1136,7 +1239,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_guard_everyneg2_n032
@@ -1149,13 +1252,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -1174,7 +1277,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1188,7 +1291,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_guard_every0_off_n032
@@ -1201,13 +1304,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -1226,7 +1329,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1240,7 +1343,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_guard_everyneg_off_n032
@@ -1253,13 +1356,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -1278,7 +1381,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1292,7 +1395,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_guard_sel2_n032
@@ -1305,13 +1408,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -1330,7 +1433,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1344,7 +1447,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_guard_selneg_n032
@@ -1357,13 +1460,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 1.0
         cfl_target: 0.45
       initial: *id002
       topography:
@@ -1382,7 +1485,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1396,7 +1499,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_dry_n032
@@ -1409,13 +1512,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 5.0
       history:
         every: 9
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 5.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1433,7 +1536,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
       rotation:
         'on': 1
         every: 1
@@ -1475,7 +1578,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_dry_n032_k100
@@ -1488,13 +1591,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 5.0
       history:
         every: 9
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 5.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1512,7 +1615,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
       rotation:
         'on': 1
         every: 100
@@ -1554,7 +1657,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_dry_n032_off
@@ -1567,13 +1670,13 @@ case:
       time:
         t_start: 0.0
         t_end: 0.2
+        dt_scale: 5.0
       history:
         every: 9
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: 5.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1591,7 +1694,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
       rotation:
         'on': 0
         every: 1
@@ -1633,7 +1736,7 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swr_dtneg_n032
@@ -1646,13 +1749,13 @@ case:
       time:
         t_start: 0.0
         t_end: -0.2
+        dt_scale: -1.0
       history:
         every: 0
       restart_points:
         every: 0
       dt_rule:
         kind: cfl_ceil_n_step
-        dt_scale: -1.0
         cfl_target: 0.45
       initial:
         initial_profile: linear_wave_x
@@ -1668,7 +1771,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
       rotation:
         'on': 1
         every: 1
@@ -1691,473 +1794,18 @@ case:
       dy: inputs.grid.L_y / inputs.grid.ny
       lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx + (abs(initial.hv
         / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)
-      dt_raw: inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   sweeps: {}
   refinements: {}
-algorithm:
-  algorithm_id: shallow_water2d_hydrostatic_rusanov_p0_ssprk2
-  execution_mode: sequence
-  description: 'Conservative 2D shallow water equations on the doubly periodic domain [0,L_x) x [0,L_y):
-    d(h)/dt + d(hu)/dx + d(hv)/dy = 0; d(hu)/dt + d(hu^2 + g h^2/2)/dx + d(huv)/dy = -g h d(z_b)/dx; d(hv)/dt
-    + d(huv)/dx + d(hv^2 + g h^2/2)/dy = -g h d(z_b)/dy. Uniform cell-centred finite volumes, dx = L_x/nx,
-    dy = L_y/ny, state U = (h, hu, hv), well-balanced first-order (p0) hydrostatic reconstruction of Audusse
-    et al. (2004), Rusanov interface flux (dependency), periodic ghost copy (dependency), and an SSPRK2
-    step composed by this node from two calls of the forward stage update (dependency). The published
-    operation shallow_water2d__step advances the state h, hu, hv (inout) by ONE SSPRK2 step (steps 01
-    and 06-21) with z_b (in), the grid, g, dt and t, and returns the logical ok (false on a runtime error,
-    the state then undefined and not committed by the driver); this section lowers that one call. The
-    host evaluates the topography, the initial condition and the dt rule (rules z_b_cone, initial_condition_profiles,
-    dt_rule) as initial_state / derived; the host-rendered driver runs the loop n = 1 .. derived.n_step,
-    commits each step, and samples history / step_series. Cell indices are 0-based: interior cell (i,
-    j), i = 0..nx-1, j = 0..ny-1, centre x_i = (i + 1/2) dx, y_j = (j + 1/2) dy; halo-extended arrays
-    carry one ghost layer (ng = 1) at index -1 and nx (resp. ny). Each case is computed in its own orientation
-    from its inputs as given.'
-  steps:
-  - step_id: step_01_topography_halo
-    step_kind: pointwise_process
-    operation_ref: extend_topography
-    inputs:
-    - z_b
-    - nx
-    - ny
-    outputs:
-    - z_b_ext
-    description: z_b (in) is host-evaluated (case.test_case_set[].initial_state.z_b, rule z_b_cone) and
-      time-invariant. Inside shallow_water2d__step, z_b_ext is z_b on the halo-extended grid, its ghost
-      layer the periodic image (z_b_ext(-1,j) = z_b(nx-1,j), z_b_ext(nx,j) = z_b(0,j), likewise in j),
-      so that the reconstruction of step 2 is defined at the domain seam. z_b is never passed to the boundary
-      component.
-  - step_id: step_06_step_start
-    step_kind: pointwise_process
-    operation_ref: pack_step_state
-    inputs:
-    - h
-    - hu
-    - hv
-    outputs:
-    - U_n
-    description: 'U_n(0,:,:) = h, U_n(1,:,:) = hu, U_n(2,:,:) = hv: the state U^n at the start of step
-      n (component-first layout [ncomp, nx, ny], ncomp = 3).'
-  - step_id: step_07_s1_halo_fill
-    step_kind: pointwise_process
-    operation_ref: fill_halo_interior
-    inputs:
-    - U_n
-    outputs:
-    - W_ext
-    description: 'Stage 1: copy the stage state U_n into the interior (0..nx-1, 0..ny-1) of the halo-extended
-      stage array W_ext [ncomp, nx_total, ny_total].'
-  - step_id: step_08_s1_boundary
-    step_kind: boundary_apply
-    operation_ref: dynamics_shallow_water_boundary_2d_periodic_copy__apply
-    inputs:
-    - W_ext
-    - nx
-    - ny
-    - ng
-    - nx_total
-    - ny_total
-    outputs:
-    - W_ext
-    - grid_valid
-    description: "Step 1 of controlled_spec \xA75 (realizes the case input boundary.kind = periodic, the\
-      \ only boundary allowed): call dynamics_shallow_water_boundary_2d_periodic_copy__apply(nx, ny, ng=1,\
-      \ nx_total, ny_total, U_in, U_out, grid_valid) once per component k = 0, 1, 2 with U_in = W_ext(k,:,:)\
-      \ and the result written back to W_ext(k,:,:). Only U is mapped; z_b is not passed. grid_valid =\
-      \ false makes the step return ok = false."
-  - step_id: step_09_s1_reconstruct
-    step_kind: reconstruct
-    operation_ref: hydrostatic_reconstruction_p0
-    inputs:
-    - W_ext
-    - z_b_ext
-    outputs:
-    - hs_e_L
-    - hs_e_R
-    - hs_n_B
-    - hs_n_T
-    - U_L
-    - U_R
-    - U_B
-    - U_T
-    description: "Step 2 of controlled_spec \xA75, at the stage state W_ext, by rule hydrostatic_reconstruction:\
-      \ for every interior cell (i, j) its east face (i+1/2, j) (neighbour i+1, the ghost nx for i = nx-1)\
-      \ and its north face (i, j+1/2) (neighbour j+1, the ghost ny for j = ny-1). Builds the interface\
-      \ states U_L, U_R (x face) and U_B, U_T (y face) from the reconstructed depths times the CELL velocities.\
-      \ Wet-domain check: any reconstructed depth <= 0 is a runtime error, detected here before the value\
-      \ reaches the flux component; the run stops with an error."
-  - step_id: step_10_s1_flux
-    step_kind: flux_compute
-    operation_ref: dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
-    inputs:
-    - U_L
-    - U_R
-    - U_B
-    - U_T
-    - g
-    outputs:
-    - F_e
-    - G_n
-    - a_x
-    - a_y
-    - guard_ok
-    description: "Step 3 of controlled_spec \xA75: for every interior cell (i, j) call dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux(U_L,\
-      \ U_R, U_B, U_T, g, F_star, G_star, a_x, a_y, guard_ok) with the reconstructed states of step 2\
-      \ of that cell's east face (U_L, U_R) and north face (U_B, U_T); store F_e(:,i,j) = F_star (= F*_{i+1/2,j})\
-      \ and G_n(:,i,j) = G_star (= G*_{i,j+1/2}). The component's contract is unchanged: it consumes the\
-      \ states the caller supplies. guard_ok = false is a runtime error (the step returns ok = false)."
-  - step_id: step_11_s1_source
-    step_kind: source_term
-    operation_ref: hydrostatic_bed_source
-    inputs:
-    - hs_e_L
-    - hs_e_R
-    - hs_n_B
-    - hs_n_T
-    - g
-    - dx
-    - dy
-    outputs:
-    - S_b
-    description: "Step 4 of controlled_spec \xA75, source part, by rule bed_source_S_b, from the SAME\
-      \ reconstructed depths step 2 built at this stage state."
-  - step_id: step_12_s1_flux_difference
-    step_kind: pointwise_process
-    operation_ref: flux_difference
-    inputs:
-    - F_e
-    - G_n
-    - dx
-    - dy
-    outputs:
-    - L_flux
-    description: "Step 4 of controlled_spec \xA75, flux part, by rule flux_difference_L_flux."
-  - step_id: step_13_s1_advance
-    step_kind: time_integrate
-    operation_ref: dynamics_shallow_water_time_update_2d_ssprk2__advance
-    inputs:
-    - U_n
-    - L_flux
-    - S_b
-    - z_b
-    - dt
-    - dx
-    - dy
-    - ncomp
-    - nx
-    - ny
-    outputs:
-    - U_1
-    - guard_pass
-    description: "First call of step 5 of controlled_spec \xA75: dynamics_shallow_water_time_update_2d_ssprk2__advance(ncomp=3,\
-      \ nx, ny, U_n, L_flux(U_n), S_b(U_n), z_b, dt, dx, dy, U_np1 -> U_1, guard_pass); at the component's\
-      \ L0 profile one call is U_1 = U_n + dt*(L_flux + S_b). z_b is passed but inert there. guard_pass\
-      \ = false makes the step return ok = false."
-  - step_id: step_14_s2_halo_fill
-    step_kind: pointwise_process
-    operation_ref: fill_halo_interior
-    inputs:
-    - U_1
-    outputs:
-    - W_ext
-    description: 'Stage 2: copy the stage state U_1 into the interior of W_ext; steps 15-19 re-evaluate
-      the whole right-hand side L(U_1) at this stage state.'
-  - step_id: step_15_s2_boundary
-    step_kind: boundary_apply
-    operation_ref: dynamics_shallow_water_boundary_2d_periodic_copy__apply
-    inputs:
-    - W_ext
-    - nx
-    - ny
-    - ng
-    - nx_total
-    - ny_total
-    outputs:
-    - W_ext
-    - grid_valid
-    description: As step_08, at the stage state U_1 (periodic ghost copy of each component of W_ext).
-  - step_id: step_16_s2_reconstruct
-    step_kind: reconstruct
-    operation_ref: hydrostatic_reconstruction_p0
-    inputs:
-    - W_ext
-    - z_b_ext
-    outputs:
-    - hs_e_L
-    - hs_e_R
-    - hs_n_B
-    - hs_n_T
-    - U_L
-    - U_R
-    - U_B
-    - U_T
-    description: As step_09, at the stage state U_1 (rule hydrostatic_reconstruction, wet-domain check
-      included).
-  - step_id: step_17_s2_flux
-    step_kind: flux_compute
-    operation_ref: dynamics_shallow_water_flux_2d_rusanov_p0__compute_flux
-    inputs:
-    - U_L
-    - U_R
-    - U_B
-    - U_T
-    - g
-    outputs:
-    - F_e
-    - G_n
-    - a_x
-    - a_y
-    - guard_ok
-    description: As step_10, at the stage state U_1.
-  - step_id: step_18_s2_source
-    step_kind: source_term
-    operation_ref: hydrostatic_bed_source
-    inputs:
-    - hs_e_L
-    - hs_e_R
-    - hs_n_B
-    - hs_n_T
-    - g
-    - dx
-    - dy
-    outputs:
-    - S_b
-    description: 'As step_11, at the stage state U_1: S_b(U_1), never the S_b(U_n) of stage 1.'
-  - step_id: step_19_s2_flux_difference
-    step_kind: pointwise_process
-    operation_ref: flux_difference
-    inputs:
-    - F_e
-    - G_n
-    - dx
-    - dy
-    outputs:
-    - L_flux
-    description: As step_12, at the stage state U_1.
-  - step_id: step_20_s2_advance
-    step_kind: time_integrate
-    operation_ref: dynamics_shallow_water_time_update_2d_ssprk2__advance
-    inputs:
-    - U_1
-    - L_flux
-    - S_b
-    - z_b
-    - dt
-    - dx
-    - dy
-    - ncomp
-    - nx
-    - ny
-    outputs:
-    - U_2
-    - guard_pass
-    description: 'Second call of step 5: advance(U_1; L_flux(U_1), S_b(U_1)) -> U_2 = U_1 + dt*L(U_1).
-      guard_pass = false makes the step return ok = false.'
-  - step_id: step_21_ssprk2_average
-    step_kind: time_integrate
-    operation_ref: ssprk2_average
-    inputs:
-    - U_n
-    - U_2
-    outputs:
-    - h
-    - hu
-    - hv
-    description: 'Step 5 composition owned by this node, rule ssprk2_composition: U^{n+1} = (1/2) U_n
-      + (1/2) U_2, unpacked into h = U^{n+1}(0), hu = U^{n+1}(1), hv = U^{n+1}(2) (the committed state).
-      A step made of one advance call with the fields of U^n (forward Euler) is NOT this step.'
-  ordering:
-  - step_01_topography_halo
-  - step_06_step_start
-  - step_07_s1_halo_fill
-  - step_08_s1_boundary
-  - step_09_s1_reconstruct
-  - step_10_s1_flux
-  - step_11_s1_source
-  - step_12_s1_flux_difference
-  - step_13_s1_advance
-  - step_14_s2_halo_fill
-  - step_15_s2_boundary
-  - step_16_s2_reconstruct
-  - step_17_s2_flux
-  - step_18_s2_source
-  - step_19_s2_flux_difference
-  - step_20_s2_advance
-  - step_21_ssprk2_average
-  control_condition: One call of shallow_water2d__step runs steps 01 and 06-21 once, advancing h, hu,
-    hv by ONE SSPRK2 step of length dt (two forward stage updates, then the average with U^n); a false
-    ok (grid_valid, guard_ok or guard_pass false, or a reconstructed depth <= 0) is the call's result,
-    and the driver commits no step then. The time loop, n_step, dt and the stop rule are the driver's
-    (drive.loop, derived), and the topography, the initial condition and the dt rule are host data (initial_state,
-    derived; rules z_b_cone, initial_condition_profiles, dt_rule).
-  iteration_contract: {}
-  update_semantics:
-    target_variables:
-    - h
-    - hu
-    - hv
-    - ok
-    update_order: sequential
-    form: 'U_next = F(U_now, params): h, hu, hv replaced by the committed SSPRK2 state after each step;
-      z_b is never updated'
-  temporaries:
-  - name: z_b_ext
-    shape_expr: '[nx_total, ny_total]'
-  - name: U_n
-    shape_expr: '[ncomp, nx, ny]'
-  - name: U_1
-    shape_expr: '[ncomp, nx, ny]'
-  - name: U_2
-    shape_expr: '[ncomp, nx, ny]'
-  - name: W_ext
-    shape_expr: '[ncomp, nx_total, ny_total]'
-  - name: grid_valid
-    shape_expr: scalar
-  - name: hs_e_L
-    shape_expr: '[nx, ny]'
-  - name: hs_e_R
-    shape_expr: '[nx, ny]'
-  - name: hs_n_B
-    shape_expr: '[nx, ny]'
-  - name: hs_n_T
-    shape_expr: '[nx, ny]'
-  - name: U_L
-    shape_expr: '[3]'
-  - name: U_R
-    shape_expr: '[3]'
-  - name: U_B
-    shape_expr: '[3]'
-  - name: U_T
-    shape_expr: '[3]'
-  - name: F_e
-    shape_expr: '[ncomp, nx, ny]'
-  - name: G_n
-    shape_expr: '[ncomp, nx, ny]'
-  - name: a_x
-    shape_expr: scalar
-  - name: a_y
-    shape_expr: scalar
-  - name: guard_ok
-    shape_expr: scalar
-  - name: L_flux
-    shape_expr: '[ncomp, nx, ny]'
-  - name: S_b
-    shape_expr: '[ncomp, nx, ny]'
-  - name: guard_pass
-    shape_expr: scalar
-  derived_field_rules:
-  - name: ncomp
-    rule: ncomp = 3, the components (h, hu, hv) of U
-  - name: ng
-    rule: ng = 1, the ghost-layer width (p0 reconstruction needs one neighbour)
-  - name: nx_total
-    rule: nx_total = nx + 2*ng
-  - name: ny_total
-    rule: ny_total = ny + 2*ng
-  - name: dx
-    rule: dx = L_x / nx (case inputs grid.L_x, grid.nx)
-  - name: dy
-    rule: dy = L_y / ny (case inputs grid.L_y, grid.ny)
-  - name: z_b_cone
-    rule: 'topography_profile = williamson_tc5_cone: x_c = x_c_fraction*L_x, y_c = y_c_fraction*L_y, d_x(x)
-      = min(|x - x_c|, L_x - |x - x_c|), d_y(y) = min(|y - y_c|, L_y - |y - y_c|), r = sqrt(d_x^2 + d_y^2),
-      z_b = h_s * max(0, 1 - r/r_0), r_0 = min(L_x, L_y)/6, h_s = 0.2*H_0, at x = (i+1/2)dx, y = (j+1/2)dy.
-      topography_profile = flat: z_b = 0. Only these two values are allowed; no other bottom function
-      or parameter.'
-  - name: initial_condition_profiles
-    rule: 'c_0 = sqrt(g*H_0); phases phi_x = 2*pi*(x/L_x - shift_x_fraction), phi_y = 2*pi*(y/L_y - shift_y_fraction).
-      linear_wave_x: eta = H_0 + eta0*sin(phi_x), h = eta - z_b, u = wave_sign*(eta0*c_0/H_0)*sin(phi_x),
-      v = 0. linear_wave_y: eta = H_0 + eta0*sin(phi_y), h = eta - z_b, u = 0, v = wave_sign*(eta0*c_0/H_0)*sin(phi_y).
-      oblique_mode: eta = H_0 + eta0*sin(2*pi*(x/L_x + y/L_y - shift_x_fraction - shift_y_fraction)),
-      h = eta - z_b, u = v = 0. lake_at_rest: eta = H_0, h = H_0 - z_b, u = v = 0. Then hu = h*u, hv =
-      h*v, all at the cell centres x = (i+1/2)dx, y = (j+1/2)dy of the case grid.'
-  - name: dt_rule
-    rule: 'Case input dt_rule (kind cfl_ceil_n_step, dt_scale, cfl_target): lam0 = max_ij((|u_ij| + sqrt(g
-      h_ij))/dx + (|v_ij| + sqrt(g h_ij))/dy) at the initial state with u = hu/h, v = hv/h; dt_raw = dt_scale*cfl_target/lam0;
-      n_step = ceil((t_end - t_start)/dt_raw); dt = (t_end - t_start)/n_step (t_start, t_end from case
-      input time).'
-  - name: hydrostatic_reconstruction
-    rule: 'At the x face (i+1/2, j) between cells i and i+1 of the stage state W = (h, hu, hv) on the
-      halo-extended grid: z_face = max(z_b(i,j), z_b(i+1,j)); hs_e_L(i,j) = max(0, h(i,j) + z_b(i,j) -
-      z_face) (h*_{i+1/2,j,L}); hs_e_R(i,j) = max(0, h(i+1,j) + z_b(i+1,j) - z_face) (h*_{i+1/2,j,R});
-      U_L = [hs_e_L, hs_e_L*u(i,j), hs_e_L*v(i,j)], U_R = [hs_e_R, hs_e_R*u(i+1,j), hs_e_R*v(i+1,j)],
-      u = hu/h, v = hv/h of the cell. At the y face (i, j+1/2): z_face = max(z_b(i,j), z_b(i,j+1)); hs_n_B(i,j)
-      = max(0, h(i,j) + z_b(i,j) - z_face) (h*_{i,j+1/2,B}), hs_n_T(i,j) = max(0, h(i,j+1) + z_b(i,j+1)
-      - z_face) (h*_{i,j+1/2,T}); U_B = [hs_n_B, hs_n_B*u(i,j), hs_n_B*v(i,j)], U_T = [hs_n_T, hs_n_T*u(i,j+1),
-      hs_n_T*v(i,j+1)]. The in-cell state stays piecewise constant (p0, never switched). max(0, .) is
-      the definitional positivity guard on the DERIVED interface depth only, never applied to the cell
-      state h; it must not activate: a reconstructed depth <= 0 at any interface is a runtime error (wet-domain
-      invariant), never clipped, floored, replaced or continued with a zero-depth flux.'
-  - name: bed_source_S_b
-    rule: S_b(0,i,j) = 0; S_b(1,i,j) = g/(2 dx) * (hs_e_L(i,j)^2 - hs_e_R(i-1,j)^2); S_b(2,i,j) = g/(2
-      dy) * (hs_n_B(i,j)^2 - hs_n_T(i,j-1)^2), i.e. the two reconstructed depths of cell (i,j) itself
-      at its right/left x faces (h*_{i+1/2,j,L}, h*_{i-1/2,j,R}) and its top/bottom y faces (h*_{i,j+1/2,B},
-      h*_{i,j-1/2,T}); the west face of cell 0 is the east face of cell nx-1 and the south face of row
-      0 the north face of row ny-1 (explicit periodic-index wrap). The analytic gradient of z_b is never
-      used.
-  - name: flux_difference_L_flux
-    rule: L_flux(:,i,j) = -(F_e(:,i,j) - F_e(:,i-1,j))/dx - (G_n(:,i,j) - G_n(:,i,j-1))/dy, F_e(:,i,j)
-      = F*_{i+1/2,j}, G_n(:,i,j) = G*_{i,j+1/2}, with the periodic-index wrap i-1 = -1 -> nx-1 and j-1
-      = -1 -> ny-1 (the face shared with the periodic image). The mass flux of each face is single-valued,
-      so sum h is conserved to round-off. The x difference is divided by dx and the y difference by dy.
-  - name: ssprk2_composition
-    rule: L(U) = L_flux(U) + S_b(U), every term (ghost update, reconstruction, flux, source) evaluated
-      at the state U. U_1 = advance(U_n; L_flux(U_n), S_b(U_n)) = U_n + dt*L(U_n); U_2 = advance(U_1;
-      L_flux(U_1), S_b(U_1)) = U_1 + dt*L(U_1); U^{n+1} = U_n/2 + U_2/2.
-  - name: cfl_index
-    rule: "cfl = dt * max_ij((|u_ij| + c_ij)/dx + (|v_ij| + c_ij)/dy), u = hu/h, v = hv/h, c = sqrt(g\
-      \ h), the stability index of controlled_spec \xA75"
-  - name: t
-    rule: 't = t_start + step*dt, written by the driver: t_start in the initial capture, t_start + n*dt
-      after committed step n'
-  - name: cells_updated
-    rule: 'driver perf counters: steps = committed steps, cells_updated = nx*ny*steps'
-  invariants:
-  - 'Wet domain: every reconstructed interface depth h* > 0 at every stage of every step; drying/wetting
-    is out of scope and a violation is a runtime error (fail closed).'
-  - 'Well-balanced (lake at rest): with eta = h + z_b uniform and u = v = 0 the two reconstructed depths
-    at each face are equal, the flux difference cancels S_b and h, hu, hv stay unchanged to round-off.'
-  - 'Flat reduction: topography_profile = flat gives h* = h, S_b = 0 and the plain p0 Rusanov scheme.'
-  - 'Mass conservation: the mass component of S_b is zero and each face''s mass flux is single-valued,
-    so sum_ij h_ij is conserved to round-off.'
-  - 'Axis-exchange equivariance: the case with nx<->ny, L_x<->L_y, x_c_fraction<->y_c_fraction and the
-    transposed state with momenta exchanged has, at every step, the transposed state of the original,
-    to round-off; x and y are treated by the same rule.'
-  - Mirror equivariance in x (x_c_fraction -> 1 - x_c_fraction, state reflected along x, hu sign-reversed)
-    and in y (the same along y, hv sign-reversed) hold to round-off.
-  - 'Prohibited: computing a case by transposing/reflecting its state, grid, coordinates or topography
-    to another case''s orientation and transforming back; any clip/limiter/filter on h; a non-periodic
-    boundary; automatic switching of topography_profile or of the discretization; a forcing other than
-    the bed source; the analytic z_b gradient.'
-  - 'Allowed: one routine computing both directions (momenta handed in normal/tangential order or arrays
-    transposed per direction) when it is applied the same way in every case.'
-  - 'AD readiness: U_next = F(U_now, params); max, abs, ceil and the periodic-index wrap are explicit
-    non-differentiable operations.'
-  splitting_policy:
-    kind: none
-    description: 'unsplit: both directions enter one right-hand side L(U) per stage'
-  state_variables:
-  - name: h
-    shape_expr: '[nx, ny]'
-  - name: hu
-    shape_expr: '[nx, ny]'
-  - name: hv
-    shape_expr: '[nx, ny]'
-  required_update_paths:
-  - h
-  - hu
-  - hv
-  diagnostics_from_state: true
-  fallback_policy: fail_closed
 dependency:
-  node_key: problem/shallow_water2d_rotating@0.1.2
+  node_key: problem/shallow_water2d_rotating@0.1.4
   direct_deps:
   - kind: problem
-    node_key: problem/shallow_water2d@0.5.3
+    node_key: problem/shallow_water2d_rusanov_p0_ssprk2@0.1.1
     operations:
-    - shallow_water2d__step
+    - shallow_water2d_rusanov_p0_ssprk2__step
   - kind: component
     node_key: component/dynamics_shallow_water_source_2d_coriolis@0.2.0
     operations:
@@ -2195,7 +1843,7 @@ io_contract:
   - name: dt_scale
     shape_expr: scalar
     evidence_ref: spec.ir.yaml
-    description: 'case inputs.dt_rule.dt_scale: multiplies cfl_target/lam0 in rule dt_rule'
+    description: 'case inputs.time.dt_scale: multiplies cfl_target/lam0 in rule dt_rule'
   - name: cfl_target
     shape_expr: scalar
     evidence_ref: spec.ir.yaml
@@ -2275,7 +1923,8 @@ io_contract:
     evidence_ref: raw/state_snapshots
     raw_variables:
     - ok
-    description: the result logical of shallow_water2d__step, written by the driver as 1 / 0
+    description: the result logical of shallow_water2d_rusanov_p0_ssprk2__step, written by the driver
+      as 1 / 0
   raw_requirements:
     required_evidence:
     - artifact: state_snapshots
@@ -2333,11 +1982,13 @@ io_contract:
     expected_outcome: pass
     target_cases:
     - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
     - swr_rot_n016_k4
     - swr_rot_n016_k4_rem3
     quantities:
     - rotation.closed_form.final_rel
     - rotation.closed_form.history_rel
+    - mass_drift_rel
     - cfl.max
     - run.n_step
   - test_id: l2_inertia_gravity_wave_phase
@@ -2357,6 +2008,7 @@ io_contract:
     - swr_shear_n064
     - swr_shear_n064_axis
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     - swr_shear_n064_shift
     - swr_shear_n064_xmir
     - swr_shear_n064_ymir
@@ -2409,6 +2061,7 @@ io_contract:
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     quantities:
     - order.hu_rms.lower
     - order.hu_rms.upper
@@ -2602,6 +2255,7 @@ io_contract:
     quantity: rotation.closed_form.final_rel
     target_cases:
     - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
     - swr_rot_n016_k4
     - swr_rot_n016_k4_rem3
     per_case: true
@@ -2624,6 +2278,7 @@ io_contract:
     quantity: rotation.closed_form.history_rel
     target_cases:
     - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
     - swr_rot_n016_k4
     - swr_rot_n016_k4_rem3
     per_case: true
@@ -2644,9 +2299,21 @@ io_contract:
     op: le
     value: 1.0e-12
   - test_id: l1_rotation_closed_form
+    quantity: mass_drift_rel
+    target_cases:
+    - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
+    - swr_rot_n016_k4
+    - swr_rot_n016_k4_rem3
+    per_case: true
+    expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
+    op: le
+    value: 1.0e-12
+  - test_id: l1_rotation_closed_form
     quantity: cfl.max
     target_cases:
     - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
     - swr_rot_n016_k4
     - swr_rot_n016_k4_rem3
     per_case: true
@@ -2658,6 +2325,7 @@ io_contract:
     quantity: cfl.max
     target_cases:
     - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
     - swr_rot_n016_k4
     - swr_rot_n016_k4_rem3
     per_case: true
@@ -2669,6 +2337,7 @@ io_contract:
     quantity: run.n_step
     target_cases:
     - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
     - swr_rot_n016_k4
     - swr_rot_n016_k4_rem3
     per_case: true
@@ -2679,6 +2348,7 @@ io_contract:
     quantity: cross_target_state_agreement
     target_cases:
     - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
     - swr_rot_n016_k4
     - swr_rot_n016_k4_rem3
     per_case: true
@@ -2689,6 +2359,7 @@ io_contract:
     quantity: cross_target_state_agreement
     target_cases:
     - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
     - swr_rot_n016_k4
     - swr_rot_n016_k4_rem3
     per_case: true
@@ -2699,6 +2370,7 @@ io_contract:
     quantity: cross_target_state_agreement
     target_cases:
     - swr_rot_n016_k1
+    - swr_rot_n016_k1_shared
     - swr_rot_n016_k4
     - swr_rot_n016_k4_rem3
     per_case: true
@@ -2798,6 +2470,7 @@ io_contract:
     - swr_shear_n064
     - swr_shear_n064_axis
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     - swr_shear_n064_shift
     - swr_shear_n064_xmir
     - swr_shear_n064_ymir
@@ -2814,6 +2487,7 @@ io_contract:
     - swr_shear_n064
     - swr_shear_n064_axis
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     - swr_shear_n064_shift
     - swr_shear_n064_xmir
     - swr_shear_n064_ymir
@@ -2830,6 +2504,7 @@ io_contract:
     - swr_shear_n064
     - swr_shear_n064_axis
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     - swr_shear_n064_shift
     - swr_shear_n064_xmir
     - swr_shear_n064_ymir
@@ -2846,6 +2521,7 @@ io_contract:
     - swr_shear_n064
     - swr_shear_n064_axis
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     - swr_shear_n064_shift
     - swr_shear_n064_xmir
     - swr_shear_n064_ymir
@@ -2863,6 +2539,7 @@ io_contract:
     - swr_shear_n064
     - swr_shear_n064_axis
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     - swr_shear_n064_shift
     - swr_shear_n064_xmir
     - swr_shear_n064_ymir
@@ -2880,6 +2557,7 @@ io_contract:
     - swr_shear_n064
     - swr_shear_n064_axis
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     - swr_shear_n064_shift
     - swr_shear_n064_xmir
     - swr_shear_n064_ymir
@@ -2896,6 +2574,7 @@ io_contract:
     - swr_shear_n064
     - swr_shear_n064_axis
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     - swr_shear_n064_shift
     - swr_shear_n064_xmir
     - swr_shear_n064_ymir
@@ -2912,6 +2591,7 @@ io_contract:
     - swr_shear_n064
     - swr_shear_n064_axis
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     - swr_shear_n064_shift
     - swr_shear_n064_xmir
     - swr_shear_n064_ymir
@@ -2928,6 +2608,7 @@ io_contract:
     - swr_shear_n064
     - swr_shear_n064_axis
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     - swr_shear_n064_shift
     - swr_shear_n064_xmir
     - swr_shear_n064_ymir
@@ -3331,6 +3012,7 @@ io_contract:
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: sqrt(mean(final.hu * final.hu))
     op: ge
@@ -3338,11 +3020,13 @@ io_contract:
       per_case:
         swr_shear_n064: 0.02591682
         swr_shear_n064_rect: 0.0358658
+        swr_shear_n064_shared: 0.03765617
   - test_id: l3_splitting_order_nonuniform_f
     quantity: order.hu_rms.upper
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: sqrt(mean(final.hu * final.hu))
     op: le
@@ -3350,11 +3034,13 @@ io_contract:
       per_case:
         swr_shear_n064: 0.02591688
         swr_shear_n064_rect: 0.03586588
+        swr_shear_n064_shared: 0.03765625
   - test_id: l3_splitting_order_nonuniform_f
     quantity: order.hu_mean.lower
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: mean(final.hu)
     op: ge
@@ -3362,11 +3048,13 @@ io_contract:
       per_case:
         swr_shear_n064: -0.008321736
         swr_shear_n064_rect: -0.007526936
+        swr_shear_n064_shared: 0.008484319
   - test_id: l3_splitting_order_nonuniform_f
     quantity: order.hu_mean.upper
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: mean(final.hu)
     op: le
@@ -3374,11 +3062,13 @@ io_contract:
       per_case:
         swr_shear_n064: -0.008321718
         swr_shear_n064_rect: -0.00752692
+        swr_shear_n064_shared: 0.008484337
   - test_id: l3_splitting_order_nonuniform_f
     quantity: order.hv_rms.lower
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: sqrt(mean(final.hv * final.hv))
     op: ge
@@ -3386,11 +3076,13 @@ io_contract:
       per_case:
         swr_shear_n064: 0.04048892
         swr_shear_n064_rect: 0.04485663
+        swr_shear_n064_shared: 0.06128829
   - test_id: l3_splitting_order_nonuniform_f
     quantity: order.hv_rms.upper
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: sqrt(mean(final.hv * final.hv))
     op: le
@@ -3398,11 +3090,13 @@ io_contract:
       per_case:
         swr_shear_n064: 0.04048901
         swr_shear_n064_rect: 0.04485673
+        swr_shear_n064_shared: 0.06128842
   - test_id: l3_splitting_order_nonuniform_f
     quantity: order.hv_mean.lower
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: mean(final.hv)
     op: ge
@@ -3410,11 +3104,13 @@ io_contract:
       per_case:
         swr_shear_n064: 0.03040306
         swr_shear_n064_rect: 0.04095345
+        swr_shear_n064_shared: -0.05694026
   - test_id: l3_splitting_order_nonuniform_f
     quantity: order.hv_mean.upper
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: mean(final.hv)
     op: le
@@ -3422,11 +3118,13 @@ io_contract:
       per_case:
         swr_shear_n064: 0.03040313
         swr_shear_n064_rect: 0.04095354
+        swr_shear_n064_shared: -0.05694014
   - test_id: l3_splitting_order_nonuniform_f
     quantity: mass_drift_rel
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: abs(sum(final.h) - sum(initial.h)) / sum(initial.h)
     op: le
@@ -3436,6 +3134,7 @@ io_contract:
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dx
       + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h)) / derived.dy)
@@ -3446,6 +3145,7 @@ io_contract:
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g * history.h)) /
       derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g * history.h)) / derived.dy))
@@ -3456,6 +3156,7 @@ io_contract:
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: final.step - derived.n_step
     op: eq
@@ -3465,6 +3166,7 @@ io_contract:
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
     op: le
@@ -3474,6 +3176,7 @@ io_contract:
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(comparand.final.hu), 1.0)
     op: le
@@ -3483,6 +3186,7 @@ io_contract:
     target_cases:
     - swr_shear_n064
     - swr_shear_n064_rect
+    - swr_shear_n064_shared
     per_case: true
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hv), maxabs(comparand.final.hv), 1.0)
     op: le

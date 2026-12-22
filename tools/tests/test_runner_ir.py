@@ -306,7 +306,7 @@ class DriveAgreementTest(unittest.TestCase):
                 self.assertEqual(refusals, [])
                 self.assertEqual(layouts, pe.distribute_layouts(ir))
                 with_axes += bool(layouts)
-        self.assertEqual(with_axes, 16 + 2 + 2)   # 16 bench nodes, 2 variants, coriolis, swe2d
+        self.assertEqual(with_axes, 15 + 2 + 2)   # 15 bench nodes, 2 variants, coriolis, swe2d
         for new in ("V", "stage_t"):
             variables = {v["name"]: v["shape_expr"]
                          for v in pe.snapshot_schema(irs[f"rk4_{new}"])["variables"]}
@@ -404,12 +404,11 @@ _CENSUS = {
     "dynamics_shallow_water_time_update_2d_rk4": (7, 6, 1, 7, 7, 7, 7),
     "dynamics_shallow_water_time_update_2d_ssprk2": (8, 7, 1, 8, 8, 8, 8),
     "advdiff1d_linear": (8, 8, 0, 8, 0, 8, 0),
-    "shallow_water2d": (25,) * 7,
     "shallow_water2d_rusanov_p0_ssprk2": (25,) * 7,
     "shallow_water2d_rusanov_p0_rk4": (25,) * 7,
     "shallow_water2d_channel": (35,) * 7,
     # the wave case (`ny = 4`, min_block 2) is replicated where the grid splits `y` in three or more
-    "shallow_water2d_rotating": (18, 18, 17, 18, 17, 18, 18),
+    "shallow_water2d_rotating": (20, 20, 19, 20, 19, 20, 20),
     "shallow_water2d_channel_subcycled": (19,) * 7,
     "shallow_water2d_coriolis_held_ssprk2": (11,) * 7,
     "shallow_water2d_coriolis_held_rk4": (11,) * 7,
@@ -438,7 +437,6 @@ _LAYOUTS = {
         **{n: (None, _C(0), _C(1)) for n in ("U_n", "L_flux", "S_b", "U_np1")},
         "z_b": (_C(0), _C(1))},
     "advdiff1d_linear": {"u": (_C(0),)},
-    "shallow_water2d": {n: (_C(0), _C(1)) for n in ("h", "hu", "hv", "z_b")},
     "shallow_water2d_channel": {n: (_C(0), _C(1)) for n in ("h", "hu", "hv")},
     "shallow_water2d_rotating": {n: (_C(0), _C(1)) for n in ("h", "hu", "hv", "z_b", "f")},
     "shallow_water2d_channel_subcycled": {n: (_C(0), _C(1)) for n in ("h", "hu", "hv")},

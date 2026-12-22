@@ -1,36 +1,17 @@
-# Controlled Spec: 2D rotating shallow water, assembled from `shallow_water2d` and a Coriolis process (problem spec)
+# Controlled Spec: 2D rotating shallow water, the `SSPRK2` method as dynamics and a split `RK4` rotation (method of physics `shallow_water2d_coriolis` revision 1)
 
 ## 0. Meta information
 - `spec_id`: `shallow_water2d_rotating`
-- `spec_version`: `0.1.3`
+- `spec_version`: `0.1.4`
 - `status`: `controlled_draft`
 - `spec_kind`: `problem`
 - `domain`: `dynamics`
 - `family`: `shallow_water`
 
 ## 1. Problem definition
-The target is the conservative 2D shallow water equation of the member `problem` `shallow_water2d` with a Coriolis source term added to the two momentum equations:
-$$
-\frac{\partial h}{\partial t}
-+ \frac{\partial (hu)}{\partial x}
-+ \frac{\partial (hv)}{\partial y}
-= 0
-$$
-$$
-\frac{\partial (hu)}{\partial t}
-+ \frac{\partial }{\partial x}\left(hu^2 + \frac{1}{2} g h^2\right)
-+ \frac{\partial (huv)}{\partial y}
-= -gh\frac{\partial z_b}{\partial x} + f\,(hv)
-$$
-$$
-\frac{\partial (hv)}{\partial t}
-+ \frac{\partial (huv)}{\partial x}
-+ \frac{\partial }{\partial y}\left(hv^2 + \frac{1}{2} g h^2\right)
-= -gh\frac{\partial z_b}{\partial y} - f\,(hu)
-$$
-The Coriolis parameter $f(x,y)$ is a time-invariant field given per cell; it may vary along both axes.
+This `problem` is a method of physics `shallow_water2d_coriolis` revision `1` (`deps.yaml` `dependencies.physics`): it solves the coupled problem that revision states, and does not restate its equations. It is an **assembled model**: it does not discretize the dynamics itself. It binds the member `problem` `shallow_water2d_rusanov_p0_ssprk2`, a method of physics `shallow_water2d` revision `1`, to the revision's role `dynamics` (`deps.yaml` `role:`), and integrates the revision's Coriolis process by a rotation process of its own: the source of the `component` `dynamics_shallow_water_source_2d_coriolis` integrated by the `component` `dynamics_shallow_water_time_update_2d_rk4`. The two are composed by Lie (first-order) operator splitting, member first (§5). The rotation process is called every `rotation_every` member steps with a time step of `rotation_every` times the member's, and it is switched on and off at run time by an input (§5, §6).
 
-This `problem` is an **assembled model**: it does not discretize the dynamics itself. It composes the member `problem` `shallow_water2d`, which advances every term but the Coriolis source, and a rotation process, the Coriolis source of the `component` `dynamics_shallow_water_source_2d_coriolis` integrated by the `component` `dynamics_shallow_water_time_update_2d_rk4`, by Lie (first-order) operator splitting, member first (§5). The rotation process is called every `rotation_every` member steps with a time step of `rotation_every` times the member's, and it is switched on and off at run time by an input (§5, §6). The splitting is a property of this `spec`: the discrete solution is the composition of §5, not a discretization of the equations above that converges faster than first order in time.
+The splitting is first order in time: the discrete solution is the composition of §5, not a discretization of the revision's equations that converges faster than that.
 
 ## 2. Definition of variables and coordinates
 The coordinate system is 2D Cartesian coordinates, the coordinate names are `x`,`y`, and the unit is `m`.
@@ -40,19 +21,19 @@ The coordinate system is 2D Cartesian coordinates, the coordinate names are `x`,
 - `z_b`: bottom topography, cell-centered placement, unit `m`, time-invariant
 - `f`: Coriolis parameter, cell-centered placement, unit `1/s`, time-invariant
 
-The sign convention of `f` is the Coriolis `component`'s: `f>0` turns a `+x` momentum toward `-y` and a `+y` momentum toward `+x`.
+The sign convention of `f` is the revision's.
 
-The equations of §1 are invariant under the exchange of the two axes, $(h, hu, hv)(x, y)\to(h, hv, hu)(y, x)$ with $z_b(x, y)\to z_b(y, x)$ and $f(x,y)\to -f(y,x)$; under the reflection $x\to L_x-x$ with $hu\to-hu$ and $f\to -f$; under the reflection $y\to L_y-y$ with $hv\to-hv$ and $f\to -f$; and under a translation of every field along either axis (the domain is doubly periodic). A reflection and the exchange reverse the sense of rotation, so the Coriolis parameter of the transformed configuration is the negated, transformed field. Every field of the initial state and `f` are inputs (`tests.md`), so the transformed configuration of each is a case of this `problem`, and §5 states the equivariance of the composition under each.
+The equivariances of the revision are discrete ones on this grid: the case with `nx` ↔ `ny`, `L_x` ↔ `L_y`, the initial state transposed with its two momentum components exchanged and $f'_{i,j}=-f_{j,i}$; the case reflected along `x` with `hu` sign-reversed and $f'_{i,j}=-f_{nx+1-i,j}$; the same along `y` with `hv` sign-reversed and $f'_{i,j}=-f_{i,ny+1-j}$; and the case with every field moved by a whole number of cells along either axis. §5 states that the composition keeps each. Every field of the initial state and `f` are inputs (`tests.md`), so the transformed configuration of each is a case of this `problem`.
 
 ## 3. Type definition of domain and boundary conditions
 The domain is the member's: the orthogonal periodic domain $[0,L_x)\times[0,L_y)$ with a uniform cell-centered finite-volume grid, $dx=L_x/nx$, $dy=L_y/ny$, and periodic boundaries on all sides. The boundary condition is applied inside the member's step; the rotation process is pointwise and needs none.
 
-The runtime inputs are the member's (grid, topography, initial state, time, `dt` rule, history stride, restart-point stride) and this `spec`'s own: the field `f`, the selector `rotation` and the interval `rotation_every` (§6). The default input used for verification is defined in `tests.md`.
+The runtime inputs are the grid, the topography, the initial state, the time, the inputs of the `dt` rule, the history stride, the restart-point stride, the field `f`, the selector `rotation` and the interval `rotation_every` (§6). The default input used for verification is defined in `tests.md`.
 
 ## 4. Dependent `component` and adopted `profile`
 This `spec` adopts no `profile`. It declares one member `problem` and two `component`s directly, each of which is therefore a direct dependency of this `spec`. `<ir_ref>/dependency_graph.json` is the only exhaustive statement of the resolved closure (the member's own `component`s are in it, as transitive dependencies). The runner harness is not in it: it belongs to the implementation target the node is built for.
 
-- **Member `problem` `shallow_water2d`**, compatibility constraint `>=0.5.1 <1.0.0`. This `spec` takes from it the operation `shallow_water2d__step`: ONE step of the bottom-topography shallow water equation without rotation (its §5), over `h`, `hu`, `hv` (`inout`) and `z_b` (`in`), with the grid, the spacings, `g`, `dt` and `t`, returning a logical result. The procedure names of §5.1 of the member's `Controlled Spec` are exactly `shallow_water2d__step`, which is the condition under which a `problem` is admitted as a member.
+- **Member `problem` `shallow_water2d_rusanov_p0_ssprk2`, role `dynamics`**, compatibility constraint `>=0.1.1 <1.0.0`. It is a method of physics `shallow_water2d` revision `1`, the revision the catalog binds this revision's role `dynamics` to. This `spec` takes from it the operation `shallow_water2d_rusanov_p0_ssprk2__step`: ONE `SSPRK2` step of the shallow water equations over bottom topography without rotation (its §5), over `h`, `hu`, `hv` (`inout`) and `z_b` (`in`), with the grid, the spacings, `g`, `dt` and `t`, returning a logical result. The procedure names of §5.1 of the member's `Controlled Spec` are exactly `shallow_water2d_rusanov_p0_ssprk2__step`, which is the condition under which a `problem` is admitted as a member.
 - **`component` `dynamics_shallow_water_source_2d_coriolis`**, compatibility constraint `>=0.2.0 <1.0.0`: the operation `dynamics_shallow_water_source_2d_coriolis__apply`, the pointwise source $[0,\ f\,hv,\ -f\,hu]$ of a conserved-variable field `U` ordered `[h, hu, hv]` along its first extent, with a guard result.
 - **`component` `dynamics_shallow_water_time_update_2d_rk4`**, compatibility constraint `>=0.1.1 <1.0.0`: the operation `dynamics_shallow_water_time_update_2d_rk4__advance`, one classical four-stage Runge-Kutta step of a tendency procedure over a field `U` of `ncomp` components, with a guard result.
 
@@ -63,7 +44,7 @@ One call of `shallow_water2d_rotating__step` advances the state `h`, `hu`, `hv` 
 
 The step is fixed to the following order.
 1. **Guards of this `spec`.** When `rotation` is neither `0` nor `1`, or `rotation_every < 1`, the result is `false` and nothing further runs: neither the member nor a `component` is called.
-2. **The member.** Call `shallow_water2d__step` ONCE, with this call's `nx`, `ny`, `dx`, `dy`, `g`, `dt`, `t`, `z_b` and the state `h`, `hu`, `hv` themselves, so that the member's output is the state the rest of the step reads. A `false` result of the member is this step's `false` result, and nothing further runs.
+2. **The member.** Call `shallow_water2d_rusanov_p0_ssprk2__step` ONCE, with this call's `nx`, `ny`, `dx`, `dy`, `g`, `dt`, `t`, `z_b` and the state `h`, `hu`, `hv` themselves, so that the member's output is the state the rest of the step reads. A `false` result of the member is this step's `false` result, and nothing further runs.
 3. **The rotation process, when it fires.** When `rotation = 0`, or when it does not fire on this step, the step ends here with result `true`, and the state is exactly the member's output. When it fires, take ONE step of `dynamics_shallow_water_time_update_2d_rk4__advance` of length $k\,\Delta t$, starting at time `t`, over the field $U=[h, hu, hv]$ (`ncomp = 3`, the components along the first extent, `nx` × `ny` interior cells, no ghost cells) packed from the member's output, with the tendency
 $$
 R(t, U) = S(U),\qquad S_{\cdot,i,j}=\left[0,\ f_{i,j}\,(hv)_{i,j},\ -f_{i,j}\,(hu)_{i,j}\right]
@@ -213,12 +194,21 @@ procedures:
 ```
 
 ## 6. Model parameters and the runtime input contract
-The physical constants and the bottom topography are the member's: `g=9.81 m/s2`, `H_0=1.0 m`, `topography_profile` in `williamson_tc5_cone` and `flat` with the cone of the member's §6. The member's runtime input contract applies unchanged (its §6), and this `spec` adds:
+The gravitational acceleration `g`, the representative depth `H_0`, the two bottom-topography profiles `flat` and `williamson_tc5_cone` and the admissible initial state are the revision's (`physics.md`); this `spec` adds no physical parameter and admits no other topography. The topography, the initial state and `f` are host data: `tests.md` states each as a closed form over the inputs, and the host evaluates it per case at the cell centres and hands it to the driver as the state before the first step.
+
+The case input requires the following.
+- `L_x`, `L_y`, `nx`, `ny`
+- `topography_profile`, and for `williamson_tc5_cone` its centre `x_c_fraction`, `y_c_fraction` (the defaults and admissible range of physics `shallow_water2d` revision 1; a value outside it is not a valid case); `z_b` sampled at the cell centres must satisfy `z_b>0` in at least 1 cell
+- `initial_condition` (`h`, `hu`, `hv`)
+- `t_start`, `t_end`
+- `dt_scale`, the factor on the step of the `dt` rule
+- `history.every`, the number of committed steps between two samples of `h`, `hu` and `hv` the driver writes
+- `restart_points.every`, the number of committed steps between two restart points the driver commits
 - `rotation`: the selector of the rotation process, an integer, `1` on and `0` off. Any other value is refused by step 1 of §5.
 - `rotation_every`: the interval $k$ of the rotation process in member steps, an integer of at least `1`. A smaller value is refused by step 1 of §5. It is read whatever the value of `rotation`.
-- `f`: the Coriolis parameter per cell, unit `1/s`. It is host data: `tests.md` states it as a closed form over the inputs, and the host evaluates it per case and hands it to the driver with the initial state.
+- `f`: the Coriolis parameter per cell, unit `1/s`. It is time-invariant.
 
-The `dt` rule is the member's, host data: `tests.md` §3 states it, and `f` does not enter it. A case in which $\max_{i,j}|f_{i,j}|\,k\,\Delta t > 2\sqrt{2}$ lies outside the stability interval of RK4 on the imaginary axis, and outside the domain of validity of this `spec`; no step refuses it. The condition bounds the rotation step, so it does not apply to a case in which the rotation process fires on no step of the run (`rotation` $=0$, or $k$ larger than the case's step count from its initial state). The member's conditions on the initial state (`h>0`, the free surface above the bottom of the face neighbours) apply. An undefined parameter is an error without implicit completion.
+The `dt` rule is host data: `tests.md` §3 states it whole, the host computes `n_step` and `dt` by it from `dt_scale`, `t_start`, `t_end` and the initial state, and neither `f` nor `rotation_every` enters it. This `spec` states no Step rules and no Exchanges, and the member's Step rules do not apply to a case of this `spec`: `n_step` is the ceiling `tests.md` §3 gives, not rounded up to a multiple of anything, and `rotation_every` is a count of steps, not a time. `shallow_water2d_rotating__step` receives `dt` and computes neither. A case in which $\max_{i,j}|f_{i,j}|\,k\,\Delta t > 2\sqrt{2}$ lies outside the stability interval of RK4 on the imaginary axis, and outside the domain of validity of this `spec`; no step refuses it. The condition bounds the rotation step, so it does not apply to a case in which the rotation process fires on no step of the run (`rotation` $=0$, or $k$ larger than the case's step count from its initial state). The member's conditions on the initial state (`h>0`, the free surface above the bottom of the face neighbours) apply. An undefined parameter is an error without implicit completion.
 
 ## 7. Prohibitions
 Everything the member's §7 forbids is forbidden here; in particular the scheme of the member's step is the member's, and this `spec` adds no term to it. Further:
@@ -231,10 +221,12 @@ Everything the member's §7 forbids is forbidden here; in particular the scheme 
 ## 8. Traceability
 The resolution result is recorded by the host: `<ir_ref>/ir_meta.json` carries the node's own `spec_kind` / `spec_id` / `spec_version`, and `<ir_ref>/dependency_graph.json` carries the resolved closure — `all_nodes` as `<spec_kind>/<spec_id>@<version>` for every node of it: this `spec`, the member `problem`, the member's `component`s and this `spec`'s two `component`s. No `profile` is adopted by this `spec`; the member's adopted `profile` resolves within the member.
 
+The physics revision this method solves is recorded by the host as well: the pin of `deps.yaml` `dependencies.physics` and the bytes of the revision's two files are hashed into the keys of the phases whose leaves are seeded them (`docs/SPEC.md` requirement 19). The member's role is checked against the revision's `roles:` in the catalog on every run.
+
 The reference basis is that of the member (Williamson et al. 1992, Audusse et al. 2004, LeVeque 2002, Toro 2009), with the inertia-gravity (Poincaré) wave of the linearised rotating shallow water equations for the frequency judgment of `tests.md` (Gill 1982, *Atmosphere-Ocean Dynamics*, §7.3). The assembled-model mechanism (a `problem` that composes `problem`s) is that of the system tier, Part 1, of `docs/design/scale_migration.md` §Order item 3.
 
 ## 9. tests reference
-The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_rotating/tests.md`, with `test_profile_version` of `0.3.0`.
+The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_rotating/tests.md`, with `test_profile_version` of `0.4.0`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d_coriolis/r1/tests.md`.
 
 ## 10. AD preparation information
 `ad_readiness.enabled` is `false`. The member's step is differentiable under the member's §10, and the rotation process is linear in the state; the selector and the firing rule are integer branches on inputs, not on the state. AD of an assembled model is not prepared in this version.

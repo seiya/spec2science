@@ -7,7 +7,8 @@
 # `dt_rot` local, the unpack before the result, the private state `rot_f` / `ok_source_state`
 # copied by a loop. Each patch here was written from the defect's title and the PR-S2 patch
 # before any run, and none was changed after one. `note` records where the generated shape
-# makes the re-expression differ from the PR-S2 patch.
+# makes the re-expression differ from the PR-S2 patch. They apply to that model alone, whose member
+# is the unsplit `shallow_water2d`; `mutants.yaml` names the member of 0.1.4.
 "1":
   title: the two calls swapped (rotation before the member)
   class: must_catch

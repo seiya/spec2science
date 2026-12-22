@@ -217,9 +217,10 @@ def main() -> int:
 
     # judgments 1, 2: the interval pair's closed forms and the mutants' effect on them
     cdir = work / "ir" / "case_inputs"
+    f0_of = {c["case_id"]: c["inputs"]["rotation"]["f0"] for c in ir["case"]["test_case_set"]}
     for cid in build_ir.ROT_CASES:
         ci = json.loads((cdir / f"{cid}.json").read_text())
-        n, dt, f0 = int(ci["derived.n_step"]), ci["derived.dt"], 50.0
+        n, dt, f0 = int(ci["derived.n_step"]), ci["derived.dt"], f0_of[cid]
         u0, v0 = 0.1, 0.05
         k = int(ci["inputs.rotation.every"])
         e = closed_form(f0, k, dt, n, u0, v0)
