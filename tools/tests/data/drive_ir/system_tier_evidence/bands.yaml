@@ -120,29 +120,37 @@ order.hu_mean:
   lower:
     swr_shear_n064: -0.008321736
     swr_shear_n064_rect: -0.007526936
+    swr_shear_n064_shared: 0.008484319
   upper:
     swr_shear_n064: -0.008321718
     swr_shear_n064_rect: -0.00752692
+    swr_shear_n064_shared: 0.008484337
 order.hu_rms:
   lower:
     swr_shear_n064: 0.02591682
     swr_shear_n064_rect: 0.0358658
+    swr_shear_n064_shared: 0.03765617
   upper:
     swr_shear_n064: 0.02591688
     swr_shear_n064_rect: 0.03586588
+    swr_shear_n064_shared: 0.03765625
 order.hv_mean:
   lower:
     swr_shear_n064: 0.03040306
     swr_shear_n064_rect: 0.04095345
+    swr_shear_n064_shared: -0.05694026
   upper:
     swr_shear_n064: 0.03040313
     swr_shear_n064_rect: 0.04095354
+    swr_shear_n064_shared: -0.05694014
 order.hv_rms:
   lower:
     swr_shear_n064: 0.04048892
     swr_shear_n064_rect: 0.04485663
+    swr_shear_n064_shared: 0.06128829
   upper:
     swr_shear_n064: 0.04048901
     swr_shear_n064_rect: 0.04485673
+    swr_shear_n064_shared: 0.06128842
 wave.phase_error:
   upper: 0.05

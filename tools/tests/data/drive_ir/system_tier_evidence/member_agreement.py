@@ -44,6 +44,8 @@ difference; keys named differently on the two sides are not compared, the captur
 default invocation (Part 1's pair) reports DIFFER on R's certified IRs (2026-11-13): the two IRs
 bracket the initial `hu` expression differently and their case files differ by one ulp in 1702
 of 4096 cells; with `--at shallow_water2d_rotating@0.1.0 --at shallow_water2d@0.5.1` it AGREEs.
+The member was `shallow_water2d` up to `shallow_water2d_rotating@0.1.3`: a pair of those versions
+needs `--member shallow_water2d` too.
 
 Exit 0 when nothing is found, 1 otherwise.
 
@@ -239,7 +241,7 @@ def main() -> int:
     global STATE_FIELDS
     ap = argparse.ArgumentParser()
     ap.add_argument("--composite", default="shallow_water2d_rotating")
-    ap.add_argument("--member", default="shallow_water2d")
+    ap.add_argument("--member", default="shallow_water2d_rusanov_p0_ssprk2")
     ap.add_argument("--composite-case", default="swr_off_cone_n064")
     ap.add_argument("--member-case", default="swe2d_ref_n064_sx000_sy000_dts100")
     ap.add_argument("--pair", action="append", default=[],

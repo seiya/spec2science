@@ -26196,7 +26196,7 @@ class ProblemsDependencyKeyTests(unittest.TestCase):
                 if members:
                     problems[deps.parent.name] = members
         self.assertEqual(problems, {
-            "shallow_water2d_rotating": ["shallow_water2d"],
+            "shallow_water2d_rotating": ["shallow_water2d_rusanov_p0_ssprk2"],
             "shallow_water2d_channel_subcycled": ["shallow_water2d_channel"],
             "shallow_water2d_coriolis_held_ssprk2": ["shallow_water2d_rusanov_p0_ssprk2"],
             "shallow_water2d_coriolis_held_rk4": ["shallow_water2d_rusanov_p0_rk4"]})
@@ -26278,7 +26278,7 @@ class ProblemsDependencyKeyTests(unittest.TestCase):
             _load_spec_catalog.cache_clear()
 
     def test_the_corpus_graphs_do_not_move_with_the_problems_key(self) -> None:
-        """For the three corpus problems, the closure signature and the direct-dependency set
+        """For two corpus problems that pin no physics, the closure signature and the direct-dependency set
         the test_contract key reads are the same with the `problems` key in the tables and with the
         tables put back to their previous members. Over the real `spec/`, no `workspace/`."""
         import tools.orchestration_runtime as ort
@@ -26286,7 +26286,7 @@ class ProblemsDependencyKeyTests(unittest.TestCase):
         old_allowed = frozenset({"components", "profiles", "infrastructure"})
         old_pairs = tuple(p for p in ort._DEPS_KEY_KIND_FIELDS if p[0] != "problems")
         self.assertNotEqual(old_pairs, ort._DEPS_KEY_KIND_FIELDS)
-        for sid in ("advdiff1d_linear", "shallow_water2d", "shallow_water2d_channel"):
+        for sid in ("advdiff1d_linear", "shallow_water2d_channel"):
             with self.subTest(sid=sid):
                 ref = ort.resolve_spec_ref_for(self._SAMPLE_ROOT, "problem", sid)
                 self.assertTrue(ref)

@@ -2,8 +2,8 @@
 """System tier PR-S2 bench (unbilled, no LLM): the hand-authored IR of
 `problem/shallow_water2d_rotating` (`build_ir.py`), a HAND-WRITTEN composing model
 (`models/shallow_water2d_rotating_model.f90`), and the CERTIFIED sources of its closure from the
-operator's `workspace/pipelines/` (the member `shallow_water2d` and its three components,
-Coriolis, RK4), each at the version the catalog holds; the harness is the hand-written model of
+operator's `workspace/pipelines/` (the member
+`shallow_water2d_rusanov_p0_ssprk2` and its three components, Coriolis, RK4), each at the version the catalog holds; the harness is the hand-written model of
 the current harness spec (`HAND_HARNESS`), since no certified harness has the capture interface
 the rendered driver calls (issue #644 P4a). Run from the repository root:
 
@@ -91,7 +91,7 @@ CLOSURE = (("infrastructure", "harness_fortran_cpu"),
            ("component", "dynamics_shallow_water_boundary_2d_periodic_copy"),
            ("component", "dynamics_shallow_water_flux_2d_rusanov_p0"),
            ("component", "dynamics_shallow_water_time_update_2d_ssprk2"),
-           ("problem", "shallow_water2d"),
+           ("problem", "shallow_water2d_rusanov_p0_ssprk2"),
            ("component", build_ir.CORIOLIS),
            ("component", build_ir.RK4))
 
@@ -102,14 +102,11 @@ CLOSURE = (("infrastructure", "harness_fortran_cpu"),
 HAND_HARNESS = REPO / "tools/tests/data/driver_e2e/harness_fortran_cpu_model.f90"
 
 
-#: `--at <spec_id>@<version>`: read that node at that version in place of the catalog's. Issue
-#: #632 P2 moved the member to `0.5.2` and this node to `0.1.1` (a restart case each, no scheme
-#: change) before any pipeline exists at either, so until they are certified this bench runs with
-#: `--at shallow_water2d@0.5.1 --at shallow_water2d_rotating@0.1.0`, and prints what it read.
-#: Issue #644 P4b moved the member to `0.5.3`, RK4 to `0.1.2` and this node to `0.1.2` (the
-#: sampled variables and the restart points, no scheme change): until those are certified, pass
-#: `--at shallow_water2d@0.5.2 --at dynamics_shallow_water_time_update_2d_rk4@0.1.1` (and
-#: `--at shallow_water2d_rotating@0.1.1` with `--ir certified` / `--model generated`).
+#: `--at <spec_id>@<version>`: read that node at that version in place of the catalog's, and print
+#: what was read: for a node of the closure whose catalog version has no pipeline yet. The closure
+#: names the member of `0.1.4`: the certified IR and model of an earlier version of this node call
+#: the unsplit `shallow_water2d` and do not link here, so `--ir certified` / `--model generated`
+#: need a certified run at `0.1.4` or later.
 AT: dict[str, str] = {}
 
 

@@ -374,8 +374,8 @@ class ProblemDependencySurfaceTest(unittest.TestCase):
         nothing cannot pass."""
         from tools.orchestration_runtime import resolve_spec_ref_for
         from tools.spec_input_gates import problem_procedure_names
-        for sid in ("shallow_water2d", "advdiff1d_linear", "shallow_water2d_rotating",
-                    "shallow_water2d_channel"):
+        for sid in ("shallow_water2d_rusanov_p0_ssprk2", "advdiff1d_linear",
+                    "shallow_water2d_rotating", "shallow_water2d_channel"):
             with self.subTest(sid=sid):
                 ref = resolve_spec_ref_for(SAMPLE_ROOT, "problem", sid)
                 self.assertTrue(ref)

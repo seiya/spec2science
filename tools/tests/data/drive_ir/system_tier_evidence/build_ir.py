@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Builds the hand-authored IR of `problem/shallow_water2d_rotating@0.1.2` (system tier PR-S2;
-the restart case of issue #632 P2; the restart points of issue #644 P4b) from `tests.md` of that node: the cases (§2-§4), the judged
+"""Builds the hand-authored IR of `problem/shallow_water2d_rotating@0.1.4` (system tier PR-S2;
+the restart case of issue #632 P2; the restart points of issue #644 P4b; the member and the cases of
+the shared experiments of physics `shallow_water2d_coriolis` r1) from `tests.md` of that node: the cases (§2-§4), the judged
 quantities (§5) and the tests (§6), transcribed by hand into a generator so that the
 transcription is reviewable as code. It is NOT an output of `Compile`. The member's hand IR
-(`../pr3_evidence/ir/shallow_water2d.yaml`) supplies the `drive` / `public_api` / `io_contract`
+(`../pr3_evidence/ir/shallow_water2d_rusanov_p0_ssprk2.yaml`) supplies the `drive` / `public_api` / `io_contract`
 skeleton, extended with the composite's arguments; its descriptive text (`algorithm`, the
 `io_contract.inputs` descriptions) is the member's and is read by no gate and no step of the
 bench. What the bench depends on is `drive`, `public_api`, the cases, the tests and the
@@ -26,15 +27,15 @@ from typing import Any
 import yaml
 
 HERE = Path(__file__).resolve().parent
-MEMBER_IR = HERE.parent / "pr3_evidence" / "ir" / "shallow_water2d.yaml"
+MEMBER_IR = HERE.parent / "pr3_evidence" / "ir" / "shallow_water2d_rusanov_p0_ssprk2.yaml"
 TRANSCRIPTION = HERE.parent / "pr3_evidence" / "ir" / "shallow_water2d_rotating.yaml"
 SID = "shallow_water2d_rotating"
-VERSION = "0.1.2"
+VERSION = "0.1.4"
 NODE_KEY = f"problem/{SID}@{VERSION}"
 SPEC_DIR = f"spec/problem/dynamics/shallow_water/{SID}"
 CORIOLIS = "dynamics_shallow_water_source_2d_coriolis"
 RK4 = "dynamics_shallow_water_time_update_2d_rk4"
-TEST_PROFILE = ("shallow_water2d_rotating_baseline", "0.3.0")
+TEST_PROFILE = ("shallow_water2d_rotating_baseline", "0.4.0")
 
 # ---------------------------------------------------------------------------------------------
 # closed forms (tests.md §2)
@@ -85,7 +86,7 @@ DERIVED = {
     "dy": f"{GR}.L_y / {GR}.ny",
     "lam0": ("max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dx"
              " + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h)) / derived.dy)"),
-    "dt_raw": "inputs.dt_rule.dt_scale * inputs.dt_rule.cfl_target / derived.lam0",
+    "dt_raw": "inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0",
     "n_step": "ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)",
     "dt": "(inputs.time.t_end - inputs.time.t_start) / derived.n_step",
 }
@@ -98,10 +99,10 @@ def case(case_id: str, *, nx: int, ny: int, L_x: float = 1.0, L_y: float = 1.0,
          topography: dict[str, Any] | None = None) -> dict[str, Any]:
     inputs = {
         "grid": {"nx": nx, "ny": ny, "L_x": L_x, "L_y": L_y},
-        "time": {"t_start": 0.0, "t_end": t_end},
+        "time": {"t_start": 0.0, "t_end": t_end, "dt_scale": dt_scale},
         "history": {"every": every},
         "restart_points": {"every": restart_every},
-        "dt_rule": {"kind": "cfl_ceil_n_step", "dt_scale": dt_scale, "cfl_target": 0.45},
+        "dt_rule": {"kind": "cfl_ceil_n_step", "cfl_target": 0.45},
         "initial": initial,
         "topography": topography or {"topography_profile": "flat"},
         "boundary": {"kind": "periodic"},
@@ -125,6 +126,8 @@ SHEAR_BASE = {"initial_profile": "shear_flow", "eta_x": 0.01, "eta_phase_x": 0.1
               "eta_y": 0.006, "eta_phase_y": 0.3, "mom_x0": 0.05, "mom_x1": 0.04,
               "mom_phase_y": 0.4, "mom_y0": -0.03, "mom_y1": 0.05, "mom_phase_x": 0.15}
 SHEAR_ROT = rot(1, 2, 20.0, 10.0, 0.2, 8.0, 0.05)
+# The `f` of the shared experiment `rotating_shear` (tests.md 4-4); the phases are the base's.
+SHARED_ROT = rot(1, 2, 5.0, 2.5, 0.2, 2.0, 0.05)
 
 
 def _neg(p: float) -> float:
@@ -191,6 +194,9 @@ def cases(member_ir: dict[str, Any]) -> list[dict[str, Any]]:
                           ("swr_rot_n016_k4_rem3", 4, 0.205)):
         out.append(case(cid, nx=16, ny=16, every=3, initial=uni, state=UNIFORM,
                         rotation=rot(1, k, 50.0), t_end=t_end))
+    # the shared experiment `inertial_oscillation` (tests.md 4-4)
+    out.append(case("swr_rot_n016_k1_shared", nx=16, ny=16, every=3, initial=uni, state=UNIFORM,
+                    rotation=rot(1, 1, 5.0)))
     # judgment 3: the inertia-gravity wave on an f-plane
     out.append(case("swr_pw_n128", nx=128, ny=4, L_y=1.0 / 32, every=10,
                     initial={"initial_profile": "poincare_wave_x", "eta0": 1.0e-3},
@@ -199,6 +205,9 @@ def cases(member_ir: dict[str, Any]) -> list[dict[str, Any]]:
     for n in (32, 64, 128, 256):
         out.append(case(f"swr_shear_n{n:03d}", nx=n, ny=n, every=20, initial=SHEAR_BASE,
                         state=SHEAR, rotation=SHEAR_ROT))
+    # the shared experiment `rotating_shear` (tests.md 4-4)
+    out.append(case("swr_shear_n064_shared", nx=64, ny=64, every=20, initial=SHEAR_BASE,
+                    state=SHEAR, rotation=SHARED_ROT))
     for suffix, fn in (("axis", axis_exchange), ("xmir", x_mirror), ("ymir", y_mirror)):
         i, q = fn(SHEAR_BASE, SHEAR_ROT)
         out.append(case(f"swr_shear_n064_{suffix}", nx=64, ny=64, every=20, initial=i,
@@ -270,14 +279,15 @@ def cases(member_ir: dict[str, Any]) -> list[dict[str, Any]]:
 # tests (tests.md §6) and predicates (§5)
 
 BANDS_FILE = HERE / "bands.yaml"
-ROT_CASES = ("swr_rot_n016_k1", "swr_rot_n016_k4", "swr_rot_n016_k4_rem3")
+ROT_CASES = ("swr_rot_n016_k1", "swr_rot_n016_k1_shared", "swr_rot_n016_k4",
+             "swr_rot_n016_k4_rem3")
 PW_CASES = ("swr_pw_n128",)
 REFINE = ("swr_shear_n032", "swr_shear_n064", "swr_shear_n128", "swr_shear_n256")
-ORDER_CASES = ("swr_shear_n064", "swr_shear_n064_rect")
+ORDER_CASES = ("swr_shear_n064", "swr_shear_n064_rect", "swr_shear_n064_shared")
 PAIRS = {"axis_exchange": "swr_shear_n064_axis", "mirror_x": "swr_shear_n064_xmir",
          "mirror_y": "swr_shear_n064_ymir", "translation": "swr_shear_n064_shift"}
-SHEAR_ALL = (*REFINE, "swr_shear_n064_axis", "swr_shear_n064_rect", "swr_shear_n064_shift",
-             "swr_shear_n064_xmir", "swr_shear_n064_ymir")
+SHEAR_ALL = (*REFINE, "swr_shear_n064_axis", "swr_shear_n064_rect", "swr_shear_n064_shared",
+             "swr_shear_n064_shift", "swr_shear_n064_xmir", "swr_shear_n064_ymir")
 OFF_CONE = ("swr_off_cone_n064", "swr_off_cone_n064_twin")
 OFF_FLAT = ("swr_off_flat_n064",)
 GUARDS = {"l0_rotation_every_refusal_xfail": ("swr_guard_every0_n032", "swr_guard_everyneg_n032",
@@ -315,7 +325,8 @@ def band_tables(bands: dict[str, Any]) -> list[str]:
                      for k in NORMS]
             out.append(f"| {'`' + pair + '` order' if i == 0 else ''} | `{v}` | "
                        + " | ".join(cells) + " |")
-    out += ["", "| quantity | `swr_shear_n064` | `swr_shear_n064_rect` |", "| --- | --- | --- |"]
+    out += ["", "| quantity | " + " | ".join(f"`{c}`" for c in ORDER_CASES) + " |",
+            "| --- |" + " --- |" * len(ORDER_CASES)]
     for q in ("order.hu_rms", "order.hu_mean", "order.hv_rms", "order.hv_mean"):
         cells = [f"$[{tex(bands[q]['lower'][c], 6)},\\ {tex(bands[q]['upper'][c], 6)}]$"
                  for c in ORDER_CASES]
@@ -580,8 +591,8 @@ def skeleton(member_ir: dict[str, Any]) -> dict[str, Any]:
     ir["dependency"] = {
         "node_key": NODE_KEY,
         "direct_deps": [
-            {"kind": "problem", "node_key": "problem/shallow_water2d@0.5.3",
-             "operations": ["shallow_water2d__step"]},
+            {"kind": "problem", "node_key": "problem/shallow_water2d_rusanov_p0_ssprk2@0.1.1",
+             "operations": ["shallow_water2d_rusanov_p0_ssprk2__step"]},
             {"kind": "component", "node_key": f"component/{CORIOLIS}@0.2.0",
              "operations": [f"{CORIOLIS}__apply"]},
             {"kind": "component", "node_key": f"component/{RK4}@0.1.2",

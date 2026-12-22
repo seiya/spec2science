@@ -69,8 +69,9 @@ Subset rule (default; `--all-cases` runs every case): pass 1 runs the restart te
 base case whose id sorts before it (pass 1's order is what makes a "cached at the first call of
 a process" defect visible, so every case that precedes the base in the suite's process runs),
 and the continuation runs in pass 2. Only the tests whose `target_cases` all lie in that set are
-judged. Concretely: `rot` runs 23 base cases (`swr_dry_*` .. `swr_shear_n064_restart`; not
-`swr_shear_n128/_n256/_shift/_xmir/_ymir`); `chan_gen` / `chan_hand` run every case sorting
+judged. Concretely: `rot` runs 24 base cases (`swr_dry_*` .. `swr_shear_n064_restart`; not
+`swr_shear_n128/_n256/_shared/_shift/_xmir/_ymir`; 23 up to `tests.md` 0.3.0, before
+`swr_rot_n016_k1_shared`); `chan_gen` / `chan_hand` run every case sorting
 before `chan_tc4_ref_n032_dts100` (`chan_dry_*`, `chan_guard_*`, all `chan_tc2_*`, all
 `chan_tc3_*`) and the base.
 

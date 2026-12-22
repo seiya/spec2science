@@ -18,17 +18,17 @@
         return
       end if
   - old: |
-      call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
+      call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
     new: |
       if (rotation /= 1 .or. mod(step + 1, rotation_every) /= 0) then
-        call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
+        call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
       end if
   - old: |2
         !$omp end parallel do
       end subroutine shallow_water2d_rotating__step
     new: |2
         !$omp end parallel do
-        call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
+        call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
         ok = member_ok
       end subroutine shallow_water2d_rotating__step
 "2":
@@ -75,7 +75,7 @@
   class: must_catch
   patches:
   - old: |2
-        call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
+        call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
     new: |2
         member_ok = .true.
 "8":
@@ -83,12 +83,12 @@
   class: must_catch
   patches:
   - old: |2
-        call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
+        call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
     new: |2
         if (rotation == 1) then
           member_ok = .true.
         else
-          call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
+          call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
         end if
 "9":
   title: the member called on scratch copies, its result discarded
@@ -100,12 +100,12 @@
         logical :: member_ok
         real(dp), allocatable :: hs(:, :), hus(:, :), hvs(:, :)
   - old: |2
-        call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
+        call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
     new: |2
         hs = h
         hus = hu
         hvs = hv
-        call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, hs, hus, hvs, member_ok)
+        call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, hs, hus, hvs, member_ok)
 "10":
   title: the member's logical result ignored
   class: must_catch
@@ -154,19 +154,19 @@
   title: the member stepped with k*dt
   class: must_catch
   patches:
-  - old: "call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)"
-    new: "call shallow_water2d__step(nx, ny, dx, dy, g, real(rotation_every, dp) * dt, t, z_b, h, hu, hv, member_ok)"
+  - old: "call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)"
+    new: "call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, real(rotation_every, dp) * dt, t, z_b, h, hu, hv, member_ok)"
 "15":
   title: the member call inside the interval branch (called on rotation steps only)
   class: must_catch
   patches:
   - old: |2
-        call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
+        call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
     new: |2
         if (rotation == 1 .and. mod(step + 1, rotation_every) /= 0) then
           member_ok = .true.
         else
-          call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
+          call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
         end if
 "16":
   title: one logical actual shared by the member call and RK4 (RK4 overwrites the member's false)

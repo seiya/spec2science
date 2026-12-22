@@ -1,6 +1,7 @@
 ! A `problem` over a `problem` (system tier PR-S1): a HAND-WRITTEN composing model, not a certified
-! source; a copy of the PR-S1 fixture `tools/tests/data/driver_e2e/shallow_water2d_rotating_model.f90`.
-! `shallow_water2d_rotating__step` calls the member `shallow_water2d__step` (the bench links the
+! source; a copy of the PR-S1 fixture `tools/tests/data/driver_e2e/shallow_water2d_rotating_model.f90`,
+! over the member the `spec` names since 0.1.4 (the fixture keeps the unsplit `shallow_water2d`).
+! `shallow_water2d_rotating__step` calls the member `shallow_water2d_rusanov_p0_ssprk2__step` (the bench links the
 ! member's certified source) and then, when `rotation == 1` and
 ! `mod(step + 1, rotation_every) == 0`, takes one step of the certified RK4
 ! (`dynamics_shallow_water_time_update_2d_rk4@0.1.1`) of length `rotation_every * dt` of the
@@ -15,7 +16,7 @@
 ! the form the `problem` dependency-dataflow gate reads.
 module shallow_water2d_rotating_model
   use, intrinsic :: iso_fortran_env, only: real64
-  use shallow_water2d_model, only: shallow_water2d__step
+  use shallow_water2d_rusanov_p0_ssprk2_model, only: shallow_water2d_rusanov_p0_ssprk2__step
   use dynamics_shallow_water_source_2d_coriolis_model, only: &
     dynamics_shallow_water_source_2d_coriolis__apply
   use dynamics_shallow_water_time_update_2d_rk4_model, only: &
@@ -62,7 +63,7 @@ contains
     if (rotation /= 0 .and. rotation /= 1) return
     if (rotation_every < 1) return
 
-    call shallow_water2d__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
+    call shallow_water2d_rusanov_p0_ssprk2__step(nx, ny, dx, dy, g, dt, t, z_b, h, hu, hv, member_ok)
     ok = member_ok
     if (.not. ok) return
     if (rotation /= 1) return
