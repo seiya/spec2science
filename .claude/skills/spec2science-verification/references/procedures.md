@@ -55,8 +55,9 @@ python3 -m pytest tools/tests/ -q -p no:randomly
   runs did not separate them (96.7 / 103.0 s against 102.3 / 93.8 s). **The rule, not the
   spelling**: a scratch root must not be a path the suite makes assertions about. On a host whose
   `/tmp` is disk-backed, point `TMPDIR` at some OTHER tmpfs
-- **Never run two of these in parallel.** They share `TMPDIR`, which produces false failures
-  (hit for real once)
+- **Never run two of these in parallel.** They share literal `/tmp` paths, which
+  produces false failures (hit for real once, when they shared `TMPDIR` too; each run has its own
+  since 2026-12-23)
 - The baseline is the measured value on `origin/main`. Comparing via `git worktree` /
   `git archive` used to cost two failures of its own:
   `test_hooks_common.py::ForbidBackendCredentialReadTests` assumed the checkout sat at a

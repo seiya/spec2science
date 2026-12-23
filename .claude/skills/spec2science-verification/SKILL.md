@@ -276,8 +276,9 @@ python3 -m pytest tools/tests -q -p no:randomly -n <workers> > <scratch>/suite.t
 - **The count rots: re-measure before handing anything over, and put the baseline in the reviewer
   prose** — a stale count is taken for the baseline and hides a real failure.
 - **A scratch root must not be a path the suite asserts about** (never point `TMPDIR` at a guarded
-  path), and **never run two suites at once in one checkout**: they share `TMPDIR` and literal
-  `/tmp` paths.
+  path), and **never run two suites at once in one checkout**: they share literal `/tmp` paths.
+- **Start a suite in the foreground or with the tool's background option, never with a shell `&`**:
+  the child ignores SIGINT, and two rows of `test_run_configuration.py` fail whatever the change.
 - **A timing-budget row failing alone is not evidence of a defect** — compare against `origin/main`.
 - After any `-n` run, `git status --porcelain`.
 
