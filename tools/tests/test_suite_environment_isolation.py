@@ -793,6 +793,33 @@ class OperatorEnvironmentIsolationTests(unittest.TestCase):
             "test no longer reads the ambient environment and this witness needs a new "
             f"subject:\n{poisoned.stderr}")
 
+    def test_what_a_test_leaves_in_the_temporary_directory_goes_with_the_run(self) -> None:
+        """Serial and under workers, from a run whose test leaves a directory and fails."""
+        with tempfile.TemporaryDirectory() as td:
+            root, seen = Path(td) / "tmp", Path(td) / "seen"
+            root.mkdir()
+            probe = Path(td) / "test_probe.py"
+            probe.write_text(
+                "import pathlib, subprocess, sys, tempfile\n"
+                "def test_leaves(tmp_path):\n"
+                "    child = subprocess.check_output([sys.executable, '-c',\n"
+                "        'import tempfile; print(tempfile.mkdtemp())'], text=True).strip()\n"
+                f"    pathlib.Path({str(seen)!r}).write_text(\n"
+                "        '\\n'.join([tempfile.mkdtemp(), child, str(tmp_path)]))\n"
+                "    assert False\n")
+            for workers in ("0", "2"):
+                with self.subTest(workers=workers):
+                    seen.unlink(missing_ok=True)
+                    run = _run([sys.executable, "-m", "pytest", "-p", "tools.tests.conftest",
+                                "-n", workers, "-q", str(probe)],
+                               {"TMPDIR": str(root)})
+                    self.assertEqual(run.returncode, 1, f"{run.stdout}\n{run.stderr}")
+                    left = seen.read_text().splitlines()
+                    self.assertEqual(len(left), 3)
+                    for path in left:
+                        self.assertTrue(Path(path).is_relative_to(root), path)
+                    self.assertEqual(list(root.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
