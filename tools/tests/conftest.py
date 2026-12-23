@@ -82,6 +82,13 @@ directory is where a REAL launch's leftover is looked for, so `pytest_configure`
 `XDG_RUNTIME_DIR` at a short per-process directory under `/tmp` and `pytest_unconfigure`
 removes it: a killed suite's residue stays in its own `spec2science-suite-*` directory.
 
+THE TEMPORARY DIRECTORY goes the same way: many tests call `tempfile.mkdtemp()` and never
+remove the result, about 160 directories per run, and nothing else did either (2026-12-23:
+92,839 `tmp????????` directories in one shared `/tmp`). `pytest_configure` points `TMPDIR` at a
+per-process directory, a worker's inside the controller's, and `pytest_unconfigure` removes it,
+pytest's own `tmp_path` trees included; pass `--basetemp=<dir>` to keep those for a look at a
+failure. A killed suite leaves its `spec2science-suite-tmp-*` directory.
+
 THE SECOND SUBJECT: the operator's ambient environment (issue #84).
 
 Several dozen tests decide what they are asserting by READING `os.environ` — whether the
@@ -301,6 +308,10 @@ def pytest_configure(config) -> None:
     config._spec2science_runtime_dir = (os.environ.get("XDG_RUNTIME_DIR"),
                                    tempfile.mkdtemp(prefix="spec2science-suite-", dir="/tmp"))
     os.environ["XDG_RUNTIME_DIR"] = config._spec2science_runtime_dir[1]
+    config._spec2science_tmpdir = (os.environ.get("TMPDIR"),
+                                   tempfile.mkdtemp(prefix="spec2science-suite-tmp-"))
+    os.environ["TMPDIR"] = config._spec2science_tmpdir[1]
+    tempfile.tempdir = None   # drop the value `mkdtemp` has just cached
     # One object cache for the run: a worker's inherited value is the controller's directory,
     # which outlives every worker and is removed by the controller's `pytest_unconfigure`.
     inherited = config._spec2science_runtime_dir[0]
@@ -355,10 +366,18 @@ def pytest_unconfigure(config) -> None:
     suite_env_guard.restore_operator_env(os.environ)
     inherited, runtime = config._spec2science_runtime_dir
     shutil.rmtree(runtime, ignore_errors=True)
-    if inherited is None:
-        os.environ.pop("XDG_RUNTIME_DIR", None)
+    _restore_env("XDG_RUNTIME_DIR", inherited)
+    inherited, tmpdir = config._spec2science_tmpdir
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    _restore_env("TMPDIR", inherited)
+    tempfile.tempdir = None
+
+
+def _restore_env(name: str, value: str | None) -> None:
+    if value is None:
+        os.environ.pop(name, None)
     else:
-        os.environ["XDG_RUNTIME_DIR"] = inherited
+        os.environ[name] = value
 
 
 @pytest.fixture(autouse=True)
