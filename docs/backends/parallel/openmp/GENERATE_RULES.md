@@ -76,33 +76,36 @@ following hold. The pieces are this backend's `parallel_directives`
 
 The floor is a PRESENCE floor. A directive on some loops only, a schedule other than the plan's,
 an incorrect parallelization, and the honesty of a declared `none` all pass it. An incorrect
-parallelization — a data race — is a `SourceReview.verify` finding, told in the `openmp` reviewer
-fragment, and the thread-count comparisons of §4 read for it; the coverage of the plan's loops,
-the schedule and the honesty of a `none` are held by no check, here or where the floor does not
-run (an `infrastructure` node, a source out of its reach (§2), a plan that declines). The floor
-reads the model source only.
+parallelization — a data race — is a finding of the model `SourceReview.verify` reviewer, told in
+the `openmp` reviewer fragment, and the thread-count comparisons of §4 may miss it; the coverage
+of the plan's loops, the schedule and the honesty of a `none` are held by no check, here or where
+the floor does not run (an `infrastructure` node, a source out of its reach (§2), a plan that
+declines). The floor reads the model source only.
 
 ## 4. The launch environment
 
 A binary built for `openmp` is launched with `OMP_NUM_THREADS` and `OMP_THREAD_LIMIT` both set to
-the target profile's `execution.threads_per_rank` (`tools/backends/parallel/openmp/execution.py`, the
-`execution_env` capability, read by `tools/host_execution.py`). The limit caps a nested or
+the target profile's `execution.threads_per_rank` (`tools/backends/parallel/openmp/execution.py`,
+the `execution_env` capability, read by `tools/host_execution.py`). The limit caps a nested or
 `num_threads(...)` region at the width the profile states. Each count of the profile's
 `execution.sweep.threads_per_rank` is a further run of the same binary with both variables set to
-it, and the quality check's serial reference runs with both set to `1`; each run's check
-statuses, verdict and captured state are compared with the reference's
-(`docs/workflow/phases/phase_04_validate.md` §4-2, issue #512), so a race, an unprotected
-reduction into the state, or a loop whose result depends on the team size fails there. That holds
-for a region that runs at more than one thread in some run: `OMP_THREAD_LIMIT` caps a
-`num_threads(k)` clause at each run's width, but a region pinned to one thread
-(`num_threads(1)`, `omp_set_num_threads(1)`) or switched off by an `if(...)` clause false on
-every case the tests run is serial in every run, and nothing deterministic observes the width a
-region ran at — the producer is told not to, and the model `SourceReview.verify` reviewer's paragraph
-for this backend makes it a finding although it makes no returned value wrong (issue #724,
-`generate-verify-16`). An `if(...)` clause true on at least one tested case is not that region:
-the region runs at each run's width on that case, and every run is compared on every case
-(`generate-verify-17`; R-V of issue #724 saw the reviewer reject a correct source whose clause
-was false on the small grids and true on the large ones).
+it, and the quality check's serial reference runs with both set to `1`; each run's check statuses,
+verdict and captured state are compared with the reference's
+(`docs/workflow/phases/phase_04_validate.md` §4-2, issue #512), so a loop whose result depends on
+the team size fails there on a case that shows it. A race, an unprotected reduction included, may
+pass: each execution shape is run once, and that run need not meet the interleaving that changes
+the result, and a scalar shared by mistake may never change it in the binary built. The reviewer's
+finding of §3 is what is left to catch a race the comparison misses; issue #889 records how often
+each reported a seeded race. The comparison can show a race only in a region that runs at more
+than one thread in some run: `OMP_THREAD_LIMIT` caps a `num_threads(k)` clause at each run's
+width, but a region pinned to one thread (`num_threads(1)`, `omp_set_num_threads(1)`) or switched
+off by an `if(...)` clause false on every case the tests run is serial in every run, and nothing
+deterministic observes the width a region ran at — the producer is told not to, and the model
+`SourceReview.verify` reviewer's paragraph for this backend makes it a finding although it makes
+no returned value wrong (issue #724, `generate-verify-16`). An `if(...)` clause true on at least
+one tested case is not that region: the region runs at each run's width on that case, and every
+run is compared on every case (`generate-verify-17`; R-V of issue #724 saw the reviewer reject a
+correct source whose clause was false on the small grids and true on the large ones).
 
 ## 5. The thread count a run records
 
