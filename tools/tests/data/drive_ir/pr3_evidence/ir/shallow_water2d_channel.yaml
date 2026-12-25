@@ -2900,7 +2900,7 @@ algorithm:
     rule: dt * max_ij((|u| + c)/dx + (|v| + c)/dy), u = hu/h, v = hv/h, c = sqrt(g h)
   invariants:
   - 'Wet domain: h > 0 in every interior cell at every stage and step; h <= 0 in a stage state is a runtime error that stops the run before the flux component sees it, and in the result of a step the same error; no clip, floor, limiter or filter on h'
-  - 'Mass conservation: wall mass flux is exactly zero, along-channel interfaces periodic, Coriolis has no h component, so sum(h) is conserved to round-off except for tc4_translating_low, whose change per step is dt*sum(Q_h)'
+  - 'Mass conservation: wall mass flux is zero up to round-off, along-channel interfaces periodic, Coriolis has no h component, so sum(h) is conserved to round-off except for tc4_translating_low, whose change per step is dt*sum(Q_h)'
   - Uniformity along the channel for tc2_zonal_uniform and tc3_compact_jet; translation equivariance along the channel for every profile but tc4_translating_low
   - 'Axis-exchange equivariance (channel_axis x<->y, nx<->ny, L_x<->L_y, Omega -> -Omega): state (h, hv, hu) transposed; mirror equivariance along the channel (Omega, zonal_sign negated, shift_x_fraction -> 1/2 - shift) and across it (theta0 negated; tc3 with gh0 -> g h_N)'
   - 'No work by the Coriolis source: hu*S_2 + hv*S_3 = 0 in every cell'

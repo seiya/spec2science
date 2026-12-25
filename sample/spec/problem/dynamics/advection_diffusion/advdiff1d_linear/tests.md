@@ -77,6 +77,7 @@ No case of this suite separates a kernel that passes the literal `0.01` to the f
   2. $\text{n\_step} = \lceil t_{end}/\text{dt\_raw}\rceil$
   3. $dt = t_{end}/\text{n\_step}$
 - $\text{cfl\_adv}=0.6$ and $\text{cfl\_dif}=0.25$.
+- The two bounds of step 1 do not by themselves keep the stability index of the Controlled Spec §5 at or below `1`. At `dt_scale=1.0`, $\text{dt\_raw}$ gives $|C|+2D>1$ exactly when $2<|a|\,dx/\nu<3$, with the largest value `1.1` at $|a|\,dx/\nu=2.4$. No case of 4 is in that range; a case added there may need a smaller `dt_scale`.
 - The default of `dt_scale` is `1.0`, and the case value is fixed by the 4-1 table, or by 4-3 on the `dt<0` case of 2-3. `dt_scale` enters the procedure only at step 1; it does not scale $dt$ or $\text{n\_step}$ directly, so the integration still lands on $t_{end}$ up to round-off: the host checks $|t_{start}+\text{n\_step}\cdot dt-t_{end}|$ against 4 ulp of $t_{end}$, on every case but the `dt<0` case of 2-3.
 - The `a=0` case of 2-3 evaluates step 1 of the procedure as that section states it.
 - The stop condition is $n = \text{n\_step}$. The host evaluates $dx$, $\text{dt\_raw}$, $\text{n\_step}$ and $dt$ of this procedure for each case, in this form (the `a=0` case of 2-3 in the form that section states); the host's driver calls `advdiff1d_linear__step` once per step for $n=1,\dots,\text{n\_step}$ and commits each step whose result `ok` is true.
