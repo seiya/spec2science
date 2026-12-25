@@ -194,7 +194,10 @@ The extents of the two differ because a loop over the interfaces of the pair has
 
 On the two interface defects a step is refused before `t_end`, and the value is that of the last committed state. The two judgments see different defects: a lake at rest that is not updated stays at rest, and the flat pair has no source term. The conservation judgments do not replace the pair: the fluxes of one row over the periodic direction sum to `0`, so a row without its `x` flux difference leaves `mass_drift_rel` at round-off. The thresholds are those of 5-5.
 
-Two kinds of defect in a remainder are not seen. A wet-domain or stability check that skips the remainder is not, because the wet-domain refusal is judged on extents of `32` (2-16). A remainder that is wrong only for a moving flow over a topography is not, because the pair has a flat bottom and the lake no velocity.
+Defects in a remainder that this suite does not see:
+- a wet-domain or stability check that skips the remainder, because the wet-domain refusal is judged on extents of `32` (2-16);
+- a remainder that is wrong only for a moving flow over a topography, because the pair has a flat bottom and the lake no velocity;
+- by a factor of `4`, a topography source computed in the first remaining cell and not in the next two, because the lake leaves one cell in each direction, and an interface remainder that is wrong only in its third interface, because no case leaves three.
 
 ## 3. Execution-control rules
 - $t_{start}=0.0$, and $t_{end}=0.2$ on every case but those of 4-3 that override `t_end`.
