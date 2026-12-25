@@ -1175,60 +1175,6 @@ case:
       dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
       n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
       dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
-  - case_id: swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    inputs:
-      grid:
-        nx: 47
-        ny: 43
-        L_x: 1.0
-        L_y: 0.5
-      time:
-        t_start: 0.0
-        t_end: 0.2
-        dt_scale: 1.0
-      history:
-        every: 93
-      restart_points:
-        every: 0
-      dt_rule:
-        kind: cfl_ceil_n_step
-        cfl_target: 0.45
-      initial:
-        initial_profile: linear_wave_x
-        eta0: 0.001
-        wave_sign: 1.0
-        shift_x_fraction: 0.0
-        shift_y_fraction: 0.0
-      topography:
-        topography_profile: flat
-      boundary:
-        kind: periodic
-      constants:
-        g: 9.81
-        H_0: 1.0
-      profile_selection:
-        profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
-        profile_version: 0.1.0
-      test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
-    initial_state:
-      h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
-        - inputs.initial.shift_x_fraction))
-      hu: (inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
-        - inputs.initial.shift_x_fraction))) * (inputs.initial.wave_sign * (inputs.initial.eta0
-        * sqrt(inputs.constants.g * inputs.constants.H_0) / inputs.constants.H_0)
-        * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.shift_x_fraction)))
-      hv: 0.0
-      z_b: 0.0
-    derived:
-      dx: inputs.grid.L_x / inputs.grid.nx
-      dy: inputs.grid.L_y / inputs.grid.ny
-      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
-        / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
-        / derived.dy)
-      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
-      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
-      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
   - case_id: swe2d_flat_ref_n064_sx000_sy000_dts100_rect
     inputs:
       grid:
@@ -1576,6 +1522,106 @@ case:
         eta0: 0.001
         shift_x_fraction: 0.0
         shift_y_fraction: 0.0
+      topography:
+        topography_profile: flat
+      boundary:
+        kind: periodic
+      constants:
+        g: 9.81
+        H_0: 1.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
+        profile_version: 0.1.0
+      test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
+      test_profile_version: 0.3.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
+        + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
+      hu: 0.0
+      hv: 0.0
+      z_b: 0.0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
+        / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
+        / derived.dy)
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    inputs:
+      grid:
+        nx: 47
+        ny: 43
+        L_x: 1.0
+        L_y: 0.5
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      history:
+        every: 93
+      restart_points:
+        every: 0
+      dt_rule:
+        kind: cfl_ceil_n_step
+        cfl_target: 0.45
+      initial:
+        initial_profile: oblique_mode
+        eta0: 0.001
+        shift_x_fraction: 0.0
+        shift_y_fraction: 0.0
+      topography:
+        topography_profile: flat
+      boundary:
+        kind: periodic
+      constants:
+        g: 9.81
+        H_0: 1.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
+        profile_version: 0.1.0
+      test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
+      test_profile_version: 0.3.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
+        + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
+      hu: 0.0
+      hv: 0.0
+      z_b: 0.0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
+        / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
+        / derived.dy)
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
+    inputs:
+      grid:
+        nx: 47
+        ny: 43
+        L_x: 1.0
+        L_y: 0.5
+      time:
+        t_start: 0.0
+        t_end: 0.2
+        dt_scale: 1.0
+      history:
+        every: 93
+      restart_points:
+        every: 0
+      dt_rule:
+        kind: cfl_ceil_n_step
+        cfl_target: 0.45
+      initial:
+        initial_profile: oblique_mode
+        eta0: 0.001
+        shift_x_fraction: 0.2127659574468085
+        shift_y_fraction: 0.20930232558139536
       topography:
         topography_profile: flat
       boundary:
@@ -2133,9 +2179,12 @@ case:
     - case_id: swe2d_flat_ref_n032_sx000_sy000_dts100_ny001
       base_case_id: swe2d_flat_ref_n032_sx000_sy000_dts100
       overrides: ny=1
-    - case_id: swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-      base_case_id: swe2d_flat_ref_n064_sx000_sy000_dts100
+    - case_id: swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+      base_case_id: swe2d_flat_sym_n064_sx000_sy000_dts100
       overrides: nx=47, ny=43, L_y=0.5
+    - case_id: swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
+      base_case_id: swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+      overrides: shift_x_fraction=0.2127659574468085, shift_y_fraction=0.20930232558139536
     - case_id: swe2d_lake_n064_sx000_sy000_dts100_edgeprime
       base_case_id: swe2d_lake_n064_sx000_sy000_dts100_edge
       overrides: nx=47, ny=43, L_y=0.5
@@ -2510,6 +2559,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     quantities:
     - cfl.max
     - errors.symmetry_h_l2_rel
@@ -2673,17 +2724,6 @@ io_contract:
     - restart.h
     - restart.hu
     - restart.hv
-    - run.n_step
-  - test_id: l2_prime_extent_conservation
-    expected_outcome: pass
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    quantities:
-    - cfl.max
-    - extrema.h.min
-    - mass_drift_rel
-    - momx_drift_rel
-    - momy_drift_rel
     - run.n_step
   predicates:
   - test_id: l1_refinement_mass_and_positivity
@@ -5064,6 +5104,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h))
       / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h))
@@ -5075,6 +5117,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g
       * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g
@@ -5086,9 +5130,26 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     case: swe2d_flat_sym_n064_sx025_sy012_dts100
     bind:
       href: at('swe2d_flat_sym_n064_sx000_sy000_dts100').final.h
+      hsh: roll(href, inputs.initial.shift_x_fraction * inputs.grid.nx, inputs.initial.shift_y_fraction
+        * inputs.grid.ny)
+    expr: norm2(final.h - hsh) / norm2(href)
+    op: le
+    value: 2.0e-11
+  - test_id: l3_translation_equivariance
+    quantity: errors.symmetry_h_l2_rel
+    target_cases:
+    - swe2d_flat_sym_n064_sx000_sy000_dts100
+    - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
+    case: swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
+    bind:
+      href: at('swe2d_flat_sym_n064_sx000_sy000_dts100_prime').final.h
       hsh: roll(href, inputs.initial.shift_x_fraction * inputs.grid.nx, inputs.initial.shift_y_fraction
         * inputs.grid.ny)
     expr: norm2(final.h - hsh) / norm2(href)
@@ -5099,6 +5160,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     expr: min(min(initial.h), min(final.h))
     op: ge
@@ -5108,6 +5171,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     expr: min(series.h_min)
     op: ge
@@ -5117,6 +5182,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -5130,6 +5197,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -5145,6 +5214,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -5160,6 +5231,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     expr: final.step - derived.n_step
     op: eq
@@ -5169,6 +5242,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h),
       1.0)
@@ -5179,6 +5254,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv),
       maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
@@ -5189,6 +5266,8 @@ io_contract:
     target_cases:
     - swe2d_flat_sym_n064_sx000_sy000_dts100
     - swe2d_flat_sym_n064_sx025_sy012_dts100
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_prime
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_primeshift
     per_case: true
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv),
       maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
@@ -7048,117 +7127,6 @@ io_contract:
       maxabs(comparand.final.hv), 1.0)
     op: le
     value: 1.0e-10
-  - test_id: l2_prime_extent_conservation
-    quantity: cfl.max
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    expr: derived.dt * max((abs(final.hu / final.h) + sqrt(inputs.constants.g * final.h))
-      / derived.dx + (abs(final.hv / final.h) + sqrt(inputs.constants.g * final.h))
-      / derived.dy)
-    op: le
-    value: 1.0
-  - test_id: l2_prime_extent_conservation
-    quantity: cfl.max
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    expr: derived.dt * max(smax((abs(history.hu / history.h) + sqrt(inputs.constants.g
-      * history.h)) / derived.dx + (abs(history.hv / history.h) + sqrt(inputs.constants.g
-      * history.h)) / derived.dy))
-    op: le
-    value: 1.0
-  - test_id: l2_prime_extent_conservation
-    quantity: extrema.h.min
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    expr: min(min(initial.h), min(final.h))
-    op: ge
-    value: 0.05
-  - test_id: l2_prime_extent_conservation
-    quantity: extrema.h.min
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    expr: min(series.h_min)
-    op: ge
-    value: 0.05
-  - test_id: l2_prime_extent_conservation
-    quantity: mass_drift_rel
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    bind:
-      dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
-      M0: sum(initial.h) * dA
-      M1: sum(final.h) * dA
-    expr: abs(M1 - M0) / max(abs(M0), 1e-14)
-    op: le
-    value: 1.0e-10
-  - test_id: l2_prime_extent_conservation
-    quantity: momx_drift_rel
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    bind:
-      dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
-      c0: sqrt(inputs.constants.g * inputs.constants.H_0)
-      M0: sum(initial.h) * dA
-      P0: sum(initial.hu) * dA
-      P1: sum(final.hu) * dA
-    expr: abs(P1 - P0) / max(M0 * c0, 1e-14)
-    op: le
-    value: 1.0e-10
-  - test_id: l2_prime_extent_conservation
-    quantity: momy_drift_rel
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    bind:
-      dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
-      c0: sqrt(inputs.constants.g * inputs.constants.H_0)
-      M0: sum(initial.h) * dA
-      P0: sum(initial.hv) * dA
-      P1: sum(final.hv) * dA
-    expr: abs(P1 - P0) / max(M0 * c0, 1e-14)
-    op: le
-    value: 1.0e-10
-  - test_id: l2_prime_extent_conservation
-    quantity: run.n_step
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    expr: final.step - derived.n_step
-    op: eq
-    value: 0
-  - test_id: l2_prime_extent_conservation
-    quantity: cross_target_state_agreement
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h),
-      1.0)
-    op: le
-    value: 1.0e-10
-  - test_id: l2_prime_extent_conservation
-    quantity: cross_target_state_agreement
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv),
-      maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
-    op: le
-    value: 1.0e-10
-  - test_id: l2_prime_extent_conservation
-    quantity: cross_target_state_agreement
-    target_cases:
-    - swe2d_flat_ref_n064_sx000_sy000_dts100_prime
-    per_case: true
-    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv),
-      maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
-    op: le
-    value: 1.0e-10
 public_api:
   published_operations:
   - operation_id: shallow_water2d_rusanov_p0_rk4__step
@@ -7179,7 +7147,6 @@ public_api:
     - l0_wet_domain_refusal_xfail
     - l0_boundary_refusal_xfail
     - l0_dt_refusal_xfail
-    - l2_prime_extent_conservation
   published_types: []
   module_parameters:
   - name: dp
