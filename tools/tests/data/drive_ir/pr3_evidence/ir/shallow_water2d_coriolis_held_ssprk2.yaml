@@ -1218,7 +1218,7 @@ case:
 dependency:
   node_key: problem/shallow_water2d_coriolis_held_ssprk2@0.1.0
   direct_deps:
-  - node_key: problem/shallow_water2d_rusanov_p0_ssprk2@0.1.2
+  - node_key: problem/shallow_water2d_rusanov_p0_ssprk2@0.1.3
     kind: problem
     operations:
     - shallow_water2d_rusanov_p0_ssprk2__step

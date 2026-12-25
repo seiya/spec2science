@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `shallow_water2d_rotating`
-- `spec_version`: `0.1.5`
+- `spec_version`: `0.1.6`
 - `status`: `controlled_draft`
 - `spec_kind`: `problem`
 - `domain`: `dynamics`
@@ -226,7 +226,7 @@ The physics revision this method solves is recorded by the host as well: the pin
 The reference basis is that of the member (Williamson et al. 1992, Audusse et al. 2004, LeVeque 2002, Toro 2009), with the inertia-gravity (Poincaré) wave of the linearised rotating shallow water equations for the frequency judgment of `tests.md` (Gill 1982, *Atmosphere-Ocean Dynamics*, §7.3). The assembled-model mechanism (a `problem` that composes `problem`s) is that of the system tier, Part 1, of `docs/design/scale_migration.md` §Order item 3.
 
 ## 9. tests reference
-The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_rotating/tests.md`, with `test_profile_version` of `0.4.1`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d_coriolis/r1/tests.md`.
+The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_rotating/tests.md`, with `test_profile_version` of `0.4.2`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d_coriolis/r1/tests.md`.
 
 ## 10. AD preparation information
 `ad_readiness.enabled` is `false`. The member's step is differentiable under the member's §10, and the rotation process is linear in the state; the selector and the firing rule are integer branches on inputs, not on the state. AD of an assembled model is not prepared in this version.

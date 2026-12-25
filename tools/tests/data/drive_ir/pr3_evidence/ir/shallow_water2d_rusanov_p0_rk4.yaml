@@ -1,9 +1,9 @@
 schema_version: '1.0'
 meta:
-  node_key: problem/shallow_water2d_rusanov_p0_rk4@0.1.2
+  node_key: problem/shallow_water2d_rusanov_p0_rk4@0.1.3
   spec_kind: problem
   spec_id: shallow_water2d_rusanov_p0_rk4
-  spec_version: 0.1.2
+  spec_version: 0.1.3
   source_refs:
     controlled_spec: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/controlled_spec.md
     tests: spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/tests.md
@@ -47,7 +47,87 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
+        - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
+        1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x
+        - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) * min(abs(x -
+        inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
+        - inputs.topography.x_c_fraction * inputs.grid.L_x)) + min(abs(y - inputs.topography.y_c_fraction
+        * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction
+        * inputs.grid.L_y)) * min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y),
+        inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)))
+        / (min(inputs.grid.L_x, inputs.grid.L_y) / 6)))
+      hu: (inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
+        - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
+        1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x
+        - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) * min(abs(x -
+        inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
+        - inputs.topography.x_c_fraction * inputs.grid.L_x)) + min(abs(y - inputs.topography.y_c_fraction
+        * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction
+        * inputs.grid.L_y)) * min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y),
+        inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)))
+        / (min(inputs.grid.L_x, inputs.grid.L_y) / 6)))) * (inputs.initial.wave_sign
+        * (inputs.initial.eta0 * sqrt(inputs.constants.g * inputs.constants.H_0) /
+        inputs.constants.H_0) * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.shift_x_fraction)))
+      hv: 0.0
+      z_b: 0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x - inputs.topography.x_c_fraction
+        * inputs.grid.L_x), inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction
+        * inputs.grid.L_x)) * min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x),
+        inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x))
+        + min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y
+        - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)) * min(abs(y -
+        inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y - abs(y
+        - inputs.topography.y_c_fraction * inputs.grid.L_y))) / (min(inputs.grid.L_x,
+        inputs.grid.L_y) / 6))
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
+        / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
+        / derived.dy)
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swe2d_ref_n032_sx000_sy000_dts100_start
+    inputs:
+      grid:
+        nx: 32
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.05
+        dt_scale: 1.0
+      history:
+        every: 0
+      restart_points:
+        every: 0
+      dt_rule:
+        kind: cfl_ceil_n_step
+        cfl_target: 0.45
+      initial:
+        initial_profile: linear_wave_x
+        eta0: 0.84
+        wave_sign: 1.0
+        shift_x_fraction: 0.0625
+        shift_y_fraction: 0.0
+      topography:
+        topography_profile: williamson_tc5_cone
+        x_c_fraction: 0.75
+        y_c_fraction: 0.6666666666666666
+      boundary:
+        kind: periodic
+      constants:
+        g: 9.81
+        H_0: 1.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
+        profile_version: 0.1.0
+      test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -127,7 +207,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -207,7 +287,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (y / inputs.grid.L_y
         - inputs.initial.shift_y_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -287,7 +367,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -367,7 +447,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -447,7 +527,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -527,7 +607,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -607,7 +687,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -687,7 +767,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -766,7 +846,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x
         - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
@@ -833,7 +913,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x
         - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
@@ -900,7 +980,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x
         - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
@@ -967,7 +1047,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 - (0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x
         - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
@@ -1034,7 +1114,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
@@ -1102,7 +1182,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1156,7 +1236,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1210,7 +1290,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1264,7 +1344,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (y / inputs.grid.L_y
         - inputs.initial.shift_y_fraction))
@@ -1318,7 +1398,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (y / inputs.grid.L_y
         - inputs.initial.shift_y_fraction))
@@ -1372,7 +1452,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (y / inputs.grid.L_y
         - inputs.initial.shift_y_fraction))
@@ -1426,7 +1506,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1480,7 +1560,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1533,7 +1613,57 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
+        + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
+      hu: 0.0
+      hv: 0.0
+      z_b: 0.0
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
+        / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
+        / derived.dy)
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swe2d_flat_sym_n064_sx000_sy000_dts100_stage
+    inputs:
+      grid:
+        nx: 4
+        ny: 4
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.218
+        dt_scale: 4.4
+      history:
+        every: 2
+      restart_points:
+        every: 0
+      dt_rule:
+        kind: cfl_ceil_n_step
+        cfl_target: 0.45
+      initial:
+        initial_profile: oblique_mode
+        eta0: 0.55
+        shift_x_fraction: 0.0
+        shift_y_fraction: 0.0
+      topography:
+        topography_profile: flat
+      boundary:
+        kind: periodic
+      constants:
+        g: 9.81
+        H_0: 1.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
+        profile_version: 0.1.0
+      test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
@@ -1583,7 +1713,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
@@ -1633,7 +1763,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
@@ -1683,7 +1813,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
@@ -1733,7 +1863,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         + y / inputs.grid.L_y - inputs.initial.shift_x_fraction - inputs.initial.shift_y_fraction))
@@ -1784,7 +1914,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1840,7 +1970,87 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
+    initial_state:
+      h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
+        - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
+        1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x
+        - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) * min(abs(x -
+        inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
+        - inputs.topography.x_c_fraction * inputs.grid.L_x)) + min(abs(y - inputs.topography.y_c_fraction
+        * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction
+        * inputs.grid.L_y)) * min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y),
+        inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)))
+        / (min(inputs.grid.L_x, inputs.grid.L_y) / 6)))
+      hu: (inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
+        - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
+        1 - sqrt(min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x
+        - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x)) * min(abs(x -
+        inputs.topography.x_c_fraction * inputs.grid.L_x), inputs.grid.L_x - abs(x
+        - inputs.topography.x_c_fraction * inputs.grid.L_x)) + min(abs(y - inputs.topography.y_c_fraction
+        * inputs.grid.L_y), inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction
+        * inputs.grid.L_y)) * min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y),
+        inputs.grid.L_y - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)))
+        / (min(inputs.grid.L_x, inputs.grid.L_y) / 6)))) * (inputs.initial.wave_sign
+        * (inputs.initial.eta0 * sqrt(inputs.constants.g * inputs.constants.H_0) /
+        inputs.constants.H_0) * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.shift_x_fraction)))
+      hv: 0.0
+      z_b: 0.2 * inputs.constants.H_0 * max(0, 1 - sqrt(min(abs(x - inputs.topography.x_c_fraction
+        * inputs.grid.L_x), inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction
+        * inputs.grid.L_x)) * min(abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x),
+        inputs.grid.L_x - abs(x - inputs.topography.x_c_fraction * inputs.grid.L_x))
+        + min(abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y
+        - abs(y - inputs.topography.y_c_fraction * inputs.grid.L_y)) * min(abs(y -
+        inputs.topography.y_c_fraction * inputs.grid.L_y), inputs.grid.L_y - abs(y
+        - inputs.topography.y_c_fraction * inputs.grid.L_y))) / (min(inputs.grid.L_x,
+        inputs.grid.L_y) / 6))
+    derived:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(inputs.constants.g * initial.h))
+        / derived.dx + (abs(initial.hv / initial.h) + sqrt(inputs.constants.g * initial.h))
+        / derived.dy)
+      dt_raw: inputs.time.dt_scale * inputs.dt_rule.cfl_target / derived.lam0
+      n_step: ceil((inputs.time.t_end - inputs.time.t_start) / derived.dt_raw)
+      dt: (inputs.time.t_end - inputs.time.t_start) / derived.n_step
+  - case_id: swe2d_dry_n032_sx000_sy000_dts500_result
+    inputs:
+      grid:
+        nx: 32
+        ny: 32
+        L_x: 1.0
+        L_y: 1.0
+      time:
+        t_start: 0.0
+        t_end: 0.069
+        dt_scale: 12.0
+      history:
+        every: 2
+      restart_points:
+        every: 0
+      dt_rule:
+        kind: cfl_ceil_n_step
+        cfl_target: 0.45
+      initial:
+        initial_profile: linear_wave_x
+        eta0: 0.001
+        wave_sign: 1.0
+        shift_x_fraction: 0.0
+        shift_y_fraction: 0.0
+      topography:
+        topography_profile: williamson_tc5_cone
+        x_c_fraction: 0.75
+        y_c_fraction: 0.6666666666666666
+      boundary:
+        kind: periodic
+      constants:
+        g: 9.81
+        H_0: 1.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
+        profile_version: 0.1.0
+      test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction)) - (0.2 * inputs.constants.H_0 * max(0,
@@ -1918,7 +2128,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -1972,7 +2182,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -2024,7 +2234,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * sin(2 * pi * (x / inputs.grid.L_x
         - inputs.initial.shift_x_fraction))
@@ -2078,7 +2288,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_rusanov_p0_rk4
         profile_version: 0.1.0
       test_profile_id: shallow_water2d_rusanov_p0_rk4_baseline
-      test_profile_version: 0.3.0
+      test_profile_version: 0.4.0
     derived:
       dx: inputs.grid.L_x / inputs.grid.nx
       dy: inputs.grid.L_y / inputs.grid.ny
@@ -2188,6 +2398,15 @@ case:
     - case_id: swe2d_lake_n064_sx000_sy000_dts100_edgeprime
       base_case_id: swe2d_lake_n064_sx000_sy000_dts100_edge
       overrides: nx=61, ny=37, L_y=0.5
+    - case_id: swe2d_dry_n032_sx000_sy000_dts500_result
+      base_case_id: swe2d_dry_n032_sx000_sy000_dts500
+      overrides: dt_scale=12.0, t_end=0.069
+    - case_id: swe2d_flat_sym_n064_sx000_sy000_dts100_stage
+      base_case_id: swe2d_flat_sym_n064_sx000_sy000_dts100
+      overrides: dt_scale=4.4, eta0=0.55, nx=4, ny=4, t_end=0.218
+    - case_id: swe2d_ref_n032_sx000_sy000_dts100_start
+      base_case_id: swe2d_ref_n032_sx000_sy000_dts100
+      overrides: eta0=0.84, shift_x_fraction=0.0625, t_end=0.05
   refinements:
     swe2d_flat_ref:
       levels:
@@ -2207,7 +2426,7 @@ case:
       judged_by: errors.restricted.* and convergence.restricted.* against coarsen()
         of the n256 final state, read at the n256 case
 dependency:
-  node_key: problem/shallow_water2d_rusanov_p0_rk4@0.1.2
+  node_key: problem/shallow_water2d_rusanov_p0_rk4@0.1.3
   direct_deps:
   - node_key: component/dynamics_shallow_water_boundary_2d_periodic_copy@0.2.1
     kind: component
@@ -2698,6 +2917,8 @@ io_contract:
     expected_outcome: xfail
     target_cases:
     - swe2d_dry_n032_sx000_sy000_dts500
+    - swe2d_dry_n032_sx000_sy000_dts500_result
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_stage
     quantities:
     - extrema.h.min
     - ok
@@ -2725,6 +2946,12 @@ io_contract:
     - restart.hu
     - restart.hv
     - run.n_step
+  - test_id: l0_wet_domain_start_refusal_xfail
+    expected_outcome: xfail
+    target_cases:
+    - swe2d_ref_n032_sx000_sy000_dts100_start
+    quantities:
+    - ok
   predicates:
   - test_id: l1_refinement_mass_and_positivity
     quantity: cfl.max
@@ -7019,6 +7246,8 @@ io_contract:
   - test_id: l0_wet_domain_refusal_xfail
     target_cases: &id001
     - swe2d_dry_n032_sx000_sy000_dts500
+    - swe2d_dry_n032_sx000_sy000_dts500_result
+    - swe2d_flat_sym_n064_sx000_sy000_dts100_stage
     per_case: true
     quantity: ok
     expr: final.ok
@@ -7127,6 +7356,14 @@ io_contract:
       maxabs(comparand.final.hv), 1.0)
     op: le
     value: 1.0e-10
+  - test_id: l0_wet_domain_start_refusal_xfail
+    quantity: ok
+    target_cases:
+    - swe2d_ref_n032_sx000_sy000_dts100_start
+    per_case: true
+    expr: final.ok
+    op: eq
+    value: 0
 public_api:
   published_operations:
   - operation_id: shallow_water2d_rusanov_p0_rk4__step

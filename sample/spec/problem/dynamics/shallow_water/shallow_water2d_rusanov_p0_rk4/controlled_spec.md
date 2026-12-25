@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `shallow_water2d_rusanov_p0_rk4`
-- `spec_version`: `0.1.2`
+- `spec_version`: `0.1.3`
 - `status`: `controlled_draft`
 - `spec_kind`: `problem`
 - `domain`: `dynamics`
@@ -75,10 +75,10 @@ U^{n+1}=U^n+\frac{\Delta t}{6}\left(k_1+2k_2+2k_3+k_4\right)
 $$
 This `problem` node supplies the tendency as the procedure argument `rhs` of that operation. `rhs` is a procedure of this `problem`'s generated model, written for this purpose, and it is the only procedure passed as `rhs`; a dependency operation is never passed directly as `rhs`. Its arguments match the prototype `dynamics_shallow_water_time_update_2d_rk4_rhs` of that `component`'s §5.1 in type, kind, rank, explicit shape (`U` and `dUdt` are `(ncomp, nx, ny)`) and `intent`; their names are this `problem`'s own. `rhs(ncomp, nx, ny, t, U, dUdt)` returns in `dUdt` the tendency $L(U)$ of steps 1 to 4 at the stage state `U`; $L$ has no explicit time dependence, and `rhs` does not read its `t`. The prototype's argument list carries neither `z_b`, `dx`, `dy` and `g` nor a status, so `rhs` reads them, and reports a failure of steps 1 to 4 to the step, through data the model holds privately; how it is bound to them is the choice of the language backend and the target lowering, not of this `spec`. `shallow_water2d_rusanov_p0_rk4__step` sets every field of that data from its own arguments, and clears the failure status, at every call before it calls `advance`, and reads the status after `advance` returns. For an evaluation of a step whose status is not set, `dUdt` depends on the arguments of `rhs` and on that data alone. The four stage evaluations, their states and times are the time-update `component`'s; this `problem` does not evaluate a stage itself, and a step that evaluates the tendency once at $U^n$ and reuses it is not the `RK4` step of this `spec`.
 
-The step's result `ok` is true when `guard_pass` of `advance` is true and no evaluation of `rhs` reported a failure. A failure inside `rhs` — a guard of the boundary or the flux `component` false, or a reconstructed depth $h^{*}\le 0$ — sets the failure status, which stays set until the next call of the step clears it: a later evaluation that meets no failure does not clear it. An evaluation that meets a failure, and every later evaluation of the same step, returns `dUdt` $=0$ on every cell and component, so `advance` computes its remaining stages from defined values; the step returns `false` whatever they compute.
+The step's result `ok` is true when `guard_pass` of `advance` is true, no evaluation of `rhs` reported a failure and $h>0$ in every cell of $U^{n+1}$. A failure inside `rhs` — a guard of the boundary or the flux `component` false, or a reconstructed depth $h^{*}\le 0$ — sets the failure status, which stays set until the next call of the step clears it: a later evaluation that meets no failure does not clear it. An evaluation that meets a failure, and every later evaluation of the same step, returns `dUdt` $=0$ on every cell and component, so `advance` computes its remaining stages from defined values; the step returns `false` whatever they compute.
 
 The discretization holds the following invariants.
-- **Wet domain.** $h^{*}>0$ at every interface, at every step of the run. It is the discrete form of the revision's wet regime.
+- **Wet domain.** $h^{*}>0$ at every interface, at every step of the run, and $h>0$ in every cell of the state a step returns. It is the discrete form of the revision's wet regime.
 - **Well-balanced (lake at rest).** When $\eta=h+z_b$ is uniform and $u=v=0$, the two reconstructed depths at each interface are equal and the flux difference cancels $S_b$. `h`, `hu`, and `hv` are unchanged up to round-off.
 - **Flat reduction.** When `topography_profile=flat`, $h^{*}=h$ and $S_b=0$, and the discretization is identical to the plain `p0` scheme.
 - **Mass conservation.** The mass component of $S_b$ is zero and the interface mass flux is single-valued, so $\sum_{i,j}h_{i,j}$ is conserved up to round-off.
@@ -90,13 +90,15 @@ The round-off of the three equivariances is not zero in general: an initial stat
 
 The $\max(0,\cdot)$ of step 2 is the definitional positivity guard of the reconstruction, and it does not activate while the wet-domain invariant holds. An interface at which the reconstruction yields $h^{*}\le 0$ is a violation of that invariant: it is a failure of the step, which returns `ok = false` (§5.1); the evaluation of `rhs` that meets it reports the failure before the value reaches the flux `component`, whose contract treats `h<=0` as a failure of its own. The failure is that `false` result and never a stop of the program: the host commits no state for that step and the run ends on the last committed state. It must not be handled by clipping or flooring the state, by substituting a positive replacement depth, or by continuing with a zero-depth interface flux. Section 6 states the initial condition that establishes the invariant at $t=0$.
 
+The step checks the depth of its result as well: a result in which $h^{n+1}_{i,j}>0$ does not hold in every cell is a failure of the step, with the same `ok = false` and the same prohibitions. This check does not replace the failure on $h^{*}$, which an evaluation meets on the state it reads. Positive depths at every evaluation of a step do not make its result positive, and no evaluation of that step reads the result.
+
 The stability index is defined as
 $$
 \mathrm{cfl}=\Delta t\cdot\max_{i,j}\left(\frac{|u_{i,j}|+c_{i,j}}{\Delta x}+\frac{|v_{i,j}|+c_{i,j}}{\Delta y}\right)
 $$
 For the threshold, refer to the judgment conditions of `tests.md`.
 
-The published `operation_id`s are exactly: `shallow_water2d_rusanov_p0_rk4__step`. One call advances the state `h`, `hu`, `hv` (`inout`) by ONE `RK4` step of step 5, over the time-invariant `z_b` (`in`), with the grid `nx`, `ny`, the spacings `dx`, `dy`, the gravitational acceleration `g`, the step `dt` and the time `t` at the start of the step (all `in`), and returns the logical `ok`: `true` when the step completed, `false` on a failure of this section (a guard of a dependency `component` false, or a reconstructed depth $h^{*}\le 0$ at any stage), in which case the content of `h`, `hu`, `hv` is undefined. A failure is that `false` result, never a stop of the program. A stability index above `1` is not a failure. The initial state, the step count and `dt` are the host's (`tests.md` §2, §3, and the Step rules of §6.1); the host's driver calls the operation once per step and commits the state only on `ok = true`.
+The published `operation_id`s are exactly: `shallow_water2d_rusanov_p0_rk4__step`. One call advances the state `h`, `hu`, `hv` (`inout`) by ONE `RK4` step of step 5, over the time-invariant `z_b` (`in`), with the grid `nx`, `ny`, the spacings `dx`, `dy`, the gravitational acceleration `g`, the step `dt` and the time `t` at the start of the step (all `in`), and returns the logical `ok`: `true` when the step completed, `false` on a failure of this section (a guard of a dependency `component` false, a reconstructed depth $h^{*}\le 0$ at any stage, or a result without $h>0$ in every cell), in which case the content of `h`, `hu`, `hv` is undefined. A failure is that `false` result, never a stop of the program. A stability index above `1` is not a failure. The initial state, the step count and `dt` are the host's (`tests.md` §2, §3, and the Step rules of §6.1); the host's driver calls the operation once per step and commits the state only on `ok = true`.
 
 A change breaking compatibility of the published signature — the argument names, their order, their types, their ranks, or their `intent`s — is a **breaking change released under a new `spec_version`**.
 
@@ -241,7 +243,7 @@ The physics revision this method solves is recorded by the host as well: the pin
 The reference basis is Williamson et al. (1992, JCP, DOI:10.1016/S0021-9991(05)80016-6), Audusse et al. (2004, SIAM J. Sci. Comput. 25(6), DOI:10.1137/S1064827503431090), LeVeque (2002), and Toro (2009). The centre of the cone as an input and the equivariances of §5 are those of [issue #513](https://github.com/seiya/spec2science/issues/513).
 
 ## 9. tests reference
-The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/tests.md`, with `test_profile_version` of `0.3.0`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d/r1/tests.md`.
+The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/tests.md`, with `test_profile_version` of `0.4.0`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d/r1/tests.md`.
 
 ## 10. AD preparation information
 `ad_readiness.enabled` is `true`. The state update is expressed in the form $U_{next}=F(U_{now}, params)$, and `max`, `abs`, and the periodic-index wrap are made explicit as non-differentiable operations.
