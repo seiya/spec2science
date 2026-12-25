@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the hand-authored IR of `problem/shallow_water2d_rotating@0.1.4` (system tier PR-S2;
+"""Builds the hand-authored IR of `problem/shallow_water2d_rotating@0.1.5` (system tier PR-S2;
 the restart case of issue #632 P2; the restart points of issue #644 P4b; the member and the cases of
 the shared experiments of physics `shallow_water2d_coriolis` r1) from `tests.md` of that node: the cases (§2-§4), the judged
 quantities (§5) and the tests (§6), transcribed by hand into a generator so that the
@@ -30,12 +30,12 @@ HERE = Path(__file__).resolve().parent
 MEMBER_IR = HERE.parent / "pr3_evidence" / "ir" / "shallow_water2d_rusanov_p0_ssprk2.yaml"
 TRANSCRIPTION = HERE.parent / "pr3_evidence" / "ir" / "shallow_water2d_rotating.yaml"
 SID = "shallow_water2d_rotating"
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 NODE_KEY = f"problem/{SID}@{VERSION}"
 SPEC_DIR = f"spec/problem/dynamics/shallow_water/{SID}"
 CORIOLIS = "dynamics_shallow_water_source_2d_coriolis"
 RK4 = "dynamics_shallow_water_time_update_2d_rk4"
-TEST_PROFILE = ("shallow_water2d_rotating_baseline", "0.4.0")
+TEST_PROFILE = ("shallow_water2d_rotating_baseline", "0.4.1")
 
 # ---------------------------------------------------------------------------------------------
 # closed forms (tests.md §2)

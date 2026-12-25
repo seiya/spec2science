@@ -1,9 +1,9 @@
 schema_version: '1.0'
 meta:
-  node_key: problem/shallow_water2d_rotating@0.1.4
+  node_key: problem/shallow_water2d_rotating@0.1.5
   spec_kind: problem
   spec_id: shallow_water2d_rotating
-  spec_version: 0.1.4
+  spec_version: 0.1.5
   source_refs:
     controlled_spec: spec/problem/dynamics/shallow_water/shallow_water2d_rotating/controlled_spec.md
     tests: spec/problem/dynamics/shallow_water/shallow_water2d_rotating/tests.md
@@ -48,7 +48,7 @@ case:
         f_amp_y: 0.0
         f_phase_y: 0.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0
       hu: inputs.initial.mom_x0
@@ -99,7 +99,7 @@ case:
         f_amp_y: 0.0
         f_phase_y: 0.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0
       hu: inputs.initial.mom_x0
@@ -150,7 +150,7 @@ case:
         f_amp_y: 0.0
         f_phase_y: 0.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0
       hu: inputs.initial.mom_x0
@@ -201,7 +201,7 @@ case:
         f_amp_y: 0.0
         f_phase_y: 0.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0
       hu: inputs.initial.mom_x0
@@ -254,7 +254,7 @@ case:
         f_amp_y: 0.0
         f_phase_y: 0.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta0 * cos(2 * pi * x / inputs.grid.L_x)
       hu: (sqrt(inputs.rotation.f0 * inputs.rotation.f0 + inputs.constants.g * inputs.constants.H_0 *
@@ -318,7 +318,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -363,7 +363,7 @@ case:
         H_0: 1.0
       rotation: *id003
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -408,7 +408,7 @@ case:
         H_0: 1.0
       rotation: *id003
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -453,7 +453,7 @@ case:
         H_0: 1.0
       rotation: *id003
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -505,7 +505,7 @@ case:
         f_amp_y: 2.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -568,7 +568,7 @@ case:
         f_amp_y: -10.0
         f_phase_y: 0.2
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -631,7 +631,7 @@ case:
         f_amp_y: -8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -694,7 +694,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.95
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -757,7 +757,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.175
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -802,7 +802,7 @@ case:
         H_0: 1.0
       rotation: *id003
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -847,7 +847,7 @@ case:
         H_0: 1.0
       rotation: *id003
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -910,7 +910,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     derived:
       dx: inputs.grid.L_x / inputs.grid.nx
       dy: inputs.grid.L_y / inputs.grid.ny
@@ -956,7 +956,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
       rotation:
         'on': 0
         every: 3
@@ -1035,7 +1035,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
       rotation:
         'on': 0
         every: 1
@@ -1112,7 +1112,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
       rotation:
         'on': 0
         every: 2
@@ -1173,7 +1173,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1225,7 +1225,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1277,7 +1277,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1329,7 +1329,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1381,7 +1381,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1433,7 +1433,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1485,7 +1485,7 @@ case:
         f_amp_y: 8.0
         f_phase_y: 0.05
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
     initial_state:
       h: inputs.constants.H_0 + inputs.initial.eta_x * sin(2 * pi * (x / inputs.grid.L_x - inputs.initial.eta_phase_x))
         + inputs.initial.eta_y * sin(2 * pi * (y / inputs.grid.L_y - inputs.initial.eta_phase_y))
@@ -1536,7 +1536,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
       rotation:
         'on': 1
         every: 1
@@ -1615,7 +1615,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
       rotation:
         'on': 1
         every: 100
@@ -1694,7 +1694,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
       rotation:
         'on': 0
         every: 1
@@ -1771,7 +1771,7 @@ case:
         g: 9.81
         H_0: 1.0
       test_profile_id: shallow_water2d_rotating_baseline
-      test_profile_version: 0.4.0
+      test_profile_version: 0.4.1
       rotation:
         'on': 1
         every: 1
@@ -1800,7 +1800,7 @@ case:
   sweeps: {}
   refinements: {}
 dependency:
-  node_key: problem/shallow_water2d_rotating@0.1.4
+  node_key: problem/shallow_water2d_rotating@0.1.5
   direct_deps:
   - kind: problem
     node_key: problem/shallow_water2d_rusanov_p0_ssprk2@0.1.2
