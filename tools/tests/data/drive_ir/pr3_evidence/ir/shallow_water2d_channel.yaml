@@ -2795,7 +2795,7 @@ dependency:
     kind: component
     operations:
     - dynamics_shallow_water_flux_2d_rusanov__compute_flux
-  - node_key: component/dynamics_shallow_water_reconstruction_2d_muscl_mc@0.1.1
+  - node_key: component/dynamics_shallow_water_reconstruction_2d_muscl_mc@0.1.2
     kind: component
     operations:
     - dynamics_shallow_water_reconstruction_2d_muscl_mc__reconstruct

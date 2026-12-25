@@ -6,7 +6,7 @@
 - `status`: `draft`
 - `spec_ref.spec_kind`: `component`
 - `spec_ref.spec_id`: `dynamics_shallow_water_reconstruction_2d_muscl_mc`
-- `spec_ref.spec_version`: `0.1.1`
+- `spec_ref.spec_version`: `0.1.2`
 - `spec_ref.controlled_spec_path`: `spec/component/dynamics/shallow_water/dynamics_shallow_water_reconstruction_2d_muscl_mc/controlled_spec.md`
 
 ## 1. Test purpose
