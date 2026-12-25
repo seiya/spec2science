@@ -1,9 +1,9 @@
 schema_version: '1.0'
 meta:
-  node_key: problem/shallow_water2d_channel@0.4.2
+  node_key: problem/shallow_water2d_channel@0.4.4
   spec_kind: problem
   spec_id: shallow_water2d_channel
-  spec_version: 0.4.2
+  spec_version: 0.4.4
   source_refs:
     controlled_spec: spec/problem/dynamics/shallow_water/shallow_water2d_channel/controlled_spec.md
     tests: spec/problem/dynamics/shallow_water/shallow_water2d_channel/tests.md
@@ -48,7 +48,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 221
       restart_points:
@@ -94,7 +94,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 442
       restart_points:
@@ -140,7 +140,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 883
       restart_points:
@@ -186,7 +186,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 142
       restart_points:
@@ -232,7 +232,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 284
       restart_points:
@@ -278,7 +278,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 567
       restart_points:
@@ -324,7 +324,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 272
       restart_points:
@@ -370,7 +370,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 544
       restart_points:
@@ -416,7 +416,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 1087
       restart_points:
@@ -462,7 +462,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 222
       restart_points:
@@ -508,7 +508,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 443
       restart_points:
@@ -554,7 +554,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 886
       restart_points:
@@ -600,7 +600,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 1772
       restart_points:
@@ -646,7 +646,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 92
       restart_points:
@@ -692,7 +692,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 4413
       restart_points:
@@ -738,7 +738,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 5433
       restart_points:
@@ -784,7 +784,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 543
       restart_points:
@@ -830,7 +830,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 443
       restart_points:
@@ -876,7 +876,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 576
       restart_points:
@@ -922,7 +922,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 303
       restart_points:
@@ -968,7 +968,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 442
       restart_points:
@@ -1014,7 +1014,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 284
       restart_points:
@@ -1060,7 +1060,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 443
       restart_points:
@@ -1106,7 +1106,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 303
       restart_points:
@@ -1152,7 +1152,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 576
       restart_points:
@@ -1198,7 +1198,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 442
       restart_points:
@@ -1244,7 +1244,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 284
       restart_points:
@@ -1290,7 +1290,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 544
       restart_points:
@@ -1336,7 +1336,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 443
       restart_points:
@@ -1382,7 +1382,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 576
       restart_points:
@@ -1428,7 +1428,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 442
       restart_points:
@@ -1474,7 +1474,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 284
       restart_points:
@@ -1520,7 +1520,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 544
       restart_points:
@@ -1566,7 +1566,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 443
       restart_points:
@@ -1612,7 +1612,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -1658,7 +1658,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -1704,7 +1704,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -1750,7 +1750,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -1796,7 +1796,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -1842,7 +1842,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -1888,7 +1888,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -1934,7 +1934,145 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
+      history:
+        every: 0
+      restart_points:
+        every: 0
+    derived:
+      nx_g: inputs.grid.nx
+      ny_g: inputs.grid.ny
+  - case_id: chan_dry_n032_dts800_stage3
+    inputs:
+      grid:
+        nx: 4
+        ny: 4
+        L_x: 6000000.0
+        L_y: 5000000.0
+        ng: 2
+      time:
+        t_start: 0.0
+        t_end: 30600.0
+      dt_rule:
+        kind: cfl_ceil
+        cfl_target: 0.45
+        dt_scale: 12.0
+      constants:
+        g: 9.80616
+        Omega: 7.292e-05
+        a: 6371220.0
+        theta0: 0.7853981633974483
+      boundary:
+        kind: channel_periodic_along_mirror_wall_across
+        channel_axis: x
+        along_axis: 1
+      coriolis:
+        coriolis_profile: beta_plane
+      initial:
+        flow_profile: tc2_zonal_uniform
+        zonal_sign: 1
+        gh0: 29400.0
+        flow_profile_id: 1
+        eta0: 0.0
+        shift_x_fraction: 0.0
+        u_jet: 0.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
+        profile_version: 0.2.0
+      test_profile_id: shallow_water2d_channel_baseline
+      test_profile_version: 0.11.0
+      history:
+        every: 0
+      restart_points:
+        every: 0
+    derived:
+      nx_g: inputs.grid.nx
+      ny_g: inputs.grid.ny
+  - case_id: chan_dry_n032_dts800_stage4
+    inputs:
+      grid:
+        nx: 4
+        ny: 4
+        L_x: 6000000.0
+        L_y: 7000000.0
+        ng: 2
+      time:
+        t_start: 0.0
+        t_end: 35600.0
+      dt_rule:
+        kind: cfl_ceil
+        cfl_target: 0.45
+        dt_scale: 12.0
+      constants:
+        g: 9.80616
+        Omega: 7.292e-05
+        a: 6371220.0
+        theta0: 0.7853981633974483
+      boundary:
+        kind: channel_periodic_along_mirror_wall_across
+        channel_axis: x
+        along_axis: 1
+      coriolis:
+        coriolis_profile: beta_plane
+      initial:
+        flow_profile: tc2_zonal_uniform
+        zonal_sign: 1
+        gh0: 29400.0
+        flow_profile_id: 1
+        eta0: 0.0
+        shift_x_fraction: 0.0
+        u_jet: 0.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
+        profile_version: 0.2.0
+      test_profile_id: shallow_water2d_channel_baseline
+      test_profile_version: 0.11.0
+      history:
+        every: 0
+      restart_points:
+        every: 0
+    derived:
+      nx_g: inputs.grid.nx
+      ny_g: inputs.grid.ny
+  - case_id: chan_tc2_xpert_n032_dts100_result
+    inputs:
+      grid:
+        nx: 8
+        ny: 8
+        L_x: 6000000.0
+        L_y: 6000000.0
+        ng: 2
+      time:
+        t_start: 0.0
+        t_end: 13600.0
+      dt_rule:
+        kind: cfl_ceil
+        cfl_target: 0.45
+        dt_scale: 7.0
+      constants:
+        g: 9.80616
+        Omega: 7.292e-05
+        a: 6371220.0
+        theta0: 0.7853981633974483
+      boundary:
+        kind: channel_periodic_along_mirror_wall_across
+        channel_axis: x
+        along_axis: 1
+      coriolis:
+        coriolis_profile: beta_plane
+      initial:
+        flow_profile: tc2_zonal_perturbed
+        zonal_sign: 1
+        gh0: 29400.0
+        eta0: 900.0
+        shift_x_fraction: 0.375
+        flow_profile_id: 3
+        u_jet: 0.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
+        profile_version: 0.2.0
+      test_profile_id: shallow_water2d_channel_baseline
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -1980,7 +2118,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -2026,7 +2164,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 221
       restart_points:
@@ -2072,7 +2210,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -2118,7 +2256,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 0
       restart_points:
@@ -2164,7 +2302,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.10.0
+      test_profile_version: 0.11.0
       history:
         every: 272
       restart_points:
@@ -2575,7 +2713,7 @@ algorithm:
     - hu
     - hv
     - ok
-    description: '__step''s result: ok is false if guard_pass is false or any stage reported an error (wet domain, grid or flux guard), the state left as received; otherwise (h, hu, hv) = U_np1 components 1..3 and ok is true. The driver commits on true.'
+    description: '__step''s result: ok is false if guard_pass is false or any stage reported an error (wet domain, grid or flux guard) or U_np1 component 1 is not > 0 in every interior cell, the state left as received; otherwise (h, hu, hv) = U_np1 components 1..3 and ok is true. The driver commits on true.'
   ordering:
   - step_01_setup_validate
   - step_02_grid_setup
@@ -2594,7 +2732,7 @@ algorithm:
   - step_15_tc4_forcing
   - step_16_tendency_assemble
   - step_17_commit
-  control_condition: Setup (steps 01-06) is shallow_water2d_channel__init, once per case. shallow_water2d_channel__step advances the state by one RK4 step (step 08, whose four stage evaluations each run the rhs steps 09-16) and reports its result (step 17). The driver's loop runs n_step_plan steps and ends on the last committed state when a step reports false (guard_pass false, wet-domain, grid or flux guard).
+  control_condition: Setup (steps 01-06) is shallow_water2d_channel__init, once per case. shallow_water2d_channel__step advances the state by one RK4 step (step 08, whose four stage evaluations each run the rhs steps 09-16) and reports its result (step 17). The driver's loop runs n_step_plan steps and ends on the last committed state when a step reports false (guard_pass false, wet-domain of a stage state or of the step result, grid or flux guard).
   iteration_contract:
     loop_variable: n
     start: 0
@@ -2761,7 +2899,7 @@ algorithm:
   - name: cfl_index
     rule: dt * max_ij((|u| + c)/dx + (|v| + c)/dy), u = hu/h, v = hv/h, c = sqrt(g h)
   invariants:
-  - 'Wet domain: h > 0 in every interior cell at every stage and step; h <= 0 is a runtime error that stops the run before the flux component sees it; no clip, floor, limiter or filter on h'
+  - 'Wet domain: h > 0 in every interior cell at every stage and step; h <= 0 in a stage state is a runtime error that stops the run before the flux component sees it, and in the result of a step the same error; no clip, floor, limiter or filter on h'
   - 'Mass conservation: wall mass flux is exactly zero, along-channel interfaces periodic, Coriolis has no h component, so sum(h) is conserved to round-off except for tc4_translating_low, whose change per step is dt*sum(Q_h)'
   - Uniformity along the channel for tc2_zonal_uniform and tc3_compact_jet; translation equivariance along the channel for every profile but tc4_translating_low
   - 'Axis-exchange equivariance (channel_axis x<->y, nx<->ny, L_x<->L_y, Omega -> -Omega): state (h, hv, hu) transposed; mirror equivariance along the channel (Omega, zonal_sign negated, shift_x_fraction -> 1/2 - shift) and across it (theta0 negated; tc3 with gh0 -> g h_N)'
@@ -2785,7 +2923,7 @@ algorithm:
   diagnostics_from_state: true
   fallback_policy: fail_closed
 dependency:
-  node_key: problem/shallow_water2d_channel@0.4.2
+  node_key: problem/shallow_water2d_channel@0.4.4
   direct_deps:
   - node_key: component/dynamics_shallow_water_boundary_2d_channel_mirror@0.2.0
     kind: component
@@ -3507,6 +3645,9 @@ io_contract:
     expected_outcome: xfail
     target_cases:
     - chan_dry_n032_dts800
+    - chan_dry_n032_dts800_stage3
+    - chan_dry_n032_dts800_stage4
+    - chan_tc2_xpert_n032_dts100_result
     quantities:
     - ok
     - run.state_moved
@@ -19936,6 +20077,9 @@ io_contract:
     per_case: true
     target_cases:
     - chan_dry_n032_dts800
+    - chan_dry_n032_dts800_stage3
+    - chan_dry_n032_dts800_stage4
+    - chan_tc2_xpert_n032_dts100_result
   - test_id: l0_wet_domain_refusal_xfail
     quantity: run.state_moved
     expr: maxabs(final.h - initial.h)
@@ -19944,6 +20088,9 @@ io_contract:
     per_case: true
     target_cases:
     - chan_dry_n032_dts800
+    - chan_dry_n032_dts800_stage3
+    - chan_dry_n032_dts800_stage4
+    - chan_tc2_xpert_n032_dts100_result
   - test_id: l0_forcing_refusal_xfail
     quantity: ok
     expr: final.ok

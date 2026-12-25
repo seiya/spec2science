@@ -361,6 +361,7 @@ contains
       write(error_unit, '(a, es24.16)') 'shallow_water2d_channel: step failed at t = ', t
       return
     end if
+    if (.not. all(u_np1(1, :, :) > 0.0_dp)) return
     h = u_np1(1, :, :)
     hu = u_np1(2, :, :)
     hv = u_np1(3, :, :)
