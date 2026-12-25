@@ -14,7 +14,7 @@ specs:
 
   - spec_kind: problem
     spec_id: shallow_water2d_channel
-    spec_version: 0.4.3
+    spec_version: 0.4.4
     status: controlled_draft
     domain: dynamics
     family: shallow_water
@@ -200,7 +200,7 @@ specs:
 
   - spec_kind: component
     spec_id: dynamics_shallow_water_reconstruction_2d_muscl_mc
-    spec_version: 0.1.1
+    spec_version: 0.1.2
     status: controlled_draft
     domain: dynamics
     family: shallow_water

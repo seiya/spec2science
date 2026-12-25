@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `dynamics_shallow_water_reconstruction_2d_muscl_mc`
-- `spec_version`: `0.1.1`
+- `spec_version`: `0.1.2`
 - `status`: `controlled_draft`
 - `spec_kind`: `component`
 - `domain`: `dynamics`
@@ -40,7 +40,7 @@ U_B(i,n)=U_{ng+i,\,c_B}+\tfrac12\,\sigma^y_{ng+i,\,c_B},\qquad
 U_T(i,n)=U_{ng+i,\,c_T}-\tfrac12\,\sigma^y_{ng+i,\,c_T},\qquad
 c_B=ng+n-1,\ c_T=ng+n,\quad i=1..nx,\ n=1..ny+1
 $$
-The `x` slope is needed at the padded columns $c=ng..ng+nx+1$ of every interior row and the `y` slope at the padded rows $c=ng..ng+ny+1$ of every interior column; each cell's slope is one value, used on both of its faces. The three arguments of the minimum are the two one-sided differences doubled and the central difference; the limiter returns the central difference wherever it is the smallest of the three, and a one-sided bound where it is not. A constant field has every slope zero, and a linear field has the slope equal to its exact difference, so the reconstruction of a linear field is exact: both states at every interface equal the value of the linear field at the interface. At a local extremum the two differences have opposite signs and the slope is zero, and next to a step the difference on the flat side is zero, so the slope is zero there too: no interface state lies outside the range of the two cell values it is built from.
+The `x` slope is needed at the padded columns $c=ng..ng+nx+1$ of every interior row and the `y` slope at the padded rows $c=ng..ng+ny+1$ of every interior column; each cell's slope is one value, used on both of its faces. The three arguments of the minimum are the two one-sided differences doubled and the central difference; the limiter returns the central difference wherever it is the smallest of the three, and a one-sided bound where it is not. A constant field has every slope zero, and a linear field has the slope equal to its exact difference, so the reconstruction of a linear field is exact: both states at every interface equal the value of the linear field at the interface. At a local extremum the two differences have opposite signs and the slope is zero, and next to a step the difference on the flat side is zero, so the slope is zero there too. In exact arithmetic every interface state lies in the range of the cell values on the two sides of its interface. In `float64` a state can leave that range by rounding; a state built from positive cell values is never negative, but it can be exactly `0` when those values differ by some sixteen orders of magnitude.
 
 ## 4. Failure conditions and constraints
 Treat `ng<2`, `nx<1`, `ny<1`, `nx_total/=nx+2*ng`, and `ny_total/=ny+2*ng` as invalid input and an error: `grid_valid` is false, and every element of `U_L`, `U_R`, `U_B` and `U_T` is set to zero. The zero is what the operation publishes on a rejected input — not a valid reconstruction, and stated so that the rejection has an observable consequence in the outputs; a caller reads `grid_valid`, not the zeros. No element of `U_in` is read on a rejected input. `ng<2` is invalid because the slope of the ghost cell adjacent to the interior reads the ghost cell beyond it (§2), which a ghost width of one does not hold; the two padded-extent clauses are invalid because the index formulas of §3 address `U_in` through `nx`, `ny` and `ng`, and an extent that disagrees with them addresses cells the array does not hold.
