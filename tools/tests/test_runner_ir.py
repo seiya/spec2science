@@ -403,7 +403,7 @@ _CENSUS = {
     "dynamics_shallow_water_source_2d_tc4_forcing": (18, 14, 14, 18, 18, 18, 18),
     "dynamics_shallow_water_time_update_2d_rk4": (7, 6, 1, 7, 7, 7, 7),
     "dynamics_shallow_water_time_update_2d_ssprk2": (8, 7, 1, 8, 8, 8, 8),
-    "advdiff1d_linear": (8, 8, 0, 8, 0, 8, 0),
+    "advdiff1d_linear": (9, 9, 0, 9, 0, 9, 0),
     "shallow_water2d_rusanov_p0_ssprk2": (25,) * 7,
     "shallow_water2d_rusanov_p0_rk4": (25,) * 7,
     "shallow_water2d_channel": (35,) * 7,

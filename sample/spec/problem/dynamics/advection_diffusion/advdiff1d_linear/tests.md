@@ -3,27 +3,28 @@
 ## 0. Meta information
 - `status`: `draft`
 - `test_profile_id`: `advdiff1d_linear_baseline`
-- `test_profile_version`: `0.11.0`
+- `test_profile_version`: `0.12.0`
 - `spec_ref.spec_kind`: `problem`
 - `spec_ref.spec_id`: `advdiff1d_linear`
-- `spec_ref.spec_version`: `0.5.4`
+- `spec_ref.spec_version`: `0.5.5`
 - `spec_ref.controlled_spec_path`: `spec/problem/dynamics/advection_diffusion/advdiff1d_linear/controlled_spec.md`
 
 ## 1. Test purpose
-This suite verifies, for the discrete implementation of the 1D linear advection-diffusion equation, accuracy in three norms with the order of each, conservation, translation equivariance, the mirror equivariance of the Controlled Spec §5 by a symmetry pair, agreement with the theoretical solution at a `dt` the advective bound decides, the run continued from a restart point in a process of its own against the uninterrupted run, the CFL guard, and the result of the step on the refusal of a `component` (`docs/TESTS.md` §Refinement judgment, §Symmetry pairs). A one-dimensional problem has no axis exchange, so the suite carries no axis-exchange pair. The judgment targets are `L0` to `L3`, and include expected failures (`xfail`).
+This suite verifies, for the discrete implementation of the 1D linear advection-diffusion equation, accuracy in three norms with the order of each, conservation, translation equivariance, the mirror equivariance of the Controlled Spec §5 by a symmetry pair, agreement with the theoretical solution at a `dt` the advective bound decides, the run continued from a restart point in a process of its own against the uninterrupted run, the update at a domain length other than `1.0`, an odd `nx` and an amplitude other than `1.0` (2-5), the CFL guard, and the result of the step on the refusal of a `component` (`docs/TESTS.md` §Refinement judgment, §Symmetry pairs). A one-dimensional problem has no axis exchange, so the suite carries no axis-exchange pair. The judgment targets are `L0` to `L3`, and include expected failures (`xfail`).
 
 The step count and `dt` of 3 are the host's, evaluated from the case's inputs by the `derived` expressions the test author (`TestContract.generate`) transcribes from that procedure; the kernel computes and reports neither. `run.n_step` therefore compares the driver's committed step count with the count the same transcription gives, and no second author computes the procedure. Its value rests on the review of that transcription (`TestContract.verify`); the host pins its consistency alone, by the `t_end` check and the zero-step closure (a `dt<0` case is spared the first, and a refusal case carries no `run.n_step`). This suite accepts that gap on the kernel side. A defect in the procedure itself is not a kernel defect: it has no kernel line to mutate, and it shows in the judgments as a wrong `dt`.
 
 ## 2. Input-defaulting rules
 ### 2-1. Input instance
-- The domain length `L` is `1.0`.
+- The domain length `L` is `1.0` on every case but the scaled case of 2-5, which carries `L=1.5`.
 - The advection velocity is `a=1.0` on every case but the mirror case of 2-2, which carries `a=-1.0`, the advection-limited case of 4-3, which carries `a=2.0`, and the refusal case of 2-3 that carries `a=0.0`.
-- The initial condition is parameterized by `shift_fraction`, and is defined by the following.
+- The initial condition is parameterized by `shift_fraction` and the amplitude $A$ (the input `amplitude`), and is defined by the following.
   $$
-  u(x,0)=\sin\left(2\pi\left(\frac{x}{L}-\text{shift\_fraction}\right)\right)+0.5\sin\left(4\pi\left(\frac{x}{L}-\text{shift\_fraction}\right)\right)
+  u(x,0)=A\left[\sin\left(2\pi\left(\frac{x}{L}-\text{shift\_fraction}\right)\right)+0.5\sin\left(4\pi\left(\frac{x}{L}-\text{shift\_fraction}\right)\right)\right]
   $$
+- The amplitude is $A=1.0$ on every case but the scaled case of 2-5, which carries $A=4.0$.
 - The default of `shift_fraction` is `0.0`, and the case value is fixed by the 4-1 table.
-- The theoretical solution is defined by the following.
+- The theoretical solution is defined by the following. It is stated for $A=1.0$, the amplitude of every case a test compares with it; the equation is linear, so another amplitude multiplies it.
   $$
   u(x,t)=\exp(-\nu k_1^2 t)\sin(k_1(x-a t-\text{shift\_fraction}\cdot L))+0.5\exp(-\nu k_2^2 t)\sin(k_2(x-a t-\text{shift\_fraction}\cdot L))
   $$
@@ -54,6 +55,21 @@ No test separates three kernel changes, because the guards overlap: `nx<2` fails
 ### 2-4. The restart case
 `advdiff1d_ref_nx064_shift000_dts100_cont` is a `continuation case` (`docs/GLOSSARY.md`) of `advdiff1d_ref_nx064_shift000_dts100`: its inputs are its base's, and the host runs it in a process of its own from the base's restart point at committed step `41` of `82` (3, the `restart` line), the driver's step count and time continuing from that step. A kernel that keeps anything between two calls of `advdiff1d_linear__step` outside the state of the Controlled Spec §5 — a step counter, a clock, a tendency of an earlier call, a value cached once per process — ends the continuation in another state than the uninterrupted run, and 6-10 judges the two final states equal exactly. The placement (`docs/TESTS.md`, the `restart` line): the base runs both the advective and the diffusive term; the scheme has no call interval, so there is no multiple to avoid; `41` and `82 - 41` are both at least `2`; and the base sorts after `advdiff1d_guard_nx064_shift000_dts120`, whose `dt` differs, so a value a kernel caches once per process is the guard's in the base's process and the base's own in the continuation's.
 
+### 2-5. The scaled case
+`advdiff1d_scale_nx095_shift000_dts100` carries `L=1.5`, `nx=95` and $A=4.0$. No other case that commits a step has an `L` other than `1.0`, an odd `nx` or an amplitude other than `1.0`, so a kernel that is wrong only away from those values passes every other test. The case is inside the stability bound: $dx=1.5/95=1.5789e{-2}$, $\text{dt\_raw}=6.2327e{-3}$ (the diffusive bound), $\text{n\_step}=81$, $dt=6.1728e{-3}$ and $|C|+2D=0.886$. `95` is odd and leaves the remainder `3` by `4` and `7` by `8`, so a loop that is unrolled or blocked by one of them has a remainder to compute. `errors.mode_scheme_fidelity` is evaluated from the case's own inputs and relative to its own initial state, so the case needs no reference value (6-11). The case has `a=1.0`: a kernel that is wrong at these values only for `a<0`, or only for $|a|\ne 1$, passes the suite.
+
+Measured with each defect alone in a copy of the certified `fortran_cpu` kernel of version `0.5.3` of this node, whose operation has not changed since ([issue #895](https://github.com/seiya/spec2science/issues/895)):
+
+| defect | `errors.mode_scheme_fidelity` of this case | tests that fail |
+| --- | --- | --- |
+| none | `4.0e-15` | none |
+| multiplies the flux difference by `nx` instead of dividing it by `dx` | `9.5e-01` | `l1_scaled_inputs` |
+| ends the tendency loop at `2*(nx/2)`, so the last cell of an odd `nx` gets no tendency | `4.6e-01` | `l1_scaled_inputs` |
+| clips the new state to $[-2,2]$ | `4.1e-01` | `l1_scaled_inputs` |
+| passes the literal `0.01` to the flux `component` instead of `nu` | `4.0e-15` | none |
+
+No case of this suite separates a kernel that passes the literal `0.01` to the flux `component` from one that passes its `nu` argument. The Controlled Spec §6 makes `nu` a constant and not a runtime input, so the argument of §5.1 has that value on every call. The two kernels return the same state on every input that §6 admits, so this suite accepts the gap.
+
 ## 3. Execution-control rules
 - $t_{start}=0.0$, and $t_{end}=0.5$ on every case but those of 4-3 that override `t_end`.
 - `dt` is decided by the following procedure.
@@ -66,14 +82,14 @@ No test separates three kernel changes, because the guards overlap: `nx<2` fails
 - The stop condition is $n = \text{n\_step}$. The host evaluates $dx$, $\text{dt\_raw}$, $\text{n\_step}$ and $dt$ of this procedure for each case, in this form (the `a=0` case of 2-3 in the form that section states); the host's driver calls `advdiff1d_linear__step` once per step for $n=1,\dots,\text{n\_step}$ and commits each step whose result `ok` is true.
 - The state the host captures before the first step and after the last consists of `u` and `ok`, with the time `t` and the committed step count `step`. The state captured after the last step is at $t_{end}$, which is the evaluation time of every metric of 5-4. On a refusal case of 2-3 no step commits, and the final capture is at $t_{start}$ with `step` `0`.
 - history: none
-- restart_points: every = (restart_points.every) advdiff1d_guard_nx064_shift000_dts120 = 0, advdiff1d_ref_nx064_shift000_dts100 = 41, advdiff1d_ref_nx064_shift000_dts100_cont = 41, advdiff1d_ref_nx064_shift000_dts100_a000 = 0, advdiff1d_ref_nx064_shift000_dts100_a200 = 0, advdiff1d_ref_nx064_shift000_dts100_dtneg = 0, advdiff1d_ref_nx128_shift000_dts100 = 0, advdiff1d_ref_nx128_shift000_dts100_amir = 0, advdiff1d_ref_nx128_shift000_dts100_tend200 = 0, advdiff1d_ref_nx256_shift000_dts100 = 0, advdiff1d_refuse_nx001_shift000_dts100 = 0, advdiff1d_sym_nx128_shift025_dts100 = 0
+- restart_points: every = (restart_points.every) advdiff1d_guard_nx064_shift000_dts120 = 0, advdiff1d_ref_nx064_shift000_dts100 = 41, advdiff1d_ref_nx064_shift000_dts100_cont = 41, advdiff1d_ref_nx064_shift000_dts100_a000 = 0, advdiff1d_ref_nx064_shift000_dts100_a200 = 0, advdiff1d_ref_nx064_shift000_dts100_dtneg = 0, advdiff1d_ref_nx128_shift000_dts100 = 0, advdiff1d_ref_nx128_shift000_dts100_amir = 0, advdiff1d_ref_nx128_shift000_dts100_tend200 = 0, advdiff1d_ref_nx256_shift000_dts100 = 0, advdiff1d_refuse_nx001_shift000_dts100 = 0, advdiff1d_scale_nx095_shift000_dts100 = 0, advdiff1d_sym_nx128_shift025_dts100 = 0
 - restart: advdiff1d_ref_nx064_shift000_dts100_cont = advdiff1d_ref_nx064_shift000_dts100 @ 41
 - distribute: x = grid.nx (min_block 2)
 - No judgment of 5-4 reads a state between the two captures: the metrics read the states at $t_{start}$ and $t_{end}$, so the driver samples no variable (the `history` line). The driver commits a restart point every `restart_points.every` committed steps: `41` on the base case of 2-4 and on its continuation, whose inputs are its base's, and `0`, no restart point, on every other case. The `restart_points` line fixes the value of each case; an override case of 4-3 whose base is the base of 2-4 carries `0`, as the line states.
 
 ## 4. Case-expansion rules
 ### 4-1. family definition
-The sweep and fixed values per `family` are defined below.
+The sweep and fixed values per `family` are defined below. `L` and `amplitude` are `1.0` where a row does not name them (2-1).
 
 | family_id | purpose | sweep | fixed |
 | --- | --- | --- | --- |
@@ -81,6 +97,7 @@ The sweep and fixed values per `family` are defined below.
 | `advdiff1d_sym` | translation_symmetry | $\text{nx}=128,\ \text{shift\_fraction}=0.25$ | $a=1.0,\ \text{dt\_scale}=1.0$ |
 | `advdiff1d_guard` | expected_failure_for_cfl | $\text{nx}=64,\ \text{dt\_scale}=1.2$ | $a=1.0,\ \text{shift\_fraction}=0.0$ |
 | `advdiff1d_refuse` | refusal_of_a_component | $\text{nx}=1$ | $a=1.0,\ \text{shift\_fraction}=0.0,\ \text{dt\_scale}=1.0$ |
+| `advdiff1d_scale` | scaled_inputs | $\text{nx}=95$ | $L=1.5,\ \text{amplitude}=4.0,\ a=1.0,\ \text{shift\_fraction}=0.0,\ \text{dt\_scale}=1.0$ |
 
 ### 4-2. `case_id` generation rule
 - The template is `{family_id}_nx{nx:03d}_shift{shift_pct:03d}_dts{dts_pct:03d}`.
@@ -88,6 +105,7 @@ The sweep and fixed values per `family` are defined below.
 - `shift_pct` is decided by $\text{round}(100\cdot\text{shift\_fraction})$.
 - `dts_pct` is decided by $\text{round}(100\cdot\text{dt\_scale})$.
 - The expansion order is fixed in the order `family_id`, `nx`, `shift_fraction`, `dt_scale`.
+- `L` and `amplitude` do not enter the `case_id`: one `family` carries values of them other than `1.0`, and it fixes both.
 
 ### 4-3. Explicit-override cases
 - Add the `case_id` `advdiff1d_ref_nx128_shift000_dts100_tend200`.
@@ -141,7 +159,7 @@ The value of `cfl_combined_max` is fixed by the case inputs, the constants and t
 $$
 \max\left(|C|+2D,\ \frac{\max_i|u_i(t_{end})|}{\max_i|u_i(0)|}\right)
 $$
-with $C=a\,dt/dx$, $D=\nu\,dt/dx^2$, $dx=L/nx$, and $dt$ the time step the procedure of 3 fixes from the case inputs, the value the driver passes to each call. Here $a$ is the case's advection velocity and $\nu$ the constant of `controlled_spec.md` §6. The second term is the only state term; it rests on the max-norm bound of `controlled_spec.md` §5, under which it does not exceed 1 (up to round-off) whenever $|C|+2D\le 1$. In a `pass` test both terms are therefore at most 1, and a state whose maximum grew exceeds the threshold. Every test that judges the quantity is a `pass` test (6-1 to 6-3, 6-5 and 6-6) and requires the evidence to be at most $1.0$.
+with $C=a\,dt/dx$, $D=\nu\,dt/dx^2$, $dx=L/nx$, and $dt$ the time step the procedure of 3 fixes from the case inputs, the value the driver passes to each call. Here $a$ is the case's advection velocity and $\nu$ the constant of `controlled_spec.md` §6. The second term is the only state term; it rests on the max-norm bound of `controlled_spec.md` §5, under which it does not exceed 1 (up to round-off) whenever $|C|+2D\le 1$. In a `pass` test both terms are therefore at most 1, and a state whose maximum grew exceeds the threshold. Every test that judges the quantity is a `pass` test (6-1 to 6-3, 6-5, 6-6 and 6-11) and requires the evidence to be at most $1.0$.
 
 `run.n_step` is the driver's committed step count `step` after the run, judged in the fixed form `final.step - derived.n_step == 0` against the $\text{n\_step}$ the host evaluates from the case's inputs by the procedure of 3. A kernel that returns `ok = false` at some step leaves `step` below it.
 
@@ -381,6 +399,21 @@ Here $u^{ref}$ is `u` at $t_{end}$ of the same case in the other variant. It is 
   - The restart judgment is applied to the continuation. The evaluation expression is `restart.u` (5-4), with the threshold $\le 0$: the two final states are equal exactly.
   - `run.n_step` is judged equal to the 3 $\text{n\_step}$ of each case; the continuation's step count continues from its restart point, so it ends at its base's.
   - Every other judgment but the cross-target one is not applied. The non-application basis is "because the continuation's final state equals its base's, which 6-1 judges".
+  - The cross-target judgment is applied. The evaluation expression is `cross_target_state_agreement` over `u`, and the threshold is $\le 1.0e{-12}$.
+
+### 6-11. `l1_scaled_inputs`
+- `level`: `L1`
+- `objective`: confirm the update of the Controlled Spec §5 at a domain length other than `1.0`, an odd `nx` and an amplitude of `4.0` (2-5): the suite's other cases observe none of the three.
+- target cases:
+  - `advdiff1d_scale_nx095_shift000_dts100`
+- `expected_outcome`: `pass`
+- `quantities`: `cfl.combined_max`, `errors.mode_scheme_fidelity`, `metrics.mass_drift_rel`, `run.n_step`
+- judgment conditions:
+  - The zero-step closure is applied: `run.n_step` over every target case.
+  - The CFL judgment is applied. The evaluation expression is `cfl_combined_max`, and the threshold is $\le 1.0$.
+  - The mass-conservation judgment is applied. The evaluation expression is `mass_drift_rel`, and the threshold is $\le 1.0e{-12}$.
+  - The symmetry judgment is not applied. The non-application basis is "because this case has no pair; the pairs are judged in 6-3 and 6-5".
+  - The theoretical-comparison judgment is applied. `mode_scheme_fidelity` uses the discrete-mode evaluation expression defined in 5-4, and requires $\le 1.0e{-10}$. The errors against the theoretical solution are not judged on it: they are a property of the discretization, which 6-1 and 6-6 judge, and `mode_scheme_fidelity` fixes the advance of the modes `1` and `2`, the only ones the initial state holds, to round-off.
   - The cross-target judgment is applied. The evaluation expression is `cross_target_state_agreement` over `u`, and the threshold is $\le 1.0e{-12}$.
 
 ## 7. Pass/fail aggregation rules

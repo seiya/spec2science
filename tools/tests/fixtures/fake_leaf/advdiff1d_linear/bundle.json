@@ -2,7 +2,7 @@
   "bundle_schema_version": "2.0.0",
   "optimization_unit": {
     "members": [
-      "problem/advdiff1d_linear@0.5.4"
+      "problem/advdiff1d_linear@0.5.5"
     ]
   },
   "files": [
@@ -10,7 +10,7 @@
       "logical_path": "advdiff1d_linear_model.f90",
       "role": "model",
       "language": "fortran",
-      "member_node_key": "problem/advdiff1d_linear@0.5.4",
+      "member_node_key": "problem/advdiff1d_linear@0.5.5",
       "modules": [
         "advdiff1d_linear_model"
       ],
@@ -21,7 +21,7 @@
     {
       "symbol": "advdiff1d_linear__step",
       "kind": "operation",
-      "node_key": "problem/advdiff1d_linear@0.5.4",
+      "node_key": "problem/advdiff1d_linear@0.5.5",
       "defined_in": "advdiff1d_linear_model.f90",
       "module": "advdiff1d_linear_model"
     }
