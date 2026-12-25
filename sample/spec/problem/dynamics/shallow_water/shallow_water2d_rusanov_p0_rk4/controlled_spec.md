@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `shallow_water2d_rusanov_p0_rk4`
-- `spec_version`: `0.1.1`
+- `spec_version`: `0.1.2`
 - `status`: `controlled_draft`
 - `spec_kind`: `problem`
 - `domain`: `dynamics`
@@ -241,7 +241,7 @@ The physics revision this method solves is recorded by the host as well: the pin
 The reference basis is Williamson et al. (1992, JCP, DOI:10.1016/S0021-9991(05)80016-6), Audusse et al. (2004, SIAM J. Sci. Comput. 25(6), DOI:10.1137/S1064827503431090), LeVeque (2002), and Toro (2009). The centre of the cone as an input and the equivariances of §5 are those of [issue #513](https://github.com/seiya/spec2science/issues/513).
 
 ## 9. tests reference
-The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/tests.md`, with `test_profile_version` of `0.2.0`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d/r1/tests.md`.
+The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_rusanov_p0_rk4/tests.md`, with `test_profile_version` of `0.3.0`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d/r1/tests.md`.
 
 ## 10. AD preparation information
 `ad_readiness.enabled` is `true`. The state update is expressed in the form $U_{next}=F(U_{now}, params)$, and `max`, `abs`, and the periodic-index wrap are made explicit as non-differentiable operations.

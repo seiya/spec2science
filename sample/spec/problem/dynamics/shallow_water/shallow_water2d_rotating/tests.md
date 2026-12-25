@@ -3,10 +3,10 @@
 ## 0. Meta information
 - `status`: `draft`
 - `test_profile_id`: `shallow_water2d_rotating_baseline`
-- `test_profile_version`: `0.4.0`
+- `test_profile_version`: `0.4.1`
 - `spec_ref.spec_kind`: `problem`
 - `spec_ref.spec_id`: `shallow_water2d_rotating`
-- `spec_ref.spec_version`: `0.1.4`
+- `spec_ref.spec_version`: `0.1.5`
 - `spec_ref.controlled_spec_path`: `spec/problem/dynamics/shallow_water/shallow_water2d_rotating/controlled_spec.md`
 
 ## 1. Test purpose
@@ -385,6 +385,6 @@ Every band of a rotating case is calibrated against an independent reference imp
 The host records the captures of §3 per case, `test_profile_id` and `test_profile_version` in `trial_meta.json`, and the per-test results in `verdict.json`.
 
 ### 8-2. Traceability records
-The calibration of 5-5 is reproduced by `tools/tests/data/drive_ir/system_tier_evidence/calibrate.py` from the reference `reference.py` beside it, and the seeded composition defects the suite was required to catch before any billed run, with the predicate that caught each, by `bench.py` beside it (system tier PR-S2). The member's bands restated in 6-4 and 6-5 are the member's `tests.md` 5-5 at `test_profile_version` `0.2.0`.
+The calibration of 5-5 is reproduced by `tools/tests/data/drive_ir/system_tier_evidence/calibrate.py` from the reference `reference.py` beside it, and the seeded composition defects the suite was required to catch before any billed run, with the predicate that caught each, by `bench.py` beside it (system tier PR-S2). The member's bands restated in 6-4 and 6-5 are the member's `tests.md` 5-5 at `test_profile_version` `0.3.0`.
 
-The bands of the rotating cases hold for the member's §5 scheme and the two components' operations as their Controlled Specs state them at `shallow_water2d_rusanov_p0_ssprk2` `0.1.1`, `dynamics_shallow_water_source_2d_coriolis` `0.2.1` and `dynamics_shallow_water_time_update_2d_rk4` `0.1.2`, and the restated member bands for the member's `tests.md` `0.2.0`. When a dependency's new version changes its scheme or its suite: update `reference.py` to the new scheme, re-run `calibrate.py --write`, regenerate the tables of 5-5 from `bands.yaml` (a test compares the two), re-take the restated member bands from the member's new `tests.md`, and release this `spec` under a new `spec_version`. A dependency version that keeps its scheme moves no band. A band left stale does not by itself catch a changed scheme: 6-6 holds a kernel to `1e-6` of the reference, so a scheme change that moves `order.*` by less than that passes. Measured with the reference: replacing SSPRK2 with the midpoint or Ralston second-order scheme moves the three cases of 6-6 by at most `5.6e-7`, inside every band; replacing it with forward Euler moves them by `5.3e-4` to `2.3e-2`, outside every band. The release rule above, not 6-6, keeps a band current.
+The bands of the rotating cases hold for the member's §5 scheme and the two components' operations as their Controlled Specs state them at `shallow_water2d_rusanov_p0_ssprk2` `0.1.2`, `dynamics_shallow_water_source_2d_coriolis` `0.2.1` and `dynamics_shallow_water_time_update_2d_rk4` `0.1.2`, and the restated member bands for the member's `tests.md` `0.3.0`. When a dependency's new version changes its scheme or its suite: update `reference.py` to the new scheme, re-run `calibrate.py --write`, regenerate the tables of 5-5 from `bands.yaml` (a test compares the two), re-take the restated member bands from the member's new `tests.md`, and release this `spec` under a new `spec_version`. A dependency version that keeps its scheme moves no band. A band left stale does not by itself catch a changed scheme: 6-6 holds a kernel to `1e-6` of the reference, so a scheme change that moves `order.*` by less than that passes. Measured with the reference: replacing SSPRK2 with the midpoint or Ralston second-order scheme moves the three cases of 6-6 by at most `5.6e-7`, inside every band; replacing it with forward Euler moves them by `5.3e-4` to `2.3e-2`, outside every band. The release rule above, not 6-6, keeps a band current.
