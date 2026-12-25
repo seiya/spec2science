@@ -867,8 +867,8 @@ case:
   - case_id: swe2d_lake_n064_sx000_sy000_dts100_edgeprime
     inputs:
       grid:
-        nx: 47
-        ny: 43
+        nx: 61
+        ny: 37
         L_x: 1.0
         L_y: 0.5
       time:
@@ -876,7 +876,7 @@ case:
         t_end: 0.2
         dt_scale: 1.0
       history:
-        every: 93
+        every: 94
       restart_points:
         every: 0
       dt_rule:
@@ -2187,7 +2187,7 @@ case:
       overrides: shift_x_fraction=0.2127659574468085, shift_y_fraction=0.20930232558139536
     - case_id: swe2d_lake_n064_sx000_sy000_dts100_edgeprime
       base_case_id: swe2d_lake_n064_sx000_sy000_dts100_edge
-      overrides: nx=47, ny=43, L_y=0.5
+      overrides: nx=61, ny=37, L_y=0.5
   refinements:
     swe2d_flat_ref:
       levels:
