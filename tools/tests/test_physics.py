@@ -673,7 +673,7 @@ class StepPlanGateTests(_Repo):
         self.rules(_ADVDIFF_RULES.replace("inputs.dt_rule.dt_scale", "inputs.dt_scale"))
         self.observe('"0.25"')
         got = self.violations()
-        self.assertEqual(len(got), 8, got)   # every case but the four xfail-only ones
+        self.assertEqual(len(got), 9, got)   # every case but the four xfail-only ones
         self.assertIn("inputs.dt_scale", got[0])
 
     def test_an_xfail_only_case_with_a_plan_is_held_to_it(self) -> None:

@@ -18,6 +18,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -26,7 +27,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -34,8 +35,7 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_ref_nx064_shift000_dts100
     inputs:
       grid:
@@ -53,6 +53,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -61,7 +62,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -69,8 +70,7 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_ref_nx128_shift000_dts100
     inputs:
       grid:
@@ -88,6 +88,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -96,7 +97,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -104,8 +105,7 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_ref_nx256_shift000_dts100
     inputs:
       grid:
@@ -123,6 +123,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -131,7 +132,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -139,8 +140,7 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_refuse_nx001_shift000_dts100
     inputs:
       grid:
@@ -158,6 +158,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -166,7 +167,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -174,8 +175,42 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
+  - case_id: advdiff1d_scale_nx095_shift000_dts100
+    inputs:
+      grid:
+        nx: 95
+        L: 1.5
+      time:
+        t_start: 0.0
+        t_end: 0.5
+        dt_rule:
+          dt_scale: 1.0
+          cfl_adv: 0.6
+          cfl_dif: 0.25
+      a: 1.0
+      constants:
+        nu: 0.01
+      initial:
+        shift_fraction: 0.0
+        amplitude: 4.0
+      boundary:
+        kind: periodic
+      restart_points:
+        every: 0
+      profile_selection:
+        profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
+        profile_version: 0.2.0
+      test_profile_id: advdiff1d_linear_baseline
+      test_profile_version: 0.12.0
+    derived:
+      dx: inputs.grid.L / inputs.grid.nx
+      dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
+        / abs(inputs.a), inputs.time.dt_rule.cfl_dif * derived.dx ** 2 / inputs.constants.nu))
+      n_step: ceil(inputs.time.t_end / derived.dt_raw)
+      dt: inputs.time.t_end / derived.n_step
+    initial_state:
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_sym_nx128_shift025_dts100
     inputs:
       grid:
@@ -193,6 +228,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.25
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -201,7 +237,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -209,8 +245,7 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_ref_nx128_shift000_dts100_tend200
     inputs:
       grid:
@@ -228,6 +263,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -236,7 +272,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -244,8 +280,7 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_ref_nx128_shift000_dts100_amir
     inputs:
       grid:
@@ -263,6 +298,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -271,7 +307,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -279,8 +315,7 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_ref_nx064_shift000_dts100_a200
     inputs:
       grid:
@@ -298,6 +333,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -306,7 +342,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -314,8 +350,7 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_ref_nx064_shift000_dts100_a000
     inputs:
       grid:
@@ -333,6 +368,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -341,7 +377,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (inputs.time.dt_rule.cfl_dif * derived.dx
@@ -349,8 +385,7 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_ref_nx064_shift000_dts100_dtneg
     inputs:
       grid:
@@ -368,6 +403,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -376,7 +412,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -384,8 +420,7 @@ case:
       n_step: ceil(inputs.time.t_end / derived.dt_raw)
       dt: inputs.time.t_end / derived.n_step
     initial_state:
-      u: sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 *
-        sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction))
+      u: inputs.initial.amplitude * (sin(2 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)) + 0.5 * sin(4 * pi * (x / inputs.grid.L - inputs.initial.shift_fraction)))
   - case_id: advdiff1d_ref_nx064_shift000_dts100_cont
     inputs:
       grid:
@@ -403,6 +438,7 @@ case:
         nu: 0.01
       initial:
         shift_fraction: 0.0
+        amplitude: 1.0
       boundary:
         kind: periodic
       restart_points:
@@ -411,7 +447,7 @@ case:
         profile_id: dynamics_advdiff_profile_1d_upwind_center2_euler1
         profile_version: 0.2.0
       test_profile_id: advdiff1d_linear_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
     derived:
       dx: inputs.grid.L / inputs.grid.nx
       dt_raw: inputs.time.dt_rule.dt_scale * (min(inputs.time.dt_rule.cfl_adv * derived.dx
@@ -577,6 +613,15 @@ io_contract:
     - advdiff1d_ref_nx064_shift000_dts100_cont
     quantities:
     - restart.u
+    - run.n_step
+  - test_id: l1_scaled_inputs
+    expected_outcome: pass
+    target_cases:
+    - advdiff1d_scale_nx095_shift000_dts100
+    quantities:
+    - cfl.combined_max
+    - errors.mode_scheme_fidelity
+    - metrics.mass_drift_rel
     - run.n_step
   predicates:
   - test_id: l1_refinement_against_analytic
@@ -1439,6 +1484,81 @@ io_contract:
     target_cases:
     - advdiff1d_ref_nx064_shift000_dts100
     - advdiff1d_ref_nx064_shift000_dts100_cont
+    per_case: true
+    expr: maxabs(final.u - comparand.final.u) / max(maxabs(final.u), maxabs(comparand.final.u),
+      1)
+    op: le
+    value: 1.0e-12
+  - test_id: l1_scaled_inputs
+    quantity: cfl.combined_max
+    target_cases:
+    - advdiff1d_scale_nx095_shift000_dts100
+    per_case: true
+    expr: max(abs(inputs.a * derived.dt / derived.dx) + 2 * inputs.constants.nu *
+      derived.dt / derived.dx ** 2, maxabs(final.u) / maxabs(initial.u))
+    op: le
+    value: 1.0
+  - test_id: l1_scaled_inputs
+    quantity: errors.mode_scheme_fidelity
+    target_cases:
+    - advdiff1d_scale_nx095_shift000_dts100
+    per_case: true
+    bind:
+      courant: inputs.a * derived.dt / derived.dx
+      diffusion: inputs.constants.nu * derived.dt / derived.dx ** 2
+      theta1: 2 * pi * 1 / inputs.grid.nx
+      angle1: 2 * pi * 1 * x / inputs.grid.L
+      gain_real1: 1 + (abs(courant) + 2 * diffusion) * (cos(theta1) - 1)
+      gain_imag1: -courant * sin(theta1)
+      amp1: sqrt(gain_real1 ** 2 + gain_imag1 ** 2) ** derived.n_step
+      phase1: derived.n_step * atan2(gain_imag1, gain_real1)
+      re0_1: sum(initial.u * cos(angle1))
+      im0_1: -sum(initial.u * sin(angle1))
+      re_end1: sum(final.u * cos(angle1))
+      im_end1: -sum(final.u * sin(angle1))
+      re_err1: re_end1 - amp1 * (cos(phase1) * re0_1 - sin(phase1) * im0_1)
+      im_err1: im_end1 - amp1 * (sin(phase1) * re0_1 + cos(phase1) * im0_1)
+      relative1: sqrt(re_err1 ** 2 + im_err1 ** 2) / sqrt(re0_1 ** 2 + im0_1 ** 2)
+      theta2: 2 * pi * 2 / inputs.grid.nx
+      angle2: 2 * pi * 2 * x / inputs.grid.L
+      gain_real2: 1 + (abs(courant) + 2 * diffusion) * (cos(theta2) - 1)
+      gain_imag2: -courant * sin(theta2)
+      amp2: sqrt(gain_real2 ** 2 + gain_imag2 ** 2) ** derived.n_step
+      phase2: derived.n_step * atan2(gain_imag2, gain_real2)
+      re0_2: sum(initial.u * cos(angle2))
+      im0_2: -sum(initial.u * sin(angle2))
+      re_end2: sum(final.u * cos(angle2))
+      im_end2: -sum(final.u * sin(angle2))
+      re_err2: re_end2 - amp2 * (cos(phase2) * re0_2 - sin(phase2) * im0_2)
+      im_err2: im_end2 - amp2 * (sin(phase2) * re0_2 + cos(phase2) * im0_2)
+      relative2: sqrt(re_err2 ** 2 + im_err2 ** 2) / sqrt(re0_2 ** 2 + im0_2 ** 2)
+    expr: max(relative1, relative2)
+    op: le
+    value: 1.0e-10
+  - test_id: l1_scaled_inputs
+    quantity: metrics.mass_drift_rel
+    target_cases:
+    - advdiff1d_scale_nx095_shift000_dts100
+    per_case: true
+    bind:
+      mass_start: sum(initial.u) * derived.dx
+      mass_end: sum(final.u) * derived.dx
+      mass_abs_start: sum(abs(initial.u)) * derived.dx
+    expr: abs(mass_end - mass_start) / max(mass_abs_start, 1.0e-14)
+    op: le
+    value: 1.0e-12
+  - test_id: l1_scaled_inputs
+    quantity: run.n_step
+    target_cases:
+    - advdiff1d_scale_nx095_shift000_dts100
+    per_case: true
+    expr: final.step - derived.n_step
+    op: eq
+    value: 0
+  - test_id: l1_scaled_inputs
+    quantity: cross_target_state_agreement
+    target_cases:
+    - advdiff1d_scale_nx095_shift000_dts100
     per_case: true
     expr: maxabs(final.u - comparand.final.u) / max(maxabs(final.u), maxabs(comparand.final.u),
       1)
