@@ -592,7 +592,7 @@ def skeleton(member_ir: dict[str, Any]) -> dict[str, Any]:
     ir["dependency"] = {
         "node_key": NODE_KEY,
         "direct_deps": [
-            {"kind": "problem", "node_key": "problem/shallow_water2d_rusanov_p0_ssprk2@0.1.1",
+            {"kind": "problem", "node_key": "problem/shallow_water2d_rusanov_p0_ssprk2@0.1.2",
              "operations": ["shallow_water2d_rusanov_p0_ssprk2__step"]},
             {"kind": "component", "node_key": f"component/{CORIOLIS}@0.2.0",
              "operations": [f"{CORIOLIS}__apply"]},

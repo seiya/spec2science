@@ -404,8 +404,8 @@ _CENSUS = {
     "dynamics_shallow_water_time_update_2d_rk4": (7, 6, 1, 7, 7, 7, 7),
     "dynamics_shallow_water_time_update_2d_ssprk2": (8, 7, 1, 8, 8, 8, 8),
     "advdiff1d_linear": (9, 9, 0, 9, 0, 9, 0),
-    "shallow_water2d_rusanov_p0_ssprk2": (25,) * 7,
-    "shallow_water2d_rusanov_p0_rk4": (25,) * 7,
+    "shallow_water2d_rusanov_p0_ssprk2": (27,) * 7,
+    "shallow_water2d_rusanov_p0_rk4": (27,) * 7,
     "shallow_water2d_channel": (35,) * 7,
     # the wave case (`ny = 4`, min_block 2) is replicated where the grid splits `y` in three or more
     "shallow_water2d_rotating": (20, 20, 19, 20, 19, 20, 20),

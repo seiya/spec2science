@@ -1803,7 +1803,7 @@ dependency:
   node_key: problem/shallow_water2d_rotating@0.1.4
   direct_deps:
   - kind: problem
-    node_key: problem/shallow_water2d_rusanov_p0_ssprk2@0.1.1
+    node_key: problem/shallow_water2d_rusanov_p0_ssprk2@0.1.2
     operations:
     - shallow_water2d_rusanov_p0_ssprk2__step
   - kind: component
