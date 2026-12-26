@@ -2610,11 +2610,28 @@ class GenerateTurnTest(unittest.TestCase):
         c = self._conductor(chain=None)
         cert, repair, stop = c._generate_turn(self._refs(), None)
         self.assertEqual((cert["certified"], repair, stop), (True, None, None))
-        _cert, _repair, stop = c._generate_turn(
-            self._refs(), {wc.REPAIR_DEMAND_ROUTE: "validate"})
-        assert stop is not None
-        self.assertTrue(stop.decision.reason.startswith("repair_demand_absent: "),
-                        stop.decision.reason)
+        # Issue #914: nor is the generator launched when the source is no longer certified,
+        # and a contract another run revoked or replaced is named.
+        source = c.cert_fn("generate")
+        gone = {"certified": False, "reason": "derivation_key_mismatch:spec.controlled_spec"}
+        revoked = {"certified": False, "reason": "revoked"}
+        for generate, contract, head in (
+                (source, {"certified": True, "ir_id": "x_1_001"},
+                 "repair_demand_absent: the validate failure routed to Generate left no record "
+                 "of the selected source to repair (generate: certified)"),
+                (gone, gone,
+                 "repair_demand_absent: the validate failure routed to Generate left no record "
+                 "of the selected source to repair (generate: derivation_key_mismatch:"),
+                (revoked, revoked, "ir_superseded: --resume re-derives from TestContract"),
+                (source, {"certified": True, "ir_id": "x_1_002"},
+                 "ir_superseded: --resume re-derives what the newer IR moves")):
+            with self.subTest(generate=generate, contract=contract):
+                c.cert_fn = lambda phase, g=generate, t=contract: (
+                    t if phase == "test_contract" else g)
+                _cert, _repair, stop = c._generate_turn(
+                    self._refs(), {wc.REPAIR_DEMAND_ROUTE: "validate"})
+                assert stop is not None
+                self.assertTrue(stop.decision.reason.startswith(head), stop.decision.reason)
 
     def test_a_record_route_through_conduct_stops_when_no_demand_is_found(self) -> None:
         """Round 4 (X6): `conduct` marks the route a failed test sends back to Generate

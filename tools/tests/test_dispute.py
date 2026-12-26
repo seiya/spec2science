@@ -289,6 +289,37 @@ class DisputeRouteTests(unittest.TestCase):
             route()
 
 
+    def test_a_recorded_translation_error_is_stale_over_another_derived_base_alone(self) -> None:
+        """Issue #914: a revision of the contract decided over, or a contract it revises, is no
+        re-derivation, so the decision is acted on; over another base the author kept the
+        test, and the run stops."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for ir_id, parent in (("c_1", None), ("c_2", "c_1"), ("c_3", "c_2"), ("d_1", None)):
+                (root / "workspace/ir/x" / ir_id).mkdir(parents=True)
+                (root / "workspace/ir/x" / ir_id / "ir_meta.json").write_text(
+                    json.dumps({"revision_of": parent} if parent else {}))
+            stub = SimpleNamespace(repo_root=root, emit=lambda *a, **k: None,
+                                   _DisputeOutcome=wc.Conductor._DisputeOutcome)
+
+            def route(decided_over: str, selected: str) -> object:
+                refs = SimpleNamespace(node_key="n", safe="x", ir_id=selected,
+                                       ir_ref=f"workspace/ir/x/{selected}")
+                return wc.Conductor._dispute_routed(
+                    stub, refs, ["t1"], {"t1": {  # type: ignore[arg-type]
+                        "test_id": "t1", "decision": "translation_error",
+                        "ir_id": decided_over}}, {"t1": "k"}, ["t1"])
+
+            for decided_over, selected in (("c_1", "c_1"), ("c_1", "c_2"), ("c_2", "c_2"),
+                                           ("c_2", "c_3"), ("c_3", "c_1")):
+                with self.subTest(decided_over=decided_over, selected=selected):
+                    self.assertEqual(route(decided_over, selected).kind, "translation_error")
+            for decided_over in ("c_1", "c_2"):
+                with self.subTest(decided_over=decided_over, selected="d_1"):
+                    self.assertEqual(route(decided_over, "d_1").category,
+                                     wc.DISPUTE_CORRECTION_NOT_APPLIED)
+
+
 class DisputeFindingsTests(unittest.TestCase):
     def test_the_contract_s_author_reads_the_decision_s_reason(self) -> None:
         """`dispute_translation_error` reads the reason the dispute recorded in the generator's

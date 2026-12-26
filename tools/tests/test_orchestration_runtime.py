@@ -19458,6 +19458,56 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             # And with the revocation on an OLDER output only, the newer eligible one stands.
             self.assertTrue(self._certified(repo_root, self.USER, "generate")[0])
 
+    def test_a_contract_revision_falls_with_a_contract_under_it_that_is_revoked(self) -> None:
+        """Issue #914: a revision holds every test of the contracts it was published over, so
+        once one of them is revoked (a test decided a translation error) the revision is not
+        selected, at any depth, and the answer is the revocation with its findings. It shadows
+        nothing itself: published after the re-derivation, it leaves that one selected."""
+        def contract(seq: int, **fields: str) -> Path:
+            refs = certify_node(repo_root, f"orch_user{seq}", self.USER, through="test_contract",
+                                ir_id=f"user_20260102_00{seq}",
+                                pipeline_id=f"user_20260102_00{seq}")
+            path = repo_root / refs["ir_ref"] / "ir_meta.json"
+            path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")),
+                                        **fields}), encoding="utf-8")
+            return path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._seed(repo_root)
+            base = contract(1)
+            contract(2, revision_of="user_20260102_001")
+            contract(3, revision_of="user_20260102_002")
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
+            self.assertEqual((ok, detail["ir_id"]), (True, "user_20260102_003"))
+            revoked = json.dumps({**json.loads(base.read_text(encoding="utf-8")),
+                                  "verification_status": "revoked",
+                                  "last_fail_reason": "the sign"})
+            # A revocation landing while the store is read: the answer is the one before it,
+            # never the contract just revoked.
+            # Read in order, the revoked contract first: the directory's own order is the host's.
+            read, listed = ort._stage_meta_certification, ort._stage_meta_candidates
+
+            def then_revoked(root: Path, path: Path) -> tuple[bool, dict[str, Any]]:
+                out = read(root, path)
+                if path == base:
+                    base.write_text(revoked, encoding="utf-8")
+                return out
+
+            with mock.patch.object(ort, "_stage_meta_certification", then_revoked), \
+                    mock.patch.object(ort, "_stage_meta_candidates",
+                                      lambda *a, **k: sorted(listed(*a, **k))):
+                ok, detail = self._certified(repo_root, self.USER, "test_contract")
+            self.assertEqual((ok, detail["ir_id"]), (True, "user_20260102_003"))
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
+            self.assertEqual((ok, detail["reason"], detail["last_fail_reason"]),
+                             (False, "revoked", "the sign"))
+            contract(4)
+            contract(5, revision_of="user_20260102_001")
+            contract(6, revision_of="user_20260102_005")
+            ok, detail = self._certified(repo_root, self.USER, "test_contract")
+            self.assertEqual((ok, detail["ir_id"]), (True, "user_20260102_004"))
+
     def test_a_mismatch_is_diagnosed_off_the_latest_keyed_output_not_a_failed_attempt(self) -> None:
         """Correctness round 1, F6. A spec edit moves the test_contract key; the re-run's TestContract
         attempt FAILS (its stamp keys stripped, as `write-step-result` does on a non-pass) and
@@ -25260,35 +25310,29 @@ class ResolveComparandsTests(unittest.TestCase):
         self.assertEqual(self._pending(revision).pending, [])
 
 
-class AdditiveAncestorsTests(unittest.TestCase):
-    """`additive_ancestors` (issue #816 W-5b): the chain a contract revision was published
-    over, while each contract is under the same key and `pass`."""
-
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.repo = Path(self.tmp.name)
-
-    def _contract(self, ir_id: str, parent: str | None = None, *,
-                  status: str = "pass") -> str:
-        ref = f"workspace/ir/n/{ir_id}"
-        (self.repo / ref).mkdir(parents=True)
-        (self.repo / ref / "ir_meta.json").write_text(json.dumps({
-            "derivation_key": "k", "verification_status": status,
-            **({"revision_of": parent} if parent else {})}))
-        return ref
+class RevisionLineTests(unittest.TestCase):
+    """`revision_line`: the chain a contract revision was published over, whatever each
+    contract's status."""
 
     def test_the_chain_is_walked_to_its_base(self) -> None:
-        base = self._contract("c_1")
-        r1 = self._contract("c_2", "c_1")
-        r2 = self._contract("c_3", "c_2")
-        self.assertEqual([ref for ref, _ in ort.additive_ancestors(self.repo, r2)], [r1, base])
-        self.assertEqual(ort.additive_ancestors(self.repo, base), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
 
-    def test_the_walk_stops_at_a_revoked_or_unreadable_contract(self) -> None:
-        self._contract("d_1", status="revoked")
-        self.assertEqual(ort.additive_ancestors(self.repo, self._contract("d_2", "d_1")), [])
-        self.assertEqual(ort.additive_ancestors(self.repo, self._contract("e_2", "e_1")), [])
+            def contract(ir_id: str, parent: str | None = None, status: str = "pass") -> str:
+                ref = f"workspace/ir/n/{ir_id}"
+                (repo / ref).mkdir(parents=True)
+                (repo / ref / "ir_meta.json").write_text(json.dumps({
+                    "verification_status": status,
+                    **({"revision_of": parent} if parent else {})}))
+                return ref
+
+            base, r1 = contract("c_1", status="revoked"), contract("c_2", "c_1")
+            r2 = contract("c_3", "c_2")
+            self.assertEqual(ort.revision_line(repo, r2), [r2, r1, base])
+            self.assertEqual(ort.revision_line(repo, base), [base])
+            looped = contract("c_4", "c_4")
+            self.assertEqual(ort.revision_line(repo, looped), [looped])
+
 
 
 class CrossTargetAgreementTests(unittest.TestCase):

@@ -1409,6 +1409,7 @@ class DerivationResolver:
         )
         eligible: list[Candidate] = []
         refused: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+        revised: dict[Path, Any] = {}  # `revision_of` by contract directory
         latest: tuple[tuple[Any, ...], Path, Any] | None = None
         # The diagnosis of a mismatch is read off an output that CARRIES a key (a newer
         # failed attempt has its stamp keys stripped — `write-step-result` non-pass — and
@@ -1429,6 +1430,7 @@ class DerivationResolver:
                 keyed.append((order, doc))
             if not isinstance(doc, dict):
                 continue
+            revised[meta_path.parent] = doc.get("revision_of")
             wanted_key = (_comparand_candidate_key(doc, inputs, self.target)
                           if per_candidate else key)
             if wanted_key is None or doc.get("derivation_key") != wanted_key:
@@ -1458,6 +1460,19 @@ class DerivationResolver:
         if revoked_orders:
             newest_revoked = max(revoked_orders)
             eligible = [c for c in eligible if c.order > newest_revoked]
+        # A contract revision falls with a revoked contract it was published over (issue #914):
+        # it holds every test of the contracts under it, so a test decided a translation error
+        # there is in it too, and a source written to pass that test could pass over it. Decided
+        # on the statuses read above, not on a second read that another run's revocation could
+        # come before. It shadows nothing itself, so a revision published late over a revoked
+        # contract hides no re-derived base. A parent is minted before its revision, so one pass
+        # in order reaches the whole chain.
+        fallen = {detail["meta_path"].parent for _, detail in refused if detail.get("revoked")}
+        for _, meta_path in sorted(candidates):
+            parent = revised.get(meta_path.parent)
+            if isinstance(parent, str) and meta_path.parent.parent / parent in fallen:
+                fallen.add(meta_path.parent)
+        eligible = [c for c in eligible if (self.repo_root / c.ref).parent not in fallen]
         chosen = select_eligible(eligible)
         if chosen is not None:
             sel.ok = True
@@ -2913,28 +2928,21 @@ def _contract_cases_digest(repo_root: Path, ir_ref: str, node_key: str) -> str:
         "review_tests": review, "review_predicates": review_predicates}))
 
 
-def additive_ancestors(repo_root: Path, ir_ref: str) -> list[tuple[str, dict[str, Any]]]:
-    """The contracts the test contract at `ir_ref` was published over, nearest first, each as
-    `(ir_ref, ir_meta)` (issue #816 W-5b): its `revision_of` chain, which a contract revision
-    names and a base does not (`Conductor._publish_contract_revision`). The walk stops at the
-    first contract that is not `pass` or does not read. A revision is stamped under its
-    parent's derivation key and a re-derived base names no parent, so a contract reached here
-    differs from `ir_ref`'s only by the review tests the revisions between them added. A
-    parent is a directory that existed when its revision was minted, so the chain has no
-    cycle. Empty for a base. A revision lives beside its parent, in one node directory."""
-    meta = _read_json_or_none(repo_root / ir_ref / "ir_meta.json")
-    node_dir = ir_ref.rstrip("/").rsplit("/", 1)[0]
-    out: list[tuple[str, dict[str, Any]]] = []
-    while isinstance(meta, dict):
-        parent = meta.get("revision_of")
-        if not (isinstance(parent, str) and parent):
-            break
-        ref = f"{node_dir}/{parent}"
-        meta = _read_json_or_none(repo_root / ref / "ir_meta.json")
-        if not (isinstance(meta, dict) and meta.get("verification_status") == "pass"):
-            break
-        out.append((ref, meta))
-    return out
+def revision_line(repo_root: Path, ir_ref: str) -> list[str]:
+    """`ir_ref` and every contract it was published over, nearest first, whatever their status:
+    the `revision_of` chain (`Conductor._publish_contract_revision`), whose last member is the
+    derived base. A revision is stamped under its parent's key and a re-derived base names no
+    parent, so the members differ only by the review tests the revisions added. A revision
+    lives beside its parent, in one node directory. The guard keeps a hand-edited record from
+    looping."""
+    line = [ir_ref]
+    while True:
+        meta = _read_json_or_none(repo_root / line[-1] / "ir_meta.json")
+        parent = meta.get("revision_of") if isinstance(meta, dict) else None
+        ref = f"{ir_ref.rsplit('/', 1)[0]}/{parent}"
+        if not (isinstance(parent, str) and parent) or ref in line:
+            return line
+        line.append(ref)
 
 
 def evidence_predecessors(repo_root: Path,

@@ -927,6 +927,9 @@ def _sweep_disagreeing_rows(node_dir: Path) -> list[dict[str, Any]]:
             rows.append(row)
     return rows
 
+#: The end of a run whose test contract another run of the node revoked or replaced
+#: (`Conductor._superseded_ir_detail`).
+IR_SUPERSEDED = "ir_superseded"
 # --- the dispute of a failed test (issue #816 W-4b) -------------------------------------------
 #: A generator's dispute the decider decided a translation error: the route back to
 #: TestContract, which revokes the selected contract with the decision's reason as its findings
@@ -10073,7 +10076,7 @@ class Conductor:
         claim, the contract `TestContract` selects is asked:
           - the base itself: `contract` is published over it;
           - a revision another run published over the base, with no re-derived base in between
-            (`orchestration_runtime.additive_ancestors`, issue #816 W-5b, Q5): the tests this
+            (`orchestration_runtime.revision_line`, issue #816 W-5b, Q5): the tests this
             review added are added to THAT contract instead (`_rebase_review_tests`, which
             drops one it holds and renames one whose id it holds with another body), judged by
             the static gate again, and published over it. The test reviewer is not asked again:
@@ -10096,7 +10099,7 @@ class Conductor:
             FINDING_FIELDS,
             SOURCE_REVIEW_CONFIRM_CONTRACT_VERSION,
         )
-        from tools.orchestration_runtime import _stamp_certification, additive_ancestors
+        from tools.orchestration_runtime import _stamp_certification, revision_line
         from tools.run_workflow import _exclusive_claim
         base_meta = _read_json(self.repo_root / refs.ir_ref / "ir_meta.json") or {}
         source_meta = _read_json(self.repo_root / refs.source_dir() / "source_meta.json") or {}
@@ -10113,8 +10116,8 @@ class Conductor:
             selected = cert.get("ir_id") if cert.get("certified") else None
             parent_ref = f"workspace/ir/{safe}/{selected}"
             if selected != refs.ir_id:
-                if not (isinstance(selected, str) and refs.ir_ref in {
-                        ref for ref, _ in additive_ancestors(self.repo_root, parent_ref)}):
+                if not (isinstance(selected, str)
+                        and refs.ir_ref in revision_line(self.repo_root, parent_ref)):
                     raise ContractRevisionSuperseded(
                         f"the contract {refs.ir_id} the review's tests were written against is "
                         f"no longer the one TestContract selects "
@@ -10359,6 +10362,7 @@ class Conductor:
         no key (Q2): a key holding it would read the new base itself as the previous contract
         on the next computation."""
         from tools.leaf_contract import FINDING_FIELDS
+        from tools.orchestration_runtime import revision_line
         path = self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME
         if path.is_file():
             held = _read_yaml(path)
@@ -10375,13 +10379,7 @@ class Conductor:
         # which a version bump or an edit moves, so the record is found by the contract it
         # names. A revision only adds tests, so a test an ancestor was decided over is the
         # same test in the previous contract.
-        chain: set[str] = set()
-        ref: str | None = previous
-        while ref and ref not in chain:
-            chain.add(ref)
-            parent = (_read_json(self.repo_root / ref / "ir_meta.json") or {}).get("revision_of")
-            ref = (f"{ref.rsplit('/', 1)[0]}/{parent}"
-                   if isinstance(parent, str) and parent else None)
+        chain = revision_line(self.repo_root, previous)
         corrections: dict[str, dict[str, Any]] = {}
         # A test decided correct over the chain: a correction a base recorded for it was
         # reversed (the operator deleted the record and the decider was asked again).
@@ -10624,9 +10622,10 @@ class Conductor:
         test's decision is read from its record (`_dispute_key`) or, when none stands, asked of
         one `test_contract.dispute` launch for all of them and recorded before anything acts on
         it. The decisions then take one route (`_dispute_route`). A translation error the
-        record already held is acted on again only while the contract it was decided over is
-        still the selected one (the run stopped before it acted); on any other contract, a
-        re-derivation stated the same test again, and the run stops
+        record already held is acted on again while the selected contract has the derived base
+        of the one it was decided over (the run stopped before it acted, or a revision was
+        published); on another base, a re-derivation stated the same test again, and the run
+        stops
         (`dispute_correction_not_applied`)."""
         from tools.leaf_contract import DISPUTE_CONTRACT_VERSION, dispute_document_violations
         run = self._dispute_run(refs)
@@ -10751,9 +10750,15 @@ class Conductor:
                 + "edit the Controlled Spec or tests.md and --resume; the test reviewer decided "
                 "the disputed test(s):\n" + lines(("tests_md_error", "spec_ambiguous"))))
         if route == DISPUTE_TRANSLATION_ERROR:
+            from tools.orchestration_runtime import revision_line
+
+            # A revision of the contract decided over, or a contract it revises, is no
+            # re-derivation: nobody was asked to correct the test in it (issue #914).
+            base = revision_line(self.repo_root, refs.ir_ref)[-1]
             stale = [d for tid, d in zip(test_ids, decisions)
                      if tid in reused and d.get("decision") == "translation_error"
-                     and d.get("ir_id") != refs.ir_id]
+                     and revision_line(self.repo_root, f"workspace/ir/{refs.safe}/"
+                                       f"{d.get('ir_id')}")[-1] != base]
             if stale:
                 return self._DisputeOutcome(
                     "stop", category=DISPUTE_CORRECTION_NOT_APPLIED, row=row, text=(
@@ -17485,14 +17490,21 @@ class Conductor:
         cert = self.check_phase_certified(node_key, "generate", record=False)
         demand = self._repair_demand(refs, cert) if cert.get("certified") else None
         if demand is None:
-            if route is not None and cert.get("certified"):
+            if route is not None:
+                # No launch, whether or not the source is certified: it would carry no
+                # findings and no count, and repeat with no end while the source fails. Another
+                # run that revoked or replaced the contract meanwhile is named (issue #914).
+                superseded = self._superseded_ir_detail(refs, ("generate",))
                 return cert, None, PhaseOutcome("generate", "fail", decision=RouteDecision(
-                    "fail_closed", reason=f"repair_demand_absent: the {route} failure routed "
-                    f"to Generate left no record of the selected source to repair"))
+                    "fail_closed", reason=(
+                        f"{IR_SUPERSEDED}: {superseded}" if superseded is not None else
+                        f"repair_demand_absent: the {route} failure routed to Generate left no "
+                        f"record of the selected source to repair (generate: "
+                        f"{cert.get('reason') or 'certified'})")))
             if cert.get("certified") and "generate" not in self.rederive:
                 # Skipped: recorded as such now, as an unforced phase's check is.
                 cert = self.check_phase_certified(node_key, "generate")
-            return cert, (None if route is not None else repair), None
+            return cert, repair, None
         if demand.chain >= MAX_ATTEMPTS_PER_PHASE:
             self.emit("repair_budget_exhausted", node_key=node_key, record=demand.record,
                       source_id=demand.repair_of["source_id"], chain=demand.chain)
@@ -18842,7 +18854,7 @@ class Conductor:
     def _adopt_additive_revision(self, refs: NodeRefs) -> bool:
         """Re-point `refs` at the contract `TestContract` selects when it is a revision
         published over the contract this chain stands on, with no re-derived base in between
-        (`orchestration_runtime.additive_ancestors`; issue #816 W-5b, Q6, DN "a peer already in
+        (`orchestration_runtime.revision_line`; issue #816 W-5b, Q6, DN "a peer already in
         flight adopts the selected revision"); True when it did. Asked only by `conduct` just
         before `pass` (operator decision 2026-12-15): it then goes back over every pipeline
         phase, so each phase the revision moves runs again in order; a phase start that
@@ -18855,10 +18867,7 @@ class Conductor:
         A rebase (`_publish_contract_revision`) is not an adoption: there this run's review is
         the one that adds tests on top of the revision, and its record names the result
         (design note §Not verified)."""
-        from tools.orchestration_runtime import (
-            _freshness_key_from_id,
-            additive_ancestors,
-        )
+        from tools.orchestration_runtime import _freshness_key_from_id, revision_line
         own = _freshness_key_from_id(refs.ir_id) if refs.ir_id else None
         node_dir = self.repo_root / "workspace" / "ir" / refs.safe
         if own is None or not node_dir.is_dir() or not any(
@@ -18867,9 +18876,9 @@ class Conductor:
             return False
         cert = self.check_phase_certified(refs.node_key, "test_contract", record=False)
         selected = cert.get("ir_id") if cert.get("certified") else None
-        if not isinstance(selected, str) or selected == refs.ir_id or refs.ir_ref not in {
-                ref for ref, _ in additive_ancestors(
-                    self.repo_root, f"workspace/ir/{refs.safe}/{selected}")}:
+        if not isinstance(selected, str) or selected == refs.ir_id or (
+                refs.ir_ref not in revision_line(
+                    self.repo_root, f"workspace/ir/{refs.safe}/{selected}")):
             return False
         adopted_over, refs.ir_id = refs.ir_id, selected
         self.reserve_root(refs.node_key, "test_contract", selected,
@@ -18880,16 +18889,19 @@ class Conductor:
 
     def _superseded_ir_detail(self, refs: NodeRefs, phases: Sequence[str]) -> str | None:
         """Why the IR this chain stands on is no longer the standing one, asked just before
-        `set-status pass` — else None, and `set-status` vouches as before.
+        `set-status pass` — else None, and `set-status` vouches as before — and by Generate's
+        turn when a failure routed there left no record (`_generate_turn`).
 
         The compile claim serializes TestContract, not what happens after it. Another run of the
         node (another target, or a resume of this target's other orchestration) can, while
         this chain is past its TestContract, REVOKE the shared IR — an execute or verify finding
-        that routes to TestContract, prod's re-deriving reopen included. A revocation landing
-        before this chain's Validate started stops the next phase start as
+        that routes to TestContract, prod's re-deriving reopen included. A revocation of this
+        chain's own IR landing before its Validate started, unless a failed review routes to
+        Generate first, stops the next phase start as
         `derivation_inputs_unresolvable`: every pipeline phase's derivation but the default
         Generate's reads the IR's certified output before it builds a key
-        (`phase_derivation_inputs`). One landing later reaches here, where TestContract answers
+        (`phase_derivation_inputs`). One landing later, or on a contract this chain's IR
+        revises or a revision of it, reaches here, where TestContract answers
         `revoked` while no newer IR is certified. A revocation this run decided never reaches
         here: dev terminalizes on it, and prod re-derives TestContract before going on. The
         completion vouch refuses what does reach here correctly, but as a `RuntimeError` the
@@ -18912,8 +18924,8 @@ class Conductor:
             # Remedy first and the bare ir_id, not the ir_ref: `reason_detail` is capped at
             # 200, and a real ir_ref alone runs past 150 — the `_<seq>` telling the two IRs
             # apart was what the cap cut (round 2).
-            return (f"--resume re-derives from TestContract; IR {refs.ir_id} was revoked by "
-                    "another run of this node")
+            return (f"--resume re-derives from TestContract; another run revoked IR {refs.ir_id}, "
+                    "one it revises or a revision of it")
         selected = compile_cert.get("ir_id")
         if compile_cert.get("certified") and isinstance(selected, str) and selected != refs.ir_id:
             return (f"--resume re-derives what the newer IR moves; IR {refs.ir_id} was "
@@ -19109,6 +19121,9 @@ class Conductor:
                 decision = self.escalate(refs, phase, outcome)
             if decision.action == "fail_closed":
                 reason = decision.reason or ""
+                if reason.startswith(f"{IR_SUPERSEDED}: "):
+                    superseded = reason.removeprefix(f"{IR_SUPERSEDED}: ")
+                    break
                 # Map to a reason code the operator's RUNBOOK routes by; the specific routing
                 # reason is preserved in reason_detail.
                 if reason.startswith(DIAGNOSE_DIRECTIVE_REASON_PREFIX):
@@ -19299,8 +19314,8 @@ class Conductor:
                     decision, self._producer_arid.get(target, "none"), findings=findings)
             idx = target_idx
         if superseded is not None:
-            self.emit("ir_superseded", node_key=refs.node_key, detail=superseded)
-            self.set_status("fail", reason_code="ir_superseded",
+            self.emit(IR_SUPERSEDED, node_key=refs.node_key, detail=superseded)
+            self.set_status("fail", reason_code=IR_SUPERSEDED,
                             reason_detail=superseded[:_PHASE_REASON_DETAIL_MAX_CHARS])
             return "fail"
         cross_stop = self._cross_target_stop(refs, phases)

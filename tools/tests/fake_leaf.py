@@ -487,7 +487,8 @@ def main(argv: list[str]) -> int:
         """What another run of the node does over the contract `refs` stands on, as `entry`
         scripts it (`supersede_before_pass`, `publish_before_claim`): a verdict's text publishes
         a revision with its tests; `{"verdict": <text>, "revoke_base": true}` publishes it and
-        then revokes the contract it was published over (`publish_before_claim` also reads
+        then revokes the contract it was published over, `"revoke_revision": true` the revision
+        itself (`publish_before_claim` also reads
         `"refuse_rebase": <text>`: the static gate then refuses this run's tests rebased onto
         it with that finding); `"rederive"` certifies a re-derived
         base under the same key (a copy of the contract with no `revision_of`)."""
@@ -539,6 +540,11 @@ def main(argv: list[str]) -> int:
             _revoke_stage_meta(self.repo_root, self.repo_root / refs.ir_ref / "ir_meta.json",
                                reason="another run", trigger_agent_run_id="another run")
             print("[fake leaf] another run revoked", refs.ir_id, flush=True)
+        if isinstance(entry, dict) and entry.get("revoke_revision"):
+            _revoke_stage_meta(self.repo_root, self.repo_root / refs.ir_ref.rsplit("/", 1)[0]
+                               / ir_id / "ir_meta.json",
+                               reason="another run", trigger_agent_run_id="another run")
+            print("[fake leaf] another run revoked", ir_id, flush=True)
 
     if script.get("supersede_before_pass"):
         # Just before `set-status pass`, another run of a scripted node acts on the IR this
