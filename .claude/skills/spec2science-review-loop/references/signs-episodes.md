@@ -801,3 +801,13 @@ Moved from `SKILL.md` (2026-12-18). The verify `SKILL`s named here were retired 
   in this loop compares the branch to anything but itself, so nothing sees it**: what found it, in
   round 3, was a corpus count of the citation FORM on the guarded surfaces at both revisions —
   0 before, 4 after
+
+## A model whose bound hid a loop (issue #914, PR #915)
+
+A small state model of the repair, dispute and revision rules enumerated every order of events of two
+runs, with a bound on the number of sources and contracts so that the search ends. For "another run
+revokes the contract before Generate's turn" it reported a stop. The code launched the generator
+again on every failure, without the source's findings and without a count, so nothing ended it; the
+model stopped only because its sources ran out. The first fix, checked with the same model, added a
+second order of the same kind. Review round 1 found both by driving the real conductor with scripted
+leaves and counting the launches.

@@ -25288,6 +25288,9 @@ class LeafPromptStdinTransportTests(unittest.TestCase):
         Asserting only that the thread terminates passes with the handler removed — the
         `BrokenPipeError` just escapes into a daemon thread. `threading.excepthook` is what
         distinguishes the two.
+
+        Read with `wait()` + `read()` like the row above: `communicate()` flushes the stdin the
+        writer may already have closed, which Python 3.10 raises as a `ValueError`.
         """
         escaped: list[threading.ExceptHookArgs] = []
         with tempfile.TemporaryDirectory() as tmp:
@@ -25300,11 +25303,16 @@ class LeafPromptStdinTransportTests(unittest.TestCase):
             threading.excepthook = escaped.append          # type: ignore[assignment]
             try:
                 thread = wc.Conductor._feed_prompt_stdin(process, self.BIG)
-                out, _err = process.communicate(timeout=60)
+                process.wait(timeout=60)
+                out = process.stdout.read()
                 assert thread is not None
                 thread.join(30)
             finally:
                 threading.excepthook = original_hook       # type: ignore[assignment]
+                process.kill()
+                process.stdout.close()
+                process.stderr.close()
+                process.wait(timeout=30)
             self.assertEqual(out.decode().strip(), "done")
             self.assertFalse(thread.is_alive())
             self.assertEqual(

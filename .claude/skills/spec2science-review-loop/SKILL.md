@@ -451,6 +451,8 @@ Sign → criterion; cases in `references/signs-episodes.md`.
   stalled on an idle machine → list each worker's children first (issue #632 P5).
 - **Each round a new writer passes a harness suite** → refuse at the host by layout where it can;
   predicate what each case commits; say the suite samples (issue #644 P5b).
+- **A bounded state model says every run stops** → its own bound shows an endless relaunch as a
+  stop: look separately for a launch that no counter in the code limits (issue #914).
 
 ## Finally
 
