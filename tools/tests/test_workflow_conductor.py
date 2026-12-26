@@ -2616,8 +2616,12 @@ class GenerateTurnTest(unittest.TestCase):
         gone = {"certified": False, "reason": "derivation_key_mismatch:spec.controlled_spec"}
         revoked = {"certified": False, "reason": "revoked"}
         for generate, contract, head in (
-                (source, {"certified": True, "ir_id": "x_1_001"}, "repair_demand_absent: "),
-                (gone, gone, "repair_demand_absent: "),
+                (source, {"certified": True, "ir_id": "x_1_001"},
+                 "repair_demand_absent: the validate failure routed to Generate left no record "
+                 "of the selected source to repair (generate: certified)"),
+                (gone, gone,
+                 "repair_demand_absent: the validate failure routed to Generate left no record "
+                 "of the selected source to repair (generate: derivation_key_mismatch:"),
                 (revoked, revoked, "ir_superseded: --resume re-derives from TestContract"),
                 (source, {"certified": True, "ir_id": "x_1_002"},
                  "ir_superseded: --resume re-derives what the newer IR moves")):

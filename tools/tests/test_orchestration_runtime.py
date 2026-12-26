@@ -19480,14 +19480,28 @@ class DerivationKeyCertificationTests(unittest.TestCase):
             contract(3, revision_of="user_20260102_002")
             ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertEqual((ok, detail["ir_id"]), (True, "user_20260102_003"))
-            base.write_text(json.dumps({**json.loads(base.read_text(encoding="utf-8")),
-                                        "verification_status": "revoked",
-                                        "last_fail_reason": "the sign"}), encoding="utf-8")
+            revoked = json.dumps({**json.loads(base.read_text(encoding="utf-8")),
+                                  "verification_status": "revoked",
+                                  "last_fail_reason": "the sign"})
+            # A revocation landing while the store is read: the answer is the one before it,
+            # never the contract just revoked.
+            read = ort._stage_meta_certification
+
+            def then_revoked(root: Path, path: Path) -> tuple[bool, dict[str, Any]]:
+                out = read(root, path)
+                if path == base:
+                    base.write_text(revoked, encoding="utf-8")
+                return out
+
+            with mock.patch.object(ort, "_stage_meta_certification", then_revoked):
+                ok, detail = self._certified(repo_root, self.USER, "test_contract")
+            self.assertEqual((ok, detail["ir_id"]), (True, "user_20260102_003"))
             ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertEqual((ok, detail["reason"], detail["last_fail_reason"]),
                              (False, "revoked", "the sign"))
             contract(4)
             contract(5, revision_of="user_20260102_001")
+            contract(6, revision_of="user_20260102_005")
             ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertEqual((ok, detail["ir_id"]), (True, "user_20260102_004"))
 

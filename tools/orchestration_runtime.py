@@ -1409,6 +1409,7 @@ class DerivationResolver:
         )
         eligible: list[Candidate] = []
         refused: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+        revised: dict[Path, Any] = {}  # `revision_of` by contract directory
         latest: tuple[tuple[Any, ...], Path, Any] | None = None
         # The diagnosis of a mismatch is read off an output that CARRIES a key (a newer
         # failed attempt has its stamp keys stripped — `write-step-result` non-pass — and
@@ -1429,17 +1430,12 @@ class DerivationResolver:
                 keyed.append((order, doc))
             if not isinstance(doc, dict):
                 continue
+            revised[meta_path.parent] = doc.get("revision_of")
             wanted_key = (_comparand_candidate_key(doc, inputs, self.target)
                           if per_candidate else key)
             if wanted_key is None or doc.get("derivation_key") != wanted_key:
                 continue
             ok, detail = _stage_meta_certification(self.repo_root, meta_path)
-            if ok and step_token == "test_contract" and _over_revoked_contract(
-                    self.repo_root, meta_path.parent):
-                # Neither eligible nor refused: the revoked contract is a candidate of this
-                # key itself, and shadows and gives its findings from its own place in the
-                # order, so a revision published late over it hides no re-derived base.
-                continue
             if ok:
                 meta_ref = _normalize_rel_posix(str(meta_path.relative_to(self.repo_root)))
                 eligible.append(Candidate(
@@ -1464,6 +1460,19 @@ class DerivationResolver:
         if revoked_orders:
             newest_revoked = max(revoked_orders)
             eligible = [c for c in eligible if c.order > newest_revoked]
+        # A contract revision falls with a revoked contract it was published over (issue #914):
+        # it holds every test of the contracts under it, so a test decided a translation error
+        # there is in it too, and a source written to pass that test could pass over it. Decided
+        # on the statuses read above, not on a second read that another run's revocation could
+        # come before. It shadows nothing itself, so a revision published late over a revoked
+        # contract hides no re-derived base. A parent is minted before its revision, so one pass
+        # in order reaches the whole chain.
+        fallen = {detail["meta_path"].parent for _, detail in refused if detail.get("revoked")}
+        for _, meta_path in sorted(candidates):
+            parent = revised.get(meta_path.parent)
+            if isinstance(parent, str) and meta_path.parent.parent / parent in fallen:
+                fallen.add(meta_path.parent)
+        eligible = [c for c in eligible if (self.repo_root / c.ref).parent not in fallen]
         chosen = select_eligible(eligible)
         if chosen is not None:
             sel.ok = True
@@ -2934,16 +2943,6 @@ def revision_line(repo_root: Path, ir_ref: str) -> list[str]:
         if not (isinstance(parent, str) and parent) or ref in line:
             return line
         line.append(ref)
-
-
-def _over_revoked_contract(repo_root: Path, ir_dir: Path) -> bool:
-    """Whether a contract the revision at `ir_dir` was published over is revoked (issue #914).
-    A revision holds every test of the contracts under it, so a test decided a translation
-    error there is in the revision too: selected, it would lose the decision, and a source
-    written to pass that test could pass."""
-    line = revision_line(repo_root, _normalize_rel_posix(str(ir_dir.relative_to(repo_root))))
-    metas = (_read_json_or_none(repo_root / ref / "ir_meta.json") for ref in line[1:])
-    return any(isinstance(m, dict) and m.get("verification_status") == "revoked" for m in metas)
 
 
 def evidence_predecessors(repo_root: Path,

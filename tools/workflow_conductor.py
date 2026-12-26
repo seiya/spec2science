@@ -18889,13 +18889,15 @@ class Conductor:
 
     def _superseded_ir_detail(self, refs: NodeRefs, phases: Sequence[str]) -> str | None:
         """Why the IR this chain stands on is no longer the standing one, asked just before
-        `set-status pass` — else None, and `set-status` vouches as before.
+        `set-status pass` — else None, and `set-status` vouches as before — and by Generate's
+        turn when a failure routed there left no record (`_generate_turn`).
 
         The compile claim serializes TestContract, not what happens after it. Another run of the
         node (another target, or a resume of this target's other orchestration) can, while
         this chain is past its TestContract, REVOKE the shared IR — an execute or verify finding
         that routes to TestContract, prod's re-deriving reopen included. A revocation of this
-        chain's own IR landing before its Validate started stops the next phase start as
+        chain's own IR landing before its Validate started, unless a failed review routes to
+        Generate first, stops the next phase start as
         `derivation_inputs_unresolvable`: every pipeline phase's derivation but the default
         Generate's reads the IR's certified output before it builds a key
         (`phase_derivation_inputs`). One landing later, or on a contract this chain's IR
