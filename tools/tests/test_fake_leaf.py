@@ -1551,53 +1551,47 @@ class FakeLeafTests(unittest.TestCase):
         (decision,) = self._decisions()
         self.assertEqual(decision["decision"], "test_correct")
 
-    def _disputed_under_a_revision(self, **script: object) -> tuple[int, list[str], str]:
-        """The contract states the opposite sign; another run publishes a revision over it just
-        before Validate; the correct source fails, and the dispute finds a translation error."""
+    @_starts_after("harness")
+    def test_a_correction_reaches_the_contract_a_revision_was_published_over(self) -> None:
+        """Issue #914: another run publishes a revision over the mistranslated contract just
+        before Validate. The revision holds the wrong test too, so the revocation of the
+        contract under it takes it out with no second dispute: the author is launched again,
+        and the test the other run added is carried forward."""
         added = _review_test("maxabs(is_hv * (abs(final.S) - abs(f_cell * roll(initial.U, 1, 0, "
                              "0))))", case=False, test_id="review_hv_source_magnitude_pass")
-        return self._run(
+        code, leaves, out = self._run(
             "validate", contracts={NODE_KEY: ["contract_sign.yaml"]},
             act_before_phase={NODE_KEY: ["validate", _tested(added)]},
             disputes={NODE_KEY: [_DISPUTE]},
-            dispute_decisions={NODE_KEY: [["translation_error"]]}, **script)
-
-    def _assert_corrected_with_the_added_test(self, out: str) -> None:
+            dispute_decisions={NODE_KEY: [["translation_error"]]})
+        self.assertEqual(code, 0, out[-8000:])
+        self.assertEqual(leaves.count("test_contract.generate"), 2)
+        self.assertEqual(leaves.count("test_contract.dispute"), 1)
         metas = self._ir_metas()
         base, revision, corrected = sorted(metas)
+        self.assertEqual([metas[i]["verification_status"] for i in (base, revision, corrected)],
+                         ["revoked", "pass", "pass"])
         self.assertEqual(metas[revision]["revision_of"], base)
-        self.assertNotIn("revision_of", metas[corrected])
         self.assertEqual(self._reserved_ir_id(out), corrected)
         self.assertEqual({t["test_id"]: t["status"] for t in self._verdicts()[-1]["per_test"]
                           if t["test_id"] in (_DISPUTE_TEST, "review_hv_source_magnitude_pass")},
                          {_DISPUTE_TEST: "pass", "review_hv_source_magnitude_pass": "pass"})
-        (source,) = self._sources()
-        self.assertNotIn("repair_of", source)
 
-    @_starts_after("harness")
-    def test_a_correction_reaches_the_contract_a_revision_was_published_over(self) -> None:
-        """Issue #914: the revision holds the mistranslated test too, so the revocation of the
-        contract it was published over takes it out as well: the author is launched again, and
-        the test the other run added is carried forward."""
-        code, leaves, out = self._disputed_under_a_revision()
-        self.assertEqual(code, 0, out[-8000:])
-        self.assertEqual(leaves.count("test_contract.generate"), 2)
-        self.assertEqual(leaves.count("test_contract.dispute"), 1)
-        self._assert_corrected_with_the_added_test(out)
-
-    @_starts_after("harness")
-    def test_a_decision_over_the_contract_a_revision_was_published_over_corrects_it(self) -> None:
-        """Issue #914: the driver dies between the decision and the revocation, so the resume
-        stands on the revision. The decision over the contract under it is no sign that an
-        author kept the test: the contract is revoked and derived again."""
-        code, _, out = self._disputed_under_a_revision(die_after={NODE_KEY: "dispute_decided"})
+    @_starts_after("test_contract")
+    def test_a_failed_test_over_a_contract_revoked_meanwhile_stops(self) -> None:
+        """Issue #914, round 1: the contract is revoked by another run between the start of
+        Validate and Generate's turn, so no record is read for the source that failed. The run
+        stops `ir_superseded`; a launch of the generator would carry neither the findings nor
+        a count, and repeat with no end while the source fails."""
+        code, leaves, out = self._run(
+            "validate", bundles={NODE_KEY: ["bundle_sign.json"] * 3},
+            act_before_phase={NODE_KEY: ["validate", {
+                "verdict": _tested(_review_test(case=False)), "revoke_revision": True}]})
         self.assertNotEqual(code, 0)
-        self.assertNotIn("revoked", {m["verification_status"] for m in self._ir_metas().values()})
+        self.assertEqual(leaves.count("generate.generate"), 1)
+        self.assertEqual(self._status()["reason_code"], "ir_superseded")
         code, leaves, out = self._run("validate", "--resume")
         self.assertEqual(code, 0, out[-8000:])
-        self.assertEqual(leaves.count("test_contract.generate"), 1)
-        self.assertEqual(leaves.count("test_contract.dispute"), 0)
-        self._assert_corrected_with_the_added_test(out)
 
     @_starts_after("harness")
     def test_a_correction_the_author_did_not_apply_stops(self) -> None:

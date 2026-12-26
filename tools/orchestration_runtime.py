@@ -2922,7 +2922,10 @@ def _contract_cases_digest(repo_root: Path, ir_ref: str, node_key: str) -> str:
 def revision_line(repo_root: Path, ir_ref: str) -> list[str]:
     """`ir_ref` and every contract it was published over, nearest first, whatever their status:
     the `revision_of` chain (`Conductor._publish_contract_revision`), whose last member is the
-    derived base. The guard keeps a hand-edited record from looping."""
+    derived base. A revision is stamped under its parent's key and a re-derived base names no
+    parent, so the members differ only by the review tests the revisions added. A revision
+    lives beside its parent, in one node directory. The guard keeps a hand-edited record from
+    looping."""
     line = [ir_ref]
     while True:
         meta = _read_json_or_none(repo_root / line[-1] / "ir_meta.json")
@@ -2939,32 +2942,8 @@ def _over_revoked_contract(repo_root: Path, ir_dir: Path) -> bool:
     error there is in the revision too: selected, it would lose the decision, and a source
     written to pass that test could pass."""
     line = revision_line(repo_root, _normalize_rel_posix(str(ir_dir.relative_to(repo_root))))
-    return any(_stage_meta_certification(repo_root, repo_root / ref / "ir_meta.json")[1]["revoked"]
-               for ref in line[1:])
-
-
-def additive_ancestors(repo_root: Path, ir_ref: str) -> list[tuple[str, dict[str, Any]]]:
-    """The contracts the test contract at `ir_ref` was published over, nearest first, each as
-    `(ir_ref, ir_meta)` (issue #816 W-5b): its `revision_of` chain, which a contract revision
-    names and a base does not (`Conductor._publish_contract_revision`). The walk stops at the
-    first contract that is not `pass` or does not read. A revision is stamped under its
-    parent's derivation key and a re-derived base names no parent, so a contract reached here
-    differs from `ir_ref`'s only by the review tests the revisions between them added. A
-    parent is a directory that existed when its revision was minted, so the chain has no
-    cycle. Empty for a base. A revision lives beside its parent, in one node directory."""
-    meta = _read_json_or_none(repo_root / ir_ref / "ir_meta.json")
-    node_dir = ir_ref.rstrip("/").rsplit("/", 1)[0]
-    out: list[tuple[str, dict[str, Any]]] = []
-    while isinstance(meta, dict):
-        parent = meta.get("revision_of")
-        if not (isinstance(parent, str) and parent):
-            break
-        ref = f"{node_dir}/{parent}"
-        meta = _read_json_or_none(repo_root / ref / "ir_meta.json")
-        if not (isinstance(meta, dict) and meta.get("verification_status") == "pass"):
-            break
-        out.append((ref, meta))
-    return out
+    metas = (_read_json_or_none(repo_root / ref / "ir_meta.json") for ref in line[1:])
+    return any(isinstance(m, dict) and m.get("verification_status") == "revoked" for m in metas)
 
 
 def evidence_predecessors(repo_root: Path,
