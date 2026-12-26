@@ -1434,6 +1434,12 @@ class DerivationResolver:
             if wanted_key is None or doc.get("derivation_key") != wanted_key:
                 continue
             ok, detail = _stage_meta_certification(self.repo_root, meta_path)
+            if ok and step_token == "test_contract" and _over_revoked_contract(
+                    self.repo_root, meta_path.parent):
+                # Neither eligible nor refused: the revoked contract is a candidate of this
+                # key itself, and shadows and gives its findings from its own place in the
+                # order, so a revision published late over it hides no re-derived base.
+                continue
             if ok:
                 meta_ref = _normalize_rel_posix(str(meta_path.relative_to(self.repo_root)))
                 eligible.append(Candidate(
@@ -2911,6 +2917,30 @@ def _contract_cases_digest(repo_root: Path, ir_ref: str, node_key: str) -> str:
     return _sha256_hex(_canonical_json_bytes({
         "cases": sorted(entries, key=lambda c: str(c.get("case_id"))),
         "review_tests": review, "review_predicates": review_predicates}))
+
+
+def revision_line(repo_root: Path, ir_ref: str) -> list[str]:
+    """`ir_ref` and every contract it was published over, nearest first, whatever their status:
+    the `revision_of` chain (`Conductor._publish_contract_revision`), whose last member is the
+    derived base. The guard keeps a hand-edited record from looping."""
+    line = [ir_ref]
+    while True:
+        meta = _read_json_or_none(repo_root / line[-1] / "ir_meta.json")
+        parent = meta.get("revision_of") if isinstance(meta, dict) else None
+        ref = f"{ir_ref.rsplit('/', 1)[0]}/{parent}"
+        if not (isinstance(parent, str) and parent) or ref in line:
+            return line
+        line.append(ref)
+
+
+def _over_revoked_contract(repo_root: Path, ir_dir: Path) -> bool:
+    """Whether a contract the revision at `ir_dir` was published over is revoked (issue #914).
+    A revision holds every test of the contracts under it, so a test decided a translation
+    error there is in the revision too: selected, it would lose the decision, and a source
+    written to pass that test could pass."""
+    line = revision_line(repo_root, _normalize_rel_posix(str(ir_dir.relative_to(repo_root))))
+    return any(_stage_meta_certification(repo_root, repo_root / ref / "ir_meta.json")[1]["revoked"]
+               for ref in line[1:])
 
 
 def additive_ancestors(repo_root: Path, ir_ref: str) -> list[tuple[str, dict[str, Any]]]:

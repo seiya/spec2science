@@ -10359,6 +10359,7 @@ class Conductor:
         no key (Q2): a key holding it would read the new base itself as the previous contract
         on the next computation."""
         from tools.leaf_contract import FINDING_FIELDS
+        from tools.orchestration_runtime import revision_line
         path = self.repo_root / refs.ir_ref / self.CARRIED_TESTS_NAME
         if path.is_file():
             held = _read_yaml(path)
@@ -10375,13 +10376,7 @@ class Conductor:
         # which a version bump or an edit moves, so the record is found by the contract it
         # names. A revision only adds tests, so a test an ancestor was decided over is the
         # same test in the previous contract.
-        chain: set[str] = set()
-        ref: str | None = previous
-        while ref and ref not in chain:
-            chain.add(ref)
-            parent = (_read_json(self.repo_root / ref / "ir_meta.json") or {}).get("revision_of")
-            ref = (f"{ref.rsplit('/', 1)[0]}/{parent}"
-                   if isinstance(parent, str) and parent else None)
+        chain = revision_line(self.repo_root, previous)
         corrections: dict[str, dict[str, Any]] = {}
         # A test decided correct over the chain: a correction a base recorded for it was
         # reversed (the operator deleted the record and the decider was asked again).
@@ -10751,9 +10746,14 @@ class Conductor:
                 + "edit the Controlled Spec or tests.md and --resume; the test reviewer decided "
                 "the disputed test(s):\n" + lines(("tests_md_error", "spec_ambiguous"))))
         if route == DISPUTE_TRANSLATION_ERROR:
+            from tools.orchestration_runtime import revision_line
+
+            # A revision of the contract decided over, or a contract it revises, is no
+            # re-derivation: nobody was asked to correct the test in it (issue #914).
+            base = revision_line(self.repo_root, refs.ir_ref)[-1]
             stale = [d for tid, d in zip(test_ids, decisions)
                      if tid in reused and d.get("decision") == "translation_error"
-                     and d.get("ir_id") != refs.ir_id]
+                     and revision_line(self.repo_root, str(d.get("ir_ref")))[-1] != base]
             if stale:
                 return self._DisputeOutcome(
                     "stop", category=DISPUTE_CORRECTION_NOT_APPLIED, row=row, text=(
@@ -18912,8 +18912,8 @@ class Conductor:
             # Remedy first and the bare ir_id, not the ir_ref: `reason_detail` is capped at
             # 200, and a real ir_ref alone runs past 150 — the `_<seq>` telling the two IRs
             # apart was what the cap cut (round 2).
-            return (f"--resume re-derives from TestContract; IR {refs.ir_id} was revoked by "
-                    "another run of this node")
+            return (f"--resume re-derives from TestContract; IR {refs.ir_id}, or one it revises, "
+                    "was revoked by another run of this node")
         selected = compile_cert.get("ir_id")
         if compile_cert.get("certified") and isinstance(selected, str) and selected != refs.ir_id:
             return (f"--resume re-derives what the newer IR moves; IR {refs.ir_id} was "
