@@ -19485,7 +19485,8 @@ class DerivationKeyCertificationTests(unittest.TestCase):
                                   "last_fail_reason": "the sign"})
             # A revocation landing while the store is read: the answer is the one before it,
             # never the contract just revoked.
-            read = ort._stage_meta_certification
+            # Read in order, the revoked contract first: the directory's own order is the host's.
+            read, listed = ort._stage_meta_certification, ort._stage_meta_candidates
 
             def then_revoked(root: Path, path: Path) -> tuple[bool, dict[str, Any]]:
                 out = read(root, path)
@@ -19493,7 +19494,9 @@ class DerivationKeyCertificationTests(unittest.TestCase):
                     base.write_text(revoked, encoding="utf-8")
                 return out
 
-            with mock.patch.object(ort, "_stage_meta_certification", then_revoked):
+            with mock.patch.object(ort, "_stage_meta_certification", then_revoked), \
+                    mock.patch.object(ort, "_stage_meta_candidates",
+                                      lambda *a, **k: sorted(listed(*a, **k))):
                 ok, detail = self._certified(repo_root, self.USER, "test_contract")
             self.assertEqual((ok, detail["ir_id"]), (True, "user_20260102_003"))
             ok, detail = self._certified(repo_root, self.USER, "test_contract")
