@@ -24,7 +24,9 @@ sites:
     confine:                        # optional: this site can run a command under `bwrap`, so a node with
                                     # a private verification suite can be certified here (docs/SPEC.md 18)
       ro_roots: [/opt/compiler]     # the install roots such a command is bound read-only, beside /usr, /bin,
-                                    # /sbin, /lib, /lib64 and /etc: where the toolchain is; may be []
+                                    # /sbin, /lib, /lib64 and /etc: where the toolchain is; may be [].
+                                    # Name none that the job's own user can write: the public run of
+                                    # the same source, which is not confined, could leave a value there
   cluster_cpu:                      # a site whose jobs run through a batch scheduler
     host: login-node                # the machine the job is asked for from
     workdir: /work/spec2science-jobs     # must be visible at this path from the machines jobs run on
