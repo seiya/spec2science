@@ -1,9 +1,9 @@
 schema_version: '1.0'
 meta:
-  node_key: component/dynamics_shallow_water_reconstruction_2d_muscl_mc@0.1.2
+  node_key: component/dynamics_shallow_water_reconstruction_2d_muscl_mc@0.1.3
   spec_kind: component
   spec_id: dynamics_shallow_water_reconstruction_2d_muscl_mc
-  spec_version: 0.1.2
+  spec_version: 0.1.3
   source_refs:
     controlled_spec: spec/component/dynamics/shallow_water/dynamics_shallow_water_reconstruction_2d_muscl_mc/controlled_spec.md
     tests: spec/component/dynamics/shallow_water/dynamics_shallow_water_reconstruction_2d_muscl_mc/tests.md
@@ -145,7 +145,7 @@ case:
           - 8.9
           - 9.9
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 1 + 0.3*(xc + 0.5) + 0.2*(yc + 0.5) + 0.1*(xc + 0.5)*(yc + 0.5)
       U_L: -999.0
@@ -282,7 +282,7 @@ case:
           - 2.5
           - 2.5
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 2.5
       U_L: -999.0
@@ -419,7 +419,7 @@ case:
           - 1
           - 1
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in:
       - - 1.0
@@ -636,7 +636,7 @@ case:
           - 1
           - 1
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in:
       - - 0.0
@@ -853,7 +853,7 @@ case:
           - 28.5
           - 40
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: (xc - 4.5)**3 + (yc - 3.5)**3
       U_L: -999.0
@@ -869,7 +869,7 @@ case:
         nx_total: 8
         ny_total: 10
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: (yc - 4.5)**3 + (xc - 3.5)**3
       U_L: -999.0
@@ -885,7 +885,7 @@ case:
         nx_total: 10
         ny_total: 8
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: (5.5 - xc)**3 + (yc - 3.5)**3
       U_L: -999.0
@@ -901,9 +901,26 @@ case:
         nx_total: 10
         ny_total: 8
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: (xc - 4.5)**3 + (4.5 - yc)**3
+      U_L: -999.0
+      U_R: -999.0
+      U_B: -999.0
+      U_T: -999.0
+  - case_id: l0_cubic_small
+    inputs:
+      grid:
+        nx: 6
+        ny: 4
+        ng: 2
+        nx_total: 10
+        ny_total: 8
+      pair_scale: 8.673617379884035e-19
+      test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_in: inputs.pair_scale * ((xc - 4.5)**3 + (yc - 3.5)**3)
       U_L: -999.0
       U_R: -999.0
       U_B: -999.0
@@ -917,7 +934,7 @@ case:
         nx_total: 8
         ny_total: 6
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 1 + 0.3*(xc + 0.5) + 0.2*(yc + 0.5) + 0.1*(xc + 0.5)*(yc + 0.5)
       U_L: -999.0
@@ -933,7 +950,7 @@ case:
         nx_total: 11
         ny_total: 8
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 1 + 0.3*(xc + 0.5) + 0.2*(yc + 0.5) + 0.1*(xc + 0.5)*(yc + 0.5)
       U_L: -999.0
@@ -949,7 +966,7 @@ case:
         nx_total: 9
         ny_total: 8
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 1 + 0.3*(xc + 0.5) + 0.2*(yc + 0.5) + 0.1*(xc + 0.5)*(yc + 0.5)
       U_L: -999.0
@@ -965,7 +982,7 @@ case:
         nx_total: 10
         ny_total: 9
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 1 + 0.3*(xc + 0.5) + 0.2*(yc + 0.5) + 0.1*(xc + 0.5)*(yc + 0.5)
       U_L: -999.0
@@ -981,7 +998,7 @@ case:
         nx_total: 10
         ny_total: 7
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 1 + 0.3*(xc + 0.5) + 0.2*(yc + 0.5) + 0.1*(xc + 0.5)*(yc + 0.5)
       U_L: -999.0
@@ -2074,7 +2091,7 @@ case:
         U_R: *id001
         U_T: *id002
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 1 + 0.3*(xc + 0.5) + 0.2*(yc + 0.5) + 0.1*(xc + 0.5)*(yc + 0.5)
       U_L: -999.0
@@ -2103,7 +2120,7 @@ case:
         - - 3.15
           - 3.65
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 1 + 0.3*(xc + 0.5) + 0.2*(yc + 0.5) + 0.1*(xc + 0.5)*(yc + 0.5)
       U_L: -999.0
@@ -2119,7 +2136,7 @@ case:
         nx_total: 4
         ny_total: 8
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 1 + 0.3*(xc + 0.5) + 0.2*(yc + 0.5) + 0.1*(xc + 0.5)*(yc + 0.5)
       U_L: -999.0
@@ -2135,7 +2152,7 @@ case:
         nx_total: 10
         ny_total: 4
       test_profile_id: dynamics_shallow_water_reconstruction_2d_muscl_mc_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_in: 1 + 0.3*(xc + 0.5) + 0.2*(yc + 0.5) + 0.1*(xc + 0.5)*(yc + 0.5)
       U_L: -999.0
@@ -2442,6 +2459,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     quantities:
     - grid_valid
     - symmetry_pair
@@ -2878,6 +2896,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_axis
     bind:
       T: transpose(at('l0_cubic').final.U_B)
@@ -2891,6 +2910,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_axis
     bind:
       T: transpose(at('l0_cubic').final.U_T)
@@ -2904,6 +2924,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_axis
     bind:
       T: transpose(at('l0_cubic').final.U_L)
@@ -2917,6 +2938,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_axis
     bind:
       T: transpose(at('l0_cubic').final.U_R)
@@ -2930,6 +2952,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     per_case: true
     expr: final.grid_valid
     op: eq
@@ -2941,6 +2964,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_xmir
     bind:
       T: flip(at('l0_cubic').final.U_R, 0)
@@ -2954,6 +2978,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_xmir
     bind:
       T: flip(at('l0_cubic').final.U_L, 0)
@@ -2967,6 +2992,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_xmir
     bind:
       T: flip(at('l0_cubic').final.U_B, 0)
@@ -2980,6 +3006,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_xmir
     bind:
       T: flip(at('l0_cubic').final.U_T, 0)
@@ -2993,6 +3020,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_ymir
     bind:
       T: flip(at('l0_cubic').final.U_L, 1)
@@ -3006,6 +3034,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_ymir
     bind:
       T: flip(at('l0_cubic').final.U_R, 1)
@@ -3019,6 +3048,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_ymir
     bind:
       T: flip(at('l0_cubic').final.U_T, 1)
@@ -3032,9 +3062,66 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     case: l0_cubic_ymir
     bind:
       T: flip(at('l0_cubic').final.U_B, 1)
+    expr: norm2(final.U_T - T) / norm2(T)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_symmetry_pairs_pass
+    quantity: symmetry_pair
+    target_cases:
+    - l0_cubic
+    - l0_cubic_axis
+    - l0_cubic_xmir
+    - l0_cubic_ymir
+    - l0_cubic_small
+    case: l0_cubic_small
+    bind:
+      T: inputs.pair_scale * at('l0_cubic').final.U_L
+    expr: norm2(final.U_L - T) / norm2(T)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_symmetry_pairs_pass
+    quantity: symmetry_pair
+    target_cases:
+    - l0_cubic
+    - l0_cubic_axis
+    - l0_cubic_xmir
+    - l0_cubic_ymir
+    - l0_cubic_small
+    case: l0_cubic_small
+    bind:
+      T: inputs.pair_scale * at('l0_cubic').final.U_R
+    expr: norm2(final.U_R - T) / norm2(T)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_symmetry_pairs_pass
+    quantity: symmetry_pair
+    target_cases:
+    - l0_cubic
+    - l0_cubic_axis
+    - l0_cubic_xmir
+    - l0_cubic_ymir
+    - l0_cubic_small
+    case: l0_cubic_small
+    bind:
+      T: inputs.pair_scale * at('l0_cubic').final.U_B
+    expr: norm2(final.U_B - T) / norm2(T)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_symmetry_pairs_pass
+    quantity: symmetry_pair
+    target_cases:
+    - l0_cubic
+    - l0_cubic_axis
+    - l0_cubic_xmir
+    - l0_cubic_ymir
+    - l0_cubic_small
+    case: l0_cubic_small
+    bind:
+      T: inputs.pair_scale * at('l0_cubic').final.U_T
     expr: norm2(final.U_T - T) / norm2(T)
     op: le
     value: 1.0e-12
@@ -3045,6 +3132,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     per_case: true
     expr: maxabs(final.U_L - comparand.final.U_L) / max(maxabs(final.U_L), maxabs(comparand.final.U_L), 1.0)
     op: le
@@ -3056,6 +3144,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     per_case: true
     expr: maxabs(final.U_R - comparand.final.U_R) / max(maxabs(final.U_R), maxabs(comparand.final.U_R), 1.0)
     op: le
@@ -3067,6 +3156,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     per_case: true
     expr: maxabs(final.U_B - comparand.final.U_B) / max(maxabs(final.U_B), maxabs(comparand.final.U_B), 1.0)
     op: le
@@ -3078,6 +3168,7 @@ io_contract:
     - l0_cubic_axis
     - l0_cubic_xmir
     - l0_cubic_ymir
+    - l0_cubic_small
     per_case: true
     expr: maxabs(final.U_T - comparand.final.U_T) / max(maxabs(final.U_T), maxabs(comparand.final.U_T), 1.0)
     op: le
@@ -3299,7 +3390,7 @@ io_contract:
     op: eq
     value: 0
 dependency:
-  node_key: component/dynamics_shallow_water_reconstruction_2d_muscl_mc@0.1.2
+  node_key: component/dynamics_shallow_water_reconstruction_2d_muscl_mc@0.1.3
   direct_deps: []
 public_api:
   published_operations:

@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `dynamics_shallow_water_flux_2d_rusanov`
-- `spec_version`: `0.1.2`
+- `spec_version`: `0.1.3`
 - `status`: `controlled_draft`
 - `spec_kind`: `component`
 - `domain`: `dynamics`
@@ -147,7 +147,7 @@ Forbid reconstructing, limiting, or otherwise modifying the supplied interface s
 Require recording the adoption result in `component_catalog.yaml` and, by the host, in the adopting `spec`'s `<ir_ref>/dependency_graph.json` (`all_nodes`, at the resolved `version`).
 
 ## 8. tests reference
-The corresponding `tests.md` is `spec/component/dynamics/shallow_water/dynamics_shallow_water_flux_2d_rusanov/tests.md`, with `test_profile_version` of `0.5.0`.
+The corresponding `tests.md` is `spec/component/dynamics/shallow_water/dynamics_shallow_water_flux_2d_rusanov/tests.md`, with `test_profile_version` of `0.6.0`.
 
 ## 9. AD preparation information
 `ad_readiness.enabled` is `true`. `max` and `abs` are made explicit as non-differentiable operations.

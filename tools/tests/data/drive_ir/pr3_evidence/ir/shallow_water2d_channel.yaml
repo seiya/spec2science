@@ -1,9 +1,9 @@
 schema_version: '1.0'
 meta:
-  node_key: problem/shallow_water2d_channel@0.4.4
+  node_key: problem/shallow_water2d_channel@0.4.5
   spec_kind: problem
   spec_id: shallow_water2d_channel
-  spec_version: 0.4.4
+  spec_version: 0.4.5
   source_refs:
     controlled_spec: spec/problem/dynamics/shallow_water/shallow_water2d_channel/controlled_spec.md
     tests: spec/problem/dynamics/shallow_water/shallow_water2d_channel/tests.md
@@ -48,7 +48,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 221
       restart_points:
@@ -94,7 +94,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 442
       restart_points:
@@ -140,7 +140,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 883
       restart_points:
@@ -186,7 +186,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 142
       restart_points:
@@ -232,7 +232,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 284
       restart_points:
@@ -278,7 +278,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 567
       restart_points:
@@ -324,7 +324,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 272
       restart_points:
@@ -370,7 +370,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 544
       restart_points:
@@ -416,7 +416,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 1087
       restart_points:
@@ -462,7 +462,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 222
       restart_points:
@@ -508,7 +508,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 443
       restart_points:
@@ -554,7 +554,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 886
       restart_points:
@@ -600,55 +600,9 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 1772
-      restart_points:
-        every: 0
-    derived:
-      nx_g: inputs.grid.nx
-      ny_g: inputs.grid.ny
-  - case_id: chan_guard_n032_dts240
-    inputs:
-      grid:
-        nx: 32
-        ny: 32
-        L_x: 6000000.0
-        L_y: 6000000.0
-        ng: 2
-      time:
-        t_start: 0.0
-        t_end: 86400.0
-      dt_rule:
-        kind: cfl_ceil
-        cfl_target: 0.45
-        dt_scale: 2.4
-      constants:
-        g: 9.80616
-        Omega: 7.292e-05
-        a: 6371220.0
-        theta0: 0.7853981633974483
-      boundary:
-        kind: channel_periodic_along_mirror_wall_across
-        channel_axis: x
-        along_axis: 1
-      coriolis:
-        coriolis_profile: beta_plane
-      initial:
-        flow_profile: tc2_zonal_uniform
-        zonal_sign: 1
-        gh0: 29400.0
-        flow_profile_id: 1
-        eta0: 0.0
-        shift_x_fraction: 0.0
-        u_jet: 0.0
-      profile_selection:
-        profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
-        profile_version: 0.2.0
-      test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
-      history:
-        every: 92
       restart_points:
         every: 0
     derived:
@@ -692,7 +646,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 4413
       restart_points:
@@ -738,7 +692,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 5433
       restart_points:
@@ -784,7 +738,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 543
       restart_points:
@@ -830,7 +784,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 443
       restart_points:
@@ -876,9 +830,55 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 576
+      restart_points:
+        every: 0
+    derived:
+      nx_g: inputs.grid.nx
+      ny_g: inputs.grid.ny
+  - case_id: chan_tc4_ref_n064_dts100_prime
+    inputs:
+      grid:
+        nx: 61
+        ny: 37
+        L_x: 8000000.0
+        L_y: 8000000.0
+        ng: 2
+      time:
+        t_start: 0.0
+        t_end: 86400.0
+      dt_rule:
+        kind: cfl_ceil
+        cfl_target: 0.45
+        dt_scale: 1.0
+      constants:
+        g: 9.80616
+        Omega: 7.292e-05
+        a: 6371220.0
+        theta0: 0.7853981633974483
+      boundary:
+        kind: channel_periodic_along_mirror_wall_across
+        channel_axis: x
+        along_axis: 1
+      coriolis:
+        coriolis_profile: beta_plane
+      initial:
+        flow_profile: tc4_translating_low
+        zonal_sign: 1
+        gh0: 100000.0
+        u_jet: 40.0
+        flow_profile_id: 4
+        eta0: 0.0
+        shift_x_fraction: 0.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
+        profile_version: 0.2.0
+      test_profile_id: shallow_water2d_channel_baseline
+      test_profile_version: 0.12.0
+      history:
+        every: 423
       restart_points:
         every: 0
     derived:
@@ -922,7 +922,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 303
       restart_points:
@@ -968,7 +968,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 442
       restart_points:
@@ -1014,7 +1014,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 284
       restart_points:
@@ -1060,7 +1060,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 443
       restart_points:
@@ -1106,7 +1106,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 303
       restart_points:
@@ -1152,7 +1152,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 576
       restart_points:
@@ -1198,7 +1198,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 442
       restart_points:
@@ -1244,7 +1244,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 284
       restart_points:
@@ -1290,7 +1290,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 544
       restart_points:
@@ -1336,7 +1336,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 443
       restart_points:
@@ -1382,9 +1382,55 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 576
+      restart_points:
+        every: 0
+    derived:
+      nx_g: inputs.grid.nx
+      ny_g: inputs.grid.ny
+  - case_id: chan_tc4_ref_n064_dts100_primexmir
+    inputs:
+      grid:
+        nx: 61
+        ny: 37
+        L_x: 8000000.0
+        L_y: 8000000.0
+        ng: 2
+      time:
+        t_start: 0.0
+        t_end: 86400.0
+      dt_rule:
+        kind: cfl_ceil
+        cfl_target: 0.45
+        dt_scale: 1.0
+      constants:
+        g: 9.80616
+        Omega: -7.292e-05
+        a: 6371220.0
+        theta0: 0.7853981633974483
+      boundary:
+        kind: channel_periodic_along_mirror_wall_across
+        channel_axis: x
+        along_axis: 1
+      coriolis:
+        coriolis_profile: beta_plane
+      initial:
+        flow_profile: tc4_translating_low
+        zonal_sign: -1
+        gh0: 100000.0
+        u_jet: 40.0
+        flow_profile_id: 4
+        eta0: 0.0
+        shift_x_fraction: 0.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
+        profile_version: 0.2.0
+      test_profile_id: shallow_water2d_channel_baseline
+      test_profile_version: 0.12.0
+      history:
+        every: 423
       restart_points:
         every: 0
     derived:
@@ -1428,7 +1474,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 442
       restart_points:
@@ -1474,7 +1520,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 284
       restart_points:
@@ -1520,7 +1566,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 544
       restart_points:
@@ -1566,9 +1612,55 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 443
+      restart_points:
+        every: 0
+    derived:
+      nx_g: inputs.grid.nx
+      ny_g: inputs.grid.ny
+  - case_id: chan_tc4_ref_n064_dts100_primeymir
+    inputs:
+      grid:
+        nx: 61
+        ny: 37
+        L_x: 8000000.0
+        L_y: 8000000.0
+        ng: 2
+      time:
+        t_start: 0.0
+        t_end: 86400.0
+      dt_rule:
+        kind: cfl_ceil
+        cfl_target: 0.45
+        dt_scale: 1.0
+      constants:
+        g: 9.80616
+        Omega: 7.292e-05
+        a: 6371220.0
+        theta0: -0.7853981633974483
+      boundary:
+        kind: channel_periodic_along_mirror_wall_across
+        channel_axis: x
+        along_axis: 1
+      coriolis:
+        coriolis_profile: beta_plane
+      initial:
+        flow_profile: tc4_translating_low
+        zonal_sign: 1
+        gh0: 100000.0
+        u_jet: 40.0
+        flow_profile_id: 4
+        eta0: 0.0
+        shift_x_fraction: 0.0
+      profile_selection:
+        profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
+        profile_version: 0.2.0
+      test_profile_id: shallow_water2d_channel_baseline
+      test_profile_version: 0.12.0
+      history:
+        every: 423
       restart_points:
         every: 0
     derived:
@@ -1612,7 +1704,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -1658,7 +1750,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -1704,7 +1796,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -1750,7 +1842,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -1796,7 +1888,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -1842,7 +1934,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -1888,7 +1980,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -1934,7 +2026,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -1980,7 +2072,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -2026,7 +2118,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -2072,7 +2164,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -2118,7 +2210,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -2164,7 +2256,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 221
       restart_points:
@@ -2210,7 +2302,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -2256,7 +2348,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 0
       restart_points:
@@ -2302,7 +2394,7 @@ case:
         profile_id: dynamics_shallow_water_profile_2d_channel_p1_rk4
         profile_version: 0.2.0
       test_profile_id: shallow_water2d_channel_baseline
-      test_profile_version: 0.11.0
+      test_profile_version: 0.12.0
       history:
         every: 272
       restart_points:
@@ -2343,12 +2435,6 @@ case:
       - 128
       - 256
       fixed: tc2_zonal_perturbed, channel_axis x, zonal_sign +1, L_x = L_y = 6.0e6, gh0 2.94e4, eta0 30.0, shift_x_fraction 0.0, dt_scale 1.0
-    chan_guard:
-      parameter: grid.nx = grid.ny, dt_rule.dt_scale
-      values:
-      - - 32
-        - 2.4
-      fixed: tc2_zonal_uniform, channel_axis x, L_x = L_y = 6.0e6, gh0 2.94e4
   refinements:
     chan_tc2_ref:
       ratio: 2
@@ -2923,17 +3009,17 @@ algorithm:
   diagnostics_from_state: true
   fallback_policy: fail_closed
 dependency:
-  node_key: problem/shallow_water2d_channel@0.4.4
+  node_key: problem/shallow_water2d_channel@0.4.5
   direct_deps:
   - node_key: component/dynamics_shallow_water_boundary_2d_channel_mirror@0.2.0
     kind: component
     operations:
     - dynamics_shallow_water_boundary_2d_channel_mirror__apply
-  - node_key: component/dynamics_shallow_water_flux_2d_rusanov@0.1.1
+  - node_key: component/dynamics_shallow_water_flux_2d_rusanov@0.1.3
     kind: component
     operations:
     - dynamics_shallow_water_flux_2d_rusanov__compute_flux
-  - node_key: component/dynamics_shallow_water_reconstruction_2d_muscl_mc@0.1.2
+  - node_key: component/dynamics_shallow_water_reconstruction_2d_muscl_mc@0.1.3
     kind: component
     operations:
     - dynamics_shallow_water_reconstruction_2d_muscl_mc__reconstruct
@@ -3314,12 +3400,6 @@ io_contract:
     - run.n_step
     - xstructure.decay_ratio.lower
     - xstructure.decay_ratio.upper
-  - test_id: l0_cfl_guard_xfail
-    expected_outcome: xfail
-    target_cases:
-    - chan_guard_n032_dts240
-    quantities:
-    - cfl.max
   - test_id: l0_tc4_initial_state_matches_analytic
     expected_outcome: pass
     target_cases:
@@ -3584,6 +3664,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     quantities:
     - cfl.max
     - errors.initial_h.above_jet_rel
@@ -3612,6 +3694,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     quantities:
     - cfl.max
     - errors.initial_h.above_jet_rel
@@ -7347,30 +7431,6 @@ io_contract:
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
     value: 1.0e-10
-  - test_id: l0_cfl_guard_xfail
-    quantity: cfl.max
-    target_cases:
-    - chan_guard_n032_dts240
-    per_case: true
-    bind:
-      dx: inputs.grid.L_x / inputs.grid.nx
-      dy: inputs.grid.L_y / inputs.grid.ny
-      g: inputs.constants.g
-    expr: initial.dt * max((abs(final.hu / final.h) + sqrt(g * final.h)) / dx + (abs(final.hv / final.h) + sqrt(g * final.h)) / dy)
-    op: gt
-    value: 1.0
-  - test_id: l0_cfl_guard_xfail
-    quantity: cfl.max
-    target_cases:
-    - chan_guard_n032_dts240
-    per_case: true
-    expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
-    op: gt
-    value: 1.0
-    bind:
-      dx: inputs.grid.L_x / inputs.grid.nx
-      dy: inputs.grid.L_y / inputs.grid.ny
-      g: inputs.constants.g
   - test_id: l0_tc4_initial_state_matches_analytic
     quantity: cfl.max
     target_cases:
@@ -17194,6 +17254,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     expr: norm2(final.h - flip(at('chan_tc2_ref_n064_dts100').final.h, 0)) / norm2(at('chan_tc2_ref_n064_dts100').final.h)
     op: le
@@ -17211,6 +17273,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     expr: norm2(final.hu + flip(at('chan_tc2_ref_n064_dts100').final.hu, 0)) / max(norm2(at('chan_tc2_ref_n064_dts100').final.hu), norm2(at('chan_tc2_ref_n064_dts100').final.hv))
     op: le
@@ -17228,6 +17292,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     expr: norm2(final.hv - flip(at('chan_tc2_ref_n064_dts100').final.hv, 0)) / max(norm2(at('chan_tc2_ref_n064_dts100').final.hu), norm2(at('chan_tc2_ref_n064_dts100').final.hv))
     op: le
@@ -17245,6 +17311,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -17270,6 +17338,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -17295,6 +17365,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -17320,6 +17392,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     expr: maxabs(initial.hv / initial.h)
     op: le
@@ -17337,6 +17411,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -17360,6 +17436,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
     op: le
@@ -17385,6 +17463,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
   - test_id: l3_along_channel_mirror_pairs
     quantity: init_ok
     expr: initial.init_ok
@@ -17416,6 +17496,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
   - test_id: l3_along_channel_mirror_pairs
     quantity: init.dt
     bind:
@@ -17441,6 +17523,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
   - test_id: l3_along_channel_mirror_pairs
     quantity: extrema.h.min
     target_cases:
@@ -17454,6 +17538,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     expr: min(min(initial.h), min(final.h))
     op: ge
@@ -17471,6 +17557,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     expr: min(series.h_min)
     op: ge
@@ -17488,6 +17576,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -17509,6 +17599,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
     op: le
@@ -17526,6 +17618,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -17543,6 +17637,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_ref_n064_dts100_xmir
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -17560,6 +17656,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     expr: norm2(final.h - flip(at('chan_tc3_ref_n064_dts100').final.h, 0)) / norm2(at('chan_tc3_ref_n064_dts100').final.h)
     op: le
@@ -17577,6 +17675,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     expr: norm2(final.hu + flip(at('chan_tc3_ref_n064_dts100').final.hu, 0)) / max(norm2(at('chan_tc3_ref_n064_dts100').final.hu), norm2(at('chan_tc3_ref_n064_dts100').final.hv))
     op: le
@@ -17594,6 +17694,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     expr: norm2(final.hv - flip(at('chan_tc3_ref_n064_dts100').final.hv, 0)) / max(norm2(at('chan_tc3_ref_n064_dts100').final.hu), norm2(at('chan_tc3_ref_n064_dts100').final.hv))
     op: le
@@ -17611,6 +17713,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -17643,6 +17747,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -17675,6 +17781,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -17707,6 +17815,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -17739,6 +17849,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     expr: maxabs(initial.hv / initial.h)
     op: le
@@ -17756,6 +17868,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -17779,6 +17893,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
     op: le
@@ -17800,6 +17916,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     expr: min(min(initial.h), min(final.h))
     op: ge
@@ -17817,6 +17935,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     expr: min(series.h_min)
     op: ge
@@ -17834,6 +17954,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -17855,6 +17977,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
     op: le
@@ -17872,6 +17996,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -17889,6 +18015,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc3_ref_n064_dts100_xmir
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -17906,6 +18034,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     expr: norm2(final.h - flip(at('chan_tc4_ref_n064_dts100').final.h, 0)) / norm2(at('chan_tc4_ref_n064_dts100').final.h)
     op: le
@@ -17923,6 +18053,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     expr: norm2(final.hu + flip(at('chan_tc4_ref_n064_dts100').final.hu, 0)) / max(norm2(at('chan_tc4_ref_n064_dts100').final.hu), norm2(at('chan_tc4_ref_n064_dts100').final.hv))
     op: le
@@ -17940,6 +18072,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     expr: norm2(final.hv - flip(at('chan_tc4_ref_n064_dts100').final.hv, 0)) / max(norm2(at('chan_tc4_ref_n064_dts100').final.hu), norm2(at('chan_tc4_ref_n064_dts100').final.hv))
     op: le
@@ -17957,6 +18091,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -18000,6 +18136,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -18043,6 +18181,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -18086,6 +18226,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -18109,6 +18251,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
     op: le
@@ -18130,6 +18274,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     expr: min(min(initial.h), min(final.h))
     op: ge
@@ -18147,6 +18293,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     expr: min(series.h_min)
     op: ge
@@ -18164,6 +18312,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -18185,6 +18335,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
     op: le
@@ -18202,6 +18354,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -18219,6 +18373,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_xmir
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -18236,6 +18392,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     expr: norm2(final.h - flip(at('chan_tc2_xpert_n064_dts100').final.h, 0)) / norm2(at('chan_tc2_xpert_n064_dts100').final.h)
     op: le
@@ -18253,6 +18411,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     expr: norm2(final.hu + flip(at('chan_tc2_xpert_n064_dts100').final.hu, 0)) / max(norm2(at('chan_tc2_xpert_n064_dts100').final.hu), norm2(at('chan_tc2_xpert_n064_dts100').final.hv))
     op: le
@@ -18270,6 +18430,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     expr: norm2(final.hv - flip(at('chan_tc2_xpert_n064_dts100').final.hv, 0)) / max(norm2(at('chan_tc2_xpert_n064_dts100').final.hu), norm2(at('chan_tc2_xpert_n064_dts100').final.hv))
     op: le
@@ -18287,6 +18449,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -18312,6 +18476,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -18337,6 +18503,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -18362,6 +18530,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     expr: maxabs(initial.hv / initial.h)
     op: le
@@ -18379,6 +18549,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     bind:
       g: inputs.constants.g
@@ -18402,6 +18574,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
     op: le
@@ -18423,6 +18597,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     expr: min(min(initial.h), min(final.h))
     op: ge
@@ -18440,6 +18616,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     expr: min(series.h_min)
     op: ge
@@ -18457,6 +18635,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -18478,6 +18658,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
     op: le
@@ -18495,6 +18677,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -18512,6 +18696,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc2_xpert_n064_dts100_xmir
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -18529,6 +18715,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     expr: norm2(final.h - flip(at('chan_tc4_ref_n064_dts100_rect').final.h, 0)) / norm2(at('chan_tc4_ref_n064_dts100_rect').final.h)
     op: le
@@ -18546,6 +18734,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     expr: norm2(final.hu + flip(at('chan_tc4_ref_n064_dts100_rect').final.hu, 0)) / max(norm2(at('chan_tc4_ref_n064_dts100_rect').final.hu), norm2(at('chan_tc4_ref_n064_dts100_rect').final.hv))
     op: le
@@ -18563,6 +18753,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     expr: norm2(final.hv - flip(at('chan_tc4_ref_n064_dts100_rect').final.hv, 0)) / max(norm2(at('chan_tc4_ref_n064_dts100_rect').final.hu), norm2(at('chan_tc4_ref_n064_dts100_rect').final.hv))
     op: le
@@ -18580,6 +18772,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     bind:
       g: inputs.constants.g
@@ -18623,6 +18817,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     bind:
       g: inputs.constants.g
@@ -18666,6 +18862,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     bind:
       g: inputs.constants.g
@@ -18709,6 +18907,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     bind:
       g: inputs.constants.g
@@ -18732,6 +18932,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
     op: le
@@ -18753,6 +18955,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     expr: min(min(initial.h), min(final.h))
     op: ge
@@ -18770,6 +18974,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     expr: min(series.h_min)
     op: ge
@@ -18787,6 +18993,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -18808,6 +19016,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
     op: le
@@ -18825,6 +19035,8 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -18842,7 +19054,367 @@ io_contract:
     - chan_tc2_xpert_n064_dts100_xmir
     - chan_tc4_ref_n064_dts100_rect
     - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
     case: chan_tc4_ref_n064_dts100_rectxmir
+    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: errors.mirror_x.h_l2_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    expr: norm2(final.h - flip(at('chan_tc4_ref_n064_dts100_prime').final.h, 0)) / norm2(at('chan_tc4_ref_n064_dts100_prime').final.h)
+    op: le
+    value: 2.0e-11
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: errors.mirror_x.hu_l2_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    expr: norm2(final.hu + flip(at('chan_tc4_ref_n064_dts100_prime').final.hu, 0)) / max(norm2(at('chan_tc4_ref_n064_dts100_prime').final.hu), norm2(at('chan_tc4_ref_n064_dts100_prime').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: errors.mirror_x.hv_l2_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    expr: norm2(final.hv - flip(at('chan_tc4_ref_n064_dts100_prime').final.hv, 0)) / max(norm2(at('chan_tc4_ref_n064_dts100_prime').final.hu), norm2(at('chan_tc4_ref_n064_dts100_prime').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: errors.initial_h.linf_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    bind:
+      g: inputs.constants.g
+      f0: 2 * inputs.constants.Omega * sin(inputs.constants.theta0)
+      beta: 2 * inputs.constants.Omega * cos(inputs.constants.theta0) / inputs.constants.a
+      h0: inputs.initial.gh0 / g
+      Uj: inputs.initial.zonal_sign * inputs.initial.u_jet
+      Lr: inputs.grid.L_y
+      Ls: inputs.grid.L_x
+      k: pi / Lr
+      rc: Lr / 2
+      Fr: f0 * (y / 2 - sin(2 * k * y) / (4 * k)) + beta * (y ** 2 / 4 - Lr * y / 4 - (y - Lr / 2) * sin(2 * k * y) / (4 * k) - (cos(2 * k * y) - 1) / (8 * k ** 2))
+      Fc: f0 * (rc / 2 - sin(2 * k * rc) / (4 * k)) + beta * (rc ** 2 / 4 - Lr * rc / 4 - (rc - Lr / 2) * sin(2 * k * rc) / (4 * k) - (cos(2 * k * rc) - 1) / (8 * k ** 2))
+      hbar: h0 - (Uj / g) * (Fr - Fc)
+      ubar: Uj * sin(k * y) ** 2
+      fr: f0 + beta * (y - Lr / 2)
+      psi0: -0.03 * inputs.initial.gh0 / f0
+      Rl: 2 * inputs.constants.a / 12.74244
+      ctr: Uj * cos(inputs.constants.theta0)
+      tt: '0.0'
+      xi: pi * (x - Ls / 2 - ctr * tt) / Ls
+      psi: psi0 * exp(-((Ls / pi) ** 2 * sin(xi) ** 2 + (y - rc) ** 2) / Rl ** 2)
+      ps: -(Ls / (pi * Rl ** 2)) * sin(2 * xi) * psi
+      pr: -(2 * (y - rc) / Rl ** 2) * psi
+      hr: hbar + fr * psi / g
+      ur: ubar - pr
+      vr: ps
+    expr: maxabs(initial.h - hr) / maxabs(hr)
+    op: le
+    value: 1.0e-09
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: errors.initial_u.linf_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    bind:
+      g: inputs.constants.g
+      f0: 2 * inputs.constants.Omega * sin(inputs.constants.theta0)
+      beta: 2 * inputs.constants.Omega * cos(inputs.constants.theta0) / inputs.constants.a
+      h0: inputs.initial.gh0 / g
+      Uj: inputs.initial.zonal_sign * inputs.initial.u_jet
+      Lr: inputs.grid.L_y
+      Ls: inputs.grid.L_x
+      k: pi / Lr
+      rc: Lr / 2
+      Fr: f0 * (y / 2 - sin(2 * k * y) / (4 * k)) + beta * (y ** 2 / 4 - Lr * y / 4 - (y - Lr / 2) * sin(2 * k * y) / (4 * k) - (cos(2 * k * y) - 1) / (8 * k ** 2))
+      Fc: f0 * (rc / 2 - sin(2 * k * rc) / (4 * k)) + beta * (rc ** 2 / 4 - Lr * rc / 4 - (rc - Lr / 2) * sin(2 * k * rc) / (4 * k) - (cos(2 * k * rc) - 1) / (8 * k ** 2))
+      hbar: h0 - (Uj / g) * (Fr - Fc)
+      ubar: Uj * sin(k * y) ** 2
+      fr: f0 + beta * (y - Lr / 2)
+      psi0: -0.03 * inputs.initial.gh0 / f0
+      Rl: 2 * inputs.constants.a / 12.74244
+      ctr: Uj * cos(inputs.constants.theta0)
+      tt: '0.0'
+      xi: pi * (x - Ls / 2 - ctr * tt) / Ls
+      psi: psi0 * exp(-((Ls / pi) ** 2 * sin(xi) ** 2 + (y - rc) ** 2) / Rl ** 2)
+      ps: -(Ls / (pi * Rl ** 2)) * sin(2 * xi) * psi
+      pr: -(2 * (y - rc) / Rl ** 2) * psi
+      hr: hbar + fr * psi / g
+      ur: ubar - pr
+      vr: ps
+    expr: maxabs(initial.hu / initial.h - ur) / inputs.initial.u_jet
+    op: le
+    value: 1.0e-09
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: errors.initial_v.linf_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    bind:
+      g: inputs.constants.g
+      f0: 2 * inputs.constants.Omega * sin(inputs.constants.theta0)
+      beta: 2 * inputs.constants.Omega * cos(inputs.constants.theta0) / inputs.constants.a
+      h0: inputs.initial.gh0 / g
+      Uj: inputs.initial.zonal_sign * inputs.initial.u_jet
+      Lr: inputs.grid.L_y
+      Ls: inputs.grid.L_x
+      k: pi / Lr
+      rc: Lr / 2
+      Fr: f0 * (y / 2 - sin(2 * k * y) / (4 * k)) + beta * (y ** 2 / 4 - Lr * y / 4 - (y - Lr / 2) * sin(2 * k * y) / (4 * k) - (cos(2 * k * y) - 1) / (8 * k ** 2))
+      Fc: f0 * (rc / 2 - sin(2 * k * rc) / (4 * k)) + beta * (rc ** 2 / 4 - Lr * rc / 4 - (rc - Lr / 2) * sin(2 * k * rc) / (4 * k) - (cos(2 * k * rc) - 1) / (8 * k ** 2))
+      hbar: h0 - (Uj / g) * (Fr - Fc)
+      ubar: Uj * sin(k * y) ** 2
+      fr: f0 + beta * (y - Lr / 2)
+      psi0: -0.03 * inputs.initial.gh0 / f0
+      Rl: 2 * inputs.constants.a / 12.74244
+      ctr: Uj * cos(inputs.constants.theta0)
+      tt: '0.0'
+      xi: pi * (x - Ls / 2 - ctr * tt) / Ls
+      psi: psi0 * exp(-((Ls / pi) ** 2 * sin(xi) ** 2 + (y - rc) ** 2) / Rl ** 2)
+      ps: -(Ls / (pi * Rl ** 2)) * sin(2 * xi) * psi
+      pr: -(2 * (y - rc) / Rl ** 2) * psi
+      hr: hbar + fr * psi / g
+      ur: ubar - pr
+      vr: ps
+    expr: maxabs(initial.hv / initial.h - vr) / inputs.initial.u_jet
+    op: le
+    value: 1.0e-09
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: cfl.max
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    bind:
+      g: inputs.constants.g
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(g * initial.h)) / dx + (abs(initial.hv / initial.h) + sqrt(g * initial.h)) / dy)
+      lam1: max((abs(final.hu / final.h) + sqrt(g * final.h)) / dx + (abs(final.hv / final.h) + sqrt(g * final.h)) / dy)
+    expr: initial.dt * max(lam0, lam1)
+    op: le
+    value: 1.0
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: cfl.max
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
+    op: le
+    value: 1.0
+    bind:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      g: inputs.constants.g
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: extrema.h.min
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    expr: min(min(initial.h), min(final.h))
+    op: ge
+    value: 9000.0
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: extrema.h.min
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    expr: min(series.h_min)
+    op: ge
+    value: 9000.0
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: metrics.mass_drift_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    bind:
+      dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
+      M0: sum(initial.h) * dA
+      M1: sum(final.h) * dA
+    expr: abs(M1 - M0) / max(abs(M0), 1e-14)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: cross_target_state_agreement
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: cross_target_state_agreement
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
+    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_along_channel_mirror_pairs
+    quantity: cross_target_state_agreement
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_xmir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_xmir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_xmir
+    - chan_tc4_ref_n064_dts100_rect
+    - chan_tc4_ref_n064_dts100_rectxmir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primexmir
+    case: chan_tc4_ref_n064_dts100_primexmir
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
     value: 1.0e-10
@@ -18857,6 +19429,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     expr: norm2(final.h - flip(at('chan_tc2_ref_n064_dts100').final.h, 1)) / norm2(at('chan_tc2_ref_n064_dts100').final.h)
     op: le
@@ -18872,6 +19446,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     expr: norm2(final.hu - flip(at('chan_tc2_ref_n064_dts100').final.hu, 1)) / max(norm2(at('chan_tc2_ref_n064_dts100').final.hu), norm2(at('chan_tc2_ref_n064_dts100').final.hv))
     op: le
@@ -18887,6 +19463,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     expr: norm2(final.hv + flip(at('chan_tc2_ref_n064_dts100').final.hv, 1)) / max(norm2(at('chan_tc2_ref_n064_dts100').final.hu), norm2(at('chan_tc2_ref_n064_dts100').final.hv))
     op: le
@@ -18902,6 +19480,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -18925,6 +19505,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -18948,6 +19530,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -18971,6 +19555,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     expr: maxabs(initial.hv / initial.h)
     op: le
@@ -18986,6 +19572,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19007,6 +19595,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
     op: le
@@ -19030,6 +19620,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
   - test_id: l3_cross_channel_mirror_pairs
     quantity: init_ok
     expr: initial.init_ok
@@ -19059,6 +19651,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
   - test_id: l3_cross_channel_mirror_pairs
     quantity: init.dt
     bind:
@@ -19082,6 +19676,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
   - test_id: l3_cross_channel_mirror_pairs
     quantity: extrema.h.min
     target_cases:
@@ -19093,6 +19689,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     expr: min(min(initial.h), min(final.h))
     op: ge
@@ -19108,6 +19706,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     expr: min(series.h_min)
     op: ge
@@ -19123,6 +19723,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -19142,6 +19744,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
     op: le
@@ -19157,6 +19761,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -19172,6 +19778,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_ref_n064_dts100_ymir
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -19187,6 +19795,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     expr: norm2(final.h - flip(at('chan_tc3_ref_n064_dts100').final.h, 1)) / norm2(at('chan_tc3_ref_n064_dts100').final.h)
     op: le
@@ -19202,6 +19812,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     expr: norm2(final.hu - flip(at('chan_tc3_ref_n064_dts100').final.hu, 1)) / max(norm2(at('chan_tc3_ref_n064_dts100').final.hu), norm2(at('chan_tc3_ref_n064_dts100').final.hv))
     op: le
@@ -19217,6 +19829,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     expr: norm2(final.hv + flip(at('chan_tc3_ref_n064_dts100').final.hv, 1)) / max(norm2(at('chan_tc3_ref_n064_dts100').final.hu), norm2(at('chan_tc3_ref_n064_dts100').final.hv))
     op: le
@@ -19232,6 +19846,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19262,6 +19878,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19292,6 +19910,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19322,6 +19942,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19352,6 +19974,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     expr: maxabs(initial.hv / initial.h)
     op: le
@@ -19367,6 +19991,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19388,6 +20014,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
     op: le
@@ -19407,6 +20035,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     expr: min(min(initial.h), min(final.h))
     op: ge
@@ -19422,6 +20052,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     expr: min(series.h_min)
     op: ge
@@ -19437,6 +20069,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -19456,6 +20090,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
     op: le
@@ -19471,6 +20107,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -19486,6 +20124,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc3_ref_n064_dts100_ymir
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -19501,6 +20141,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     expr: norm2(final.h - flip(at('chan_tc4_ref_n064_dts100').final.h, 1)) / norm2(at('chan_tc4_ref_n064_dts100').final.h)
     op: le
@@ -19516,6 +20158,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     expr: norm2(final.hu - flip(at('chan_tc4_ref_n064_dts100').final.hu, 1)) / max(norm2(at('chan_tc4_ref_n064_dts100').final.hu), norm2(at('chan_tc4_ref_n064_dts100').final.hv))
     op: le
@@ -19531,6 +20175,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     expr: norm2(final.hv + flip(at('chan_tc4_ref_n064_dts100').final.hv, 1)) / max(norm2(at('chan_tc4_ref_n064_dts100').final.hu), norm2(at('chan_tc4_ref_n064_dts100').final.hv))
     op: le
@@ -19546,6 +20192,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19587,6 +20235,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19628,6 +20278,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19669,6 +20321,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19690,6 +20344,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
     op: le
@@ -19709,6 +20365,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     expr: min(min(initial.h), min(final.h))
     op: ge
@@ -19724,6 +20382,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     expr: min(series.h_min)
     op: ge
@@ -19739,6 +20399,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -19758,6 +20420,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
     op: le
@@ -19773,6 +20437,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -19788,6 +20454,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc4_ref_n064_dts100_ymir
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -19803,6 +20471,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     expr: norm2(final.h - flip(at('chan_tc2_xpert_n064_dts100').final.h, 1)) / norm2(at('chan_tc2_xpert_n064_dts100').final.h)
     op: le
@@ -19818,6 +20488,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     expr: norm2(final.hu - flip(at('chan_tc2_xpert_n064_dts100').final.hu, 1)) / max(norm2(at('chan_tc2_xpert_n064_dts100').final.hu), norm2(at('chan_tc2_xpert_n064_dts100').final.hv))
     op: le
@@ -19833,6 +20505,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     expr: norm2(final.hv + flip(at('chan_tc2_xpert_n064_dts100').final.hv, 1)) / max(norm2(at('chan_tc2_xpert_n064_dts100').final.hu), norm2(at('chan_tc2_xpert_n064_dts100').final.hv))
     op: le
@@ -19848,6 +20522,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19871,6 +20547,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19894,6 +20572,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19917,6 +20597,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     expr: maxabs(initial.hv / initial.h)
     op: le
@@ -19932,6 +20614,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     bind:
       g: inputs.constants.g
@@ -19953,6 +20637,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
     op: le
@@ -19972,6 +20658,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     expr: min(min(initial.h), min(final.h))
     op: ge
@@ -19987,6 +20675,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     expr: min(series.h_min)
     op: ge
@@ -20002,6 +20692,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     bind:
       dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
@@ -20021,6 +20713,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
     op: le
@@ -20036,6 +20730,8 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
     expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
@@ -20051,7 +20747,339 @@ io_contract:
     - chan_tc4_ref_n064_dts100_ymir
     - chan_tc2_xpert_n064_dts100
     - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
     case: chan_tc2_xpert_n064_dts100_ymir
+    expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: errors.mirror_y.h_l2_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    expr: norm2(final.h - flip(at('chan_tc4_ref_n064_dts100_prime').final.h, 1)) / norm2(at('chan_tc4_ref_n064_dts100_prime').final.h)
+    op: le
+    value: 2.0e-11
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: errors.mirror_y.hu_l2_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    expr: norm2(final.hu - flip(at('chan_tc4_ref_n064_dts100_prime').final.hu, 1)) / max(norm2(at('chan_tc4_ref_n064_dts100_prime').final.hu), norm2(at('chan_tc4_ref_n064_dts100_prime').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: errors.mirror_y.hv_l2_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    expr: norm2(final.hv + flip(at('chan_tc4_ref_n064_dts100_prime').final.hv, 1)) / max(norm2(at('chan_tc4_ref_n064_dts100_prime').final.hu), norm2(at('chan_tc4_ref_n064_dts100_prime').final.hv))
+    op: le
+    value: 2.0e-11
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: errors.initial_h.linf_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    bind:
+      g: inputs.constants.g
+      f0: 2 * inputs.constants.Omega * sin(inputs.constants.theta0)
+      beta: 2 * inputs.constants.Omega * cos(inputs.constants.theta0) / inputs.constants.a
+      h0: inputs.initial.gh0 / g
+      Uj: inputs.initial.zonal_sign * inputs.initial.u_jet
+      Lr: inputs.grid.L_y
+      Ls: inputs.grid.L_x
+      k: pi / Lr
+      rc: Lr / 2
+      Fr: f0 * (y / 2 - sin(2 * k * y) / (4 * k)) + beta * (y ** 2 / 4 - Lr * y / 4 - (y - Lr / 2) * sin(2 * k * y) / (4 * k) - (cos(2 * k * y) - 1) / (8 * k ** 2))
+      Fc: f0 * (rc / 2 - sin(2 * k * rc) / (4 * k)) + beta * (rc ** 2 / 4 - Lr * rc / 4 - (rc - Lr / 2) * sin(2 * k * rc) / (4 * k) - (cos(2 * k * rc) - 1) / (8 * k ** 2))
+      hbar: h0 - (Uj / g) * (Fr - Fc)
+      ubar: Uj * sin(k * y) ** 2
+      fr: f0 + beta * (y - Lr / 2)
+      psi0: -0.03 * inputs.initial.gh0 / f0
+      Rl: 2 * inputs.constants.a / 12.74244
+      ctr: Uj * cos(inputs.constants.theta0)
+      tt: '0.0'
+      xi: pi * (x - Ls / 2 - ctr * tt) / Ls
+      psi: psi0 * exp(-((Ls / pi) ** 2 * sin(xi) ** 2 + (y - rc) ** 2) / Rl ** 2)
+      ps: -(Ls / (pi * Rl ** 2)) * sin(2 * xi) * psi
+      pr: -(2 * (y - rc) / Rl ** 2) * psi
+      hr: hbar + fr * psi / g
+      ur: ubar - pr
+      vr: ps
+    expr: maxabs(initial.h - hr) / maxabs(hr)
+    op: le
+    value: 1.0e-09
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: errors.initial_u.linf_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    bind:
+      g: inputs.constants.g
+      f0: 2 * inputs.constants.Omega * sin(inputs.constants.theta0)
+      beta: 2 * inputs.constants.Omega * cos(inputs.constants.theta0) / inputs.constants.a
+      h0: inputs.initial.gh0 / g
+      Uj: inputs.initial.zonal_sign * inputs.initial.u_jet
+      Lr: inputs.grid.L_y
+      Ls: inputs.grid.L_x
+      k: pi / Lr
+      rc: Lr / 2
+      Fr: f0 * (y / 2 - sin(2 * k * y) / (4 * k)) + beta * (y ** 2 / 4 - Lr * y / 4 - (y - Lr / 2) * sin(2 * k * y) / (4 * k) - (cos(2 * k * y) - 1) / (8 * k ** 2))
+      Fc: f0 * (rc / 2 - sin(2 * k * rc) / (4 * k)) + beta * (rc ** 2 / 4 - Lr * rc / 4 - (rc - Lr / 2) * sin(2 * k * rc) / (4 * k) - (cos(2 * k * rc) - 1) / (8 * k ** 2))
+      hbar: h0 - (Uj / g) * (Fr - Fc)
+      ubar: Uj * sin(k * y) ** 2
+      fr: f0 + beta * (y - Lr / 2)
+      psi0: -0.03 * inputs.initial.gh0 / f0
+      Rl: 2 * inputs.constants.a / 12.74244
+      ctr: Uj * cos(inputs.constants.theta0)
+      tt: '0.0'
+      xi: pi * (x - Ls / 2 - ctr * tt) / Ls
+      psi: psi0 * exp(-((Ls / pi) ** 2 * sin(xi) ** 2 + (y - rc) ** 2) / Rl ** 2)
+      ps: -(Ls / (pi * Rl ** 2)) * sin(2 * xi) * psi
+      pr: -(2 * (y - rc) / Rl ** 2) * psi
+      hr: hbar + fr * psi / g
+      ur: ubar - pr
+      vr: ps
+    expr: maxabs(initial.hu / initial.h - ur) / inputs.initial.u_jet
+    op: le
+    value: 1.0e-09
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: errors.initial_v.linf_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    bind:
+      g: inputs.constants.g
+      f0: 2 * inputs.constants.Omega * sin(inputs.constants.theta0)
+      beta: 2 * inputs.constants.Omega * cos(inputs.constants.theta0) / inputs.constants.a
+      h0: inputs.initial.gh0 / g
+      Uj: inputs.initial.zonal_sign * inputs.initial.u_jet
+      Lr: inputs.grid.L_y
+      Ls: inputs.grid.L_x
+      k: pi / Lr
+      rc: Lr / 2
+      Fr: f0 * (y / 2 - sin(2 * k * y) / (4 * k)) + beta * (y ** 2 / 4 - Lr * y / 4 - (y - Lr / 2) * sin(2 * k * y) / (4 * k) - (cos(2 * k * y) - 1) / (8 * k ** 2))
+      Fc: f0 * (rc / 2 - sin(2 * k * rc) / (4 * k)) + beta * (rc ** 2 / 4 - Lr * rc / 4 - (rc - Lr / 2) * sin(2 * k * rc) / (4 * k) - (cos(2 * k * rc) - 1) / (8 * k ** 2))
+      hbar: h0 - (Uj / g) * (Fr - Fc)
+      ubar: Uj * sin(k * y) ** 2
+      fr: f0 + beta * (y - Lr / 2)
+      psi0: -0.03 * inputs.initial.gh0 / f0
+      Rl: 2 * inputs.constants.a / 12.74244
+      ctr: Uj * cos(inputs.constants.theta0)
+      tt: '0.0'
+      xi: pi * (x - Ls / 2 - ctr * tt) / Ls
+      psi: psi0 * exp(-((Ls / pi) ** 2 * sin(xi) ** 2 + (y - rc) ** 2) / Rl ** 2)
+      ps: -(Ls / (pi * Rl ** 2)) * sin(2 * xi) * psi
+      pr: -(2 * (y - rc) / Rl ** 2) * psi
+      hr: hbar + fr * psi / g
+      ur: ubar - pr
+      vr: ps
+    expr: maxabs(initial.hv / initial.h - vr) / inputs.initial.u_jet
+    op: le
+    value: 1.0e-09
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: cfl.max
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    bind:
+      g: inputs.constants.g
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      lam0: max((abs(initial.hu / initial.h) + sqrt(g * initial.h)) / dx + (abs(initial.hv / initial.h) + sqrt(g * initial.h)) / dy)
+      lam1: max((abs(final.hu / final.h) + sqrt(g * final.h)) / dx + (abs(final.hv / final.h) + sqrt(g * final.h)) / dy)
+    expr: initial.dt * max(lam0, lam1)
+    op: le
+    value: 1.0
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: cfl.max
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    expr: initial.dt * max(smax((abs(history.hu / history.h) + sqrt(g * history.h)) / dx + (abs(history.hv / history.h) + sqrt(g * history.h)) / dy))
+    op: le
+    value: 1.0
+    bind:
+      dx: inputs.grid.L_x / inputs.grid.nx
+      dy: inputs.grid.L_y / inputs.grid.ny
+      g: inputs.constants.g
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: extrema.h.min
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    expr: min(min(initial.h), min(final.h))
+    op: ge
+    value: 9000.0
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: extrema.h.min
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    expr: min(series.h_min)
+    op: ge
+    value: 9000.0
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: metrics.mass_drift_rel
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    bind:
+      dA: (inputs.grid.L_x / inputs.grid.nx) * (inputs.grid.L_y / inputs.grid.ny)
+      M0: sum(initial.h) * dA
+      M1: sum(final.h) * dA
+    expr: abs(M1 - M0) / max(abs(M0), 1e-14)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: cross_target_state_agreement
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    expr: maxabs(final.h - comparand.final.h) / max(maxabs(final.h), maxabs(comparand.final.h), 1.0)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: cross_target_state_agreement
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
+    expr: maxabs(final.hu - comparand.final.hu) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
+    op: le
+    value: 1.0e-10
+  - test_id: l3_cross_channel_mirror_pairs
+    quantity: cross_target_state_agreement
+    target_cases:
+    - chan_tc2_ref_n064_dts100
+    - chan_tc2_ref_n064_dts100_ymir
+    - chan_tc3_ref_n064_dts100
+    - chan_tc3_ref_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100
+    - chan_tc4_ref_n064_dts100_ymir
+    - chan_tc2_xpert_n064_dts100
+    - chan_tc2_xpert_n064_dts100_ymir
+    - chan_tc4_ref_n064_dts100_prime
+    - chan_tc4_ref_n064_dts100_primeymir
+    case: chan_tc4_ref_n064_dts100_primeymir
     expr: maxabs(final.hv - comparand.final.hv) / max(maxabs(final.hu), maxabs(final.hv), maxabs(comparand.final.hu), maxabs(comparand.final.hv), 1.0)
     op: le
     value: 1.0e-10
@@ -20297,7 +21325,6 @@ public_api:
     - l1_tc3_refinement_compact_jet
     - l2_tc2_long_run
     - l3_x_translation_equivariance_and_wave_decay
-    - l0_cfl_guard_xfail
     - l0_tc4_initial_state_matches_analytic
     - l1_tc4_refinement_translating_low
     - l2_tc4_long_run
@@ -20320,7 +21347,6 @@ public_api:
     - l1_tc3_refinement_compact_jet
     - l2_tc2_long_run
     - l3_x_translation_equivariance_and_wave_decay
-    - l0_cfl_guard_xfail
     - l0_tc4_initial_state_matches_analytic
     - l1_tc4_refinement_translating_low
     - l2_tc4_long_run

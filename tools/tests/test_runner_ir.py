@@ -398,20 +398,20 @@ _GRIDS = ((2, 2), (4, 1), (1, 4), (3, 1), (1, 3), (2, 1), (1, 2))
 _CENSUS = {
     "dynamics_advdiff_flux_1d_upwind_center2": (8, 1, 0, 1, 0, 8, 0),
     "dynamics_advection_diffusion_time_update_1d_euler1": (3, 3, 0, 3, 0, 3, 0),
-    "dynamics_shallow_water_reconstruction_2d_muscl_mc": (9,) * 7,
+    "dynamics_shallow_water_reconstruction_2d_muscl_mc": (10,) * 7,
     "dynamics_shallow_water_source_2d_coriolis": (6, 5, 1, 6, 6, 6, 6),
     "dynamics_shallow_water_source_2d_tc4_forcing": (18, 14, 14, 18, 18, 18, 18),
     "dynamics_shallow_water_time_update_2d_rk4": (7, 6, 1, 7, 7, 7, 7),
     "dynamics_shallow_water_time_update_2d_ssprk2": (8, 7, 1, 8, 8, 8, 8),
     "advdiff1d_linear": (9, 9, 0, 9, 0, 9, 0),
-    "shallow_water2d_rusanov_p0_ssprk2": (28,) * 7,
-    "shallow_water2d_rusanov_p0_rk4": (28,) * 7,
-    "shallow_water2d_channel": (35,) * 7,
+    "shallow_water2d_rusanov_p0_ssprk2": (29,) * 7,
+    "shallow_water2d_rusanov_p0_rk4": (29,) * 7,
+    "shallow_water2d_channel": (38,) * 7,
     # the wave case (`ny = 4`, min_block 2) is replicated where the grid splits `y` in three or more
-    "shallow_water2d_rotating": (20, 20, 19, 20, 19, 20, 20),
+    "shallow_water2d_rotating": (22, 22, 21, 22, 21, 22, 22),
     "shallow_water2d_channel_subcycled": (19,) * 7,
-    "shallow_water2d_coriolis_held_ssprk2": (11,) * 7,
-    "shallow_water2d_coriolis_held_rk4": (11,) * 7,
+    "shallow_water2d_coriolis_held_ssprk2": (13,) * 7,
+    "shallow_water2d_coriolis_held_rk4": (13,) * 7,
 }
 _C = lambda k: (k, "cell")   # noqa: E731
 _F = lambda k: (k, "face")   # noqa: E731

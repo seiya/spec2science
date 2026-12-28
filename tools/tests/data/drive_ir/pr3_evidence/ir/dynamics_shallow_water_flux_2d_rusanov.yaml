@@ -1,9 +1,9 @@
 schema_version: '1.0'
 meta:
-  node_key: component/dynamics_shallow_water_flux_2d_rusanov@0.1.1
+  node_key: component/dynamics_shallow_water_flux_2d_rusanov@0.1.3
   spec_kind: component
   spec_id: dynamics_shallow_water_flux_2d_rusanov
-  spec_version: 0.1.1
+  spec_version: 0.1.3
   source_refs:
     controlled_spec: spec/component/dynamics/shallow_water/dynamics_shallow_water_flux_2d_rusanov/controlled_spec.md
     tests: spec/component/dynamics/shallow_water/dynamics_shallow_water_flux_2d_rusanov/tests.md
@@ -43,7 +43,7 @@ case:
         a_x: 4.728579907826
         a_y: 4.135262702867
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -86,7 +86,7 @@ case:
         a_x: 4.728579907826
         a_y: 4.301319792637
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -126,7 +126,7 @@ case:
       - 1.0
       - 1.0
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -166,7 +166,7 @@ case:
       - -1.0
       - 1.0
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -206,12 +206,45 @@ case:
       - -1.0
       - 1.0
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
       U_B: inputs.initial.U_B
       U_T: inputs.initial.U_T
+      F_star: -999.0
+      G_star: -999.0
+      a_x: -999.0
+      a_y: -999.0
+  - case_id: l0_distinct_1_small
+    inputs:
+      constants:
+        g: 1.1305732741615479e+19
+      pair_scale: 8.673617379884035e-19
+      initial:
+        U_L:
+        - 2.0
+        - -0.6
+        - -0.4
+        U_R:
+        - 1.5
+        - -0.3
+        - 0.45
+        U_B:
+        - 1.2
+        - 0.24
+        - 0.36
+        U_T:
+        - 1.8
+        - 0.9
+        - -0.18
+      test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
+      test_profile_version: 0.6.0
+    initial_state:
+      U_L: inputs.pair_scale * inputs.initial.U_L
+      U_R: inputs.pair_scale * inputs.initial.U_R
+      U_B: inputs.pair_scale * inputs.initial.U_B
+      U_T: inputs.pair_scale * inputs.initial.U_T
       F_star: -999.0
       G_star: -999.0
       a_x: -999.0
@@ -249,7 +282,7 @@ case:
         a_x: 4.728579907826
         a_y: 4.301319792637
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -292,7 +325,7 @@ case:
         a_x: 5.523880529658
         a_y: 5.523880529658
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -335,7 +368,7 @@ case:
         a_x: 5.423880529658
         a_y: 5.423880529658
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -367,7 +400,7 @@ case:
         - 0.9
         - -0.18
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -399,7 +432,7 @@ case:
         - 0.9
         - -0.18
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -431,7 +464,7 @@ case:
         - 0.9
         - -0.18
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -463,7 +496,7 @@ case:
         - 0.9
         - -0.18
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -495,7 +528,7 @@ case:
         - 0.9
         - -0.18
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -527,7 +560,7 @@ case:
         - 0.9
         - -0.18
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -559,7 +592,7 @@ case:
         - 0.0
         - 0.0
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -591,7 +624,7 @@ case:
         - 0.0
         - 0.0
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -634,7 +667,7 @@ case:
         a_x: 4.72944691807
         a_y: 4.302142310774
       test_profile_id: dynamics_shallow_water_flux_2d_rusanov_l0
-      test_profile_version: 0.5.0
+      test_profile_version: 0.6.0
     initial_state:
       U_L: inputs.initial.U_L
       U_R: inputs.initial.U_R
@@ -970,6 +1003,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     quantities:
     - guard_ok
     - symmetry_pair
@@ -1393,6 +1427,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     per_case: true
     expr: final.guard_ok
     op: eq
@@ -1404,6 +1439,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_axis
     expr: norm2(final.F_star - roll(flip(at('l0_distinct_1').final.G_star, 0), 1)) / norm2(roll(flip(at('l0_distinct_1').final.G_star,
       0), 1)) + norm2(final.a_x - at('l0_distinct_1').final.a_y) / norm2(at('l0_distinct_1').final.a_y)
@@ -1416,6 +1452,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_axis
     expr: norm2(final.G_star - roll(flip(at('l0_distinct_1').final.F_star, 0), 1)) / norm2(roll(flip(at('l0_distinct_1').final.F_star,
       0), 1)) + norm2(final.a_y - at('l0_distinct_1').final.a_x) / norm2(at('l0_distinct_1').final.a_x)
@@ -1428,6 +1465,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_axis
     expr: norm2(final.a_x - at('l0_distinct_1').final.a_y) / norm2(at('l0_distinct_1').final.a_y)
     op: le
@@ -1439,6 +1477,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_axis
     expr: norm2(final.a_y - at('l0_distinct_1').final.a_x) / norm2(at('l0_distinct_1').final.a_x)
     op: le
@@ -1450,6 +1489,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_xmir
     expr: norm2(final.F_star - inputs.pair_sign_F * at('l0_distinct_1').final.F_star) / norm2(inputs.pair_sign_F * at('l0_distinct_1').final.F_star)
       + norm2(final.a_x - at('l0_distinct_1').final.a_x) / norm2(at('l0_distinct_1').final.a_x)
@@ -1462,6 +1502,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_xmir
     expr: norm2(final.G_star - inputs.pair_sign_G * at('l0_distinct_1').final.G_star) / norm2(inputs.pair_sign_G * at('l0_distinct_1').final.G_star)
       + norm2(final.a_y - at('l0_distinct_1').final.a_y) / norm2(at('l0_distinct_1').final.a_y)
@@ -1474,6 +1515,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_xmir
     expr: norm2(final.a_x - at('l0_distinct_1').final.a_x) / norm2(at('l0_distinct_1').final.a_x)
     op: le
@@ -1485,6 +1527,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_xmir
     expr: norm2(final.a_y - at('l0_distinct_1').final.a_y) / norm2(at('l0_distinct_1').final.a_y)
     op: le
@@ -1496,6 +1539,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_ymir
     expr: norm2(final.F_star - inputs.pair_sign_F * at('l0_distinct_1').final.F_star) / norm2(inputs.pair_sign_F * at('l0_distinct_1').final.F_star)
       + norm2(final.a_x - at('l0_distinct_1').final.a_x) / norm2(at('l0_distinct_1').final.a_x)
@@ -1508,6 +1552,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_ymir
     expr: norm2(final.G_star - inputs.pair_sign_G * at('l0_distinct_1').final.G_star) / norm2(inputs.pair_sign_G * at('l0_distinct_1').final.G_star)
       + norm2(final.a_y - at('l0_distinct_1').final.a_y) / norm2(at('l0_distinct_1').final.a_y)
@@ -1520,6 +1565,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_ymir
     expr: norm2(final.a_x - at('l0_distinct_1').final.a_x) / norm2(at('l0_distinct_1').final.a_x)
     op: le
@@ -1531,7 +1577,56 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     case: l0_distinct_1_ymir
+    expr: norm2(final.a_y - at('l0_distinct_1').final.a_y) / norm2(at('l0_distinct_1').final.a_y)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_symmetry_pairs_pass
+    quantity: symmetry_pair
+    target_cases:
+    - l0_distinct_1
+    - l0_distinct_1_axis
+    - l0_distinct_1_xmir
+    - l0_distinct_1_ymir
+    - l0_distinct_1_small
+    case: l0_distinct_1_small
+    expr: norm2(final.F_star - inputs.pair_scale * at('l0_distinct_1').final.F_star) / norm2(inputs.pair_scale * at('l0_distinct_1').final.F_star) + norm2(final.a_x - at('l0_distinct_1').final.a_x) / norm2(at('l0_distinct_1').final.a_x)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_symmetry_pairs_pass
+    quantity: symmetry_pair
+    target_cases:
+    - l0_distinct_1
+    - l0_distinct_1_axis
+    - l0_distinct_1_xmir
+    - l0_distinct_1_ymir
+    - l0_distinct_1_small
+    case: l0_distinct_1_small
+    expr: norm2(final.G_star - inputs.pair_scale * at('l0_distinct_1').final.G_star) / norm2(inputs.pair_scale * at('l0_distinct_1').final.G_star) + norm2(final.a_y - at('l0_distinct_1').final.a_y) / norm2(at('l0_distinct_1').final.a_y)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_symmetry_pairs_pass
+    quantity: symmetry_pair
+    target_cases:
+    - l0_distinct_1
+    - l0_distinct_1_axis
+    - l0_distinct_1_xmir
+    - l0_distinct_1_ymir
+    - l0_distinct_1_small
+    case: l0_distinct_1_small
+    expr: norm2(final.a_x - at('l0_distinct_1').final.a_x) / norm2(at('l0_distinct_1').final.a_x)
+    op: le
+    value: 1.0e-12
+  - test_id: l0_symmetry_pairs_pass
+    quantity: symmetry_pair
+    target_cases:
+    - l0_distinct_1
+    - l0_distinct_1_axis
+    - l0_distinct_1_xmir
+    - l0_distinct_1_ymir
+    - l0_distinct_1_small
+    case: l0_distinct_1_small
     expr: norm2(final.a_y - at('l0_distinct_1').final.a_y) / norm2(at('l0_distinct_1').final.a_y)
     op: le
     value: 1.0e-12
@@ -1542,6 +1637,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     per_case: true
     expr: maxabs(final.F_star - comparand.final.F_star) / max(maxabs(final.F_star), maxabs(comparand.final.F_star), 1.0)
     op: le
@@ -1553,6 +1649,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     per_case: true
     expr: maxabs(final.G_star - comparand.final.G_star) / max(maxabs(final.G_star), maxabs(comparand.final.G_star), 1.0)
     op: le
@@ -1564,6 +1661,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     per_case: true
     expr: abs(final.a_x - comparand.final.a_x) / max(abs(final.a_x), abs(comparand.final.a_x), 1.0)
     op: le
@@ -1575,6 +1673,7 @@ io_contract:
     - l0_distinct_1_axis
     - l0_distinct_1_xmir
     - l0_distinct_1_ymir
+    - l0_distinct_1_small
     per_case: true
     expr: abs(final.a_y - comparand.final.a_y) / max(abs(final.a_y), abs(comparand.final.a_y), 1.0)
     op: le
@@ -1772,7 +1871,7 @@ io_contract:
     op: eq
     value: 0
 dependency:
-  node_key: component/dynamics_shallow_water_flux_2d_rusanov@0.1.1
+  node_key: component/dynamics_shallow_water_flux_2d_rusanov@0.1.3
   direct_deps: []
 public_api:
   published_operations:

@@ -9,7 +9,7 @@ case:
         x:
         - 0.5
       test_profile_id: dense_solve_lu_l0
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       a:
       - - 4.0
@@ -26,7 +26,7 @@ case:
         - -2.0
         - 3.0
       test_profile_id: dense_solve_lu_l0
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       a:
       - - 4.0
@@ -53,7 +53,7 @@ case:
         - -2.0
         - 3.0
       test_profile_id: dense_solve_lu_l0
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       a:
       - - 0.0
@@ -70,12 +70,34 @@ case:
       - 18.0
       - 8.0
       x: -999.0
+  - case_id: l0_base3_small
+    inputs:
+      system:
+        n: 3
+      scale: 8.673617379884035e-19
+      base:
+        a:
+        - [4.0, 1.0, 2.0]
+        - [0.0, 5.0, 3.0]
+        - [2.0, 1.0, 6.0]
+        b: [8.0, -1.0, 18.0]
+      expected:
+        x:
+        - 1.0
+        - -2.0
+        - 3.0
+      test_profile_id: dense_solve_lu_l0
+      test_profile_version: 0.2.0
+    initial_state:
+      a: inputs.scale * inputs.base.a
+      b: inputs.scale * inputs.base.b
+      x: -999.0
   - case_id: l0_circulant_n8
     inputs:
       system:
         n: 8
       test_profile_id: dense_solve_lu_l0
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       a: inputs.system.n * max(0, 1 - abs(r - c)) + ((c - r) - inputs.system.n * floor((c
         - r) / inputs.system.n)) / inputs.system.n
@@ -86,7 +108,7 @@ case:
       system:
         n: 32
       test_profile_id: dense_solve_lu_l0
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       a: inputs.system.n * max(0, 1 - abs(r - c)) + ((c - r) - inputs.system.n * floor((c
         - r) / inputs.system.n)) / inputs.system.n
@@ -97,7 +119,7 @@ case:
       system:
         n: 128
       test_profile_id: dense_solve_lu_l0
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       a: inputs.system.n * max(0, 1 - abs(r - c)) + ((c - r) - inputs.system.n * floor((c
         - r) / inputs.system.n)) / inputs.system.n
@@ -108,7 +130,7 @@ case:
       system:
         n: 0
       test_profile_id: dense_solve_lu_l0
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       a: 0.0
       b: 0.0
@@ -118,7 +140,7 @@ case:
       system:
         n: 2
       test_profile_id: dense_solve_lu_l0
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       a:
       - - 1.0
@@ -134,7 +156,7 @@ case:
       system:
         n: 3
       test_profile_id: dense_solve_lu_l0
-      test_profile_version: 0.1.0
+      test_profile_version: 0.2.0
     initial_state:
       a:
       - - 0.0
@@ -198,6 +220,7 @@ io_contract:
     - l0_n1
     - l0_base3
     - l0_base3_rowperm
+    - l0_base3_small
     quantities:
     - solved
     - solution_error
@@ -230,6 +253,7 @@ io_contract:
     - l0_n1
     - l0_base3
     - l0_base3_rowperm
+    - l0_base3_small
     per_case: true
     expr: final.solved
     op: eq
@@ -240,6 +264,7 @@ io_contract:
     - l0_n1
     - l0_base3
     - l0_base3_rowperm
+    - l0_base3_small
     per_case: true
     bind:
       input_change: maxabs(final.a - initial.a) + maxabs(final.b - initial.b)
@@ -252,6 +277,7 @@ io_contract:
     - l0_n1
     - l0_base3
     - l0_base3_rowperm
+    - l0_base3_small
     per_case: true
     expr: maxabs(final.x - comparand.final.x) / max(maxabs(final.x), maxabs(comparand.final.x),
       1.0)
