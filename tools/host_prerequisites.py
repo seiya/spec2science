@@ -313,7 +313,8 @@ def execution_executables(selection: dict[str, str]) -> tuple[str, ...]:
 
 
 def required_site_executables(selection: dict[str, str], *, scheduler: str,
-                              reaches_validate: bool = True) -> tuple[str, ...]:
+                              reaches_validate: bool = True,
+                              confines: bool = False) -> tuple[str, ...]:
     """The programs a remote execution site's non-interactive LOGIN must resolve for the jobs of
     the resolved selection (issue #293): what the job script itself needs beyond the POSIX
     utilities (`remote_execution.REMOTE_EXECUTABLES`), the build system, which builds the binary
@@ -322,8 +323,10 @@ def required_site_executables(selection: dict[str, str], *, scheduler: str,
     for a site that runs the job on the login it reaches (`execution_sites.DIRECT_SCHEDULER`), the
     build compiler (the selection's `build_compiler`, issue #333: the Build phase runs at the site)
     and — for a run that reaches `Validate` (`reaches_validate`) — what the binary runs under
-    (`execution_executables`, issue #307). Read out of the tables that run them, like
-    `required_host_executables`.
+    (`execution_executables`, issue #307) and, at a site that declares it can confine a command
+    (`confines`, issue #921), the program that confines it: without it a private suite's
+    calibration would fail after TestContract is billed. Read out of the tables that run them,
+    like `required_host_executables`.
 
     A batch scheduler runs the job on another node, and what the binary runs under need not be
     installed on the login this probe reaches: at the `cpp_gpu` site the device trace's program
@@ -338,7 +341,11 @@ def required_site_executables(selection: dict[str, str], *, scheduler: str,
     without it must not refuse the run; the build job checks it where it builds
     (`JobRequest.required_programs`, exit 4)."""
     from tools.execution_sites import DIRECT_SCHEDULER
-    from tools.remote_execution import REMOTE_EXECUTABLES, scheduler_executables
+    from tools.remote_execution import (
+        REMOTE_EXECUTABLES,
+        SANDBOX_EXECUTABLE,
+        scheduler_executables,
+    )
 
     build_system = selection["build_system"]
     _require_implemented("build_system", build_system)
@@ -348,6 +355,8 @@ def required_site_executables(selection: dict[str, str], *, scheduler: str,
                        *((selection["build_compiler"],) if runs_on_login else ()),
                        *(execution_executables(selection)
                          if runs_on_login and reaches_validate else ()),
+                       *((SANDBOX_EXECUTABLE,)
+                         if confines and runs_on_login and reaches_validate else ()),
                        *scheduler_executables(scheduler)):
         if executable not in found:
             found.append(executable)

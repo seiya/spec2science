@@ -1303,6 +1303,9 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(rx.scheduler_executables("slurm"), programs)
         self.assertEqual(rx.scheduler_executables("none"), ())
         selection = {"build_system": "make", "parallel": "openmp", "build_compiler": "zz-fc"}
+        # A confining site's sandbox is on the compute node too (issue #921).
+        self.assertNotIn("bwrap", required_site_executables(selection, scheduler="slurm",
+                                                            confines=True))
         self.assertEqual(required_site_executables(selection, scheduler="slurm"),
                          ("timeout", "make", *programs))
         self.assertEqual(required_site_executables(selection, scheduler="none"),

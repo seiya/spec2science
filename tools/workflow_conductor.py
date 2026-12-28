@@ -4384,23 +4384,28 @@ def _runner_host_authored_m3c(refs: NodeRefs) -> bool:
 
 def private_suite_unconfined(target: Any, site: Any) -> str | None:
     """Why a private-suite scoring of `target` at `site` (an `execution_sites.Site`; None is the
-    default local site) cannot run confined here, or None: the predicate `_execute_inproc`
-    decides confinement by — a run at the local site of a class whose launch probes no device
-    (`_host_run`). Unconfined, the binary can read the Project root, where the suite's reference
-    values are (#788 Q6 a). It reads the target profile and the site alone, so the pre-run
-    check (`run_workflow._private_suite_verdict`, issue #813) asks it before any phase."""
+    default local site) cannot run confined there, or None. At a remote site it can when the
+    site declares `confine` (issue #921). At the local one the predicate is `_execute_inproc`'s:
+    a class whose launch probes no device (`_host_run`). Unconfined, the binary can read the
+    suite's reference values (#788 Q6 a): in the Project root here, at a site in a checkout, a
+    shared home or, where the Project is public, over the network. It reads the target profile
+    and the site alone, so the pre-run check (`run_workflow._private_suite_verdict`, issue #813)
+    asks it before any phase."""
     from tools.host_execution import LaunchUnavailable, launch_shape
 
     if site is not None and not site.is_local:
-        return (f"target {target.target_id} runs at site {site.site_id}, where no "
-                f"run is confined")
+        if site.confine_ro_roots is not None:
+            return None
+        return (f"target {target.target_id} runs at site {site.site_id}, which does not "
+                f"declare in sites.yaml that it can confine a run (`confine`, "
+                f"docs/examples/sites.example.yaml)")
     try:
         launch = launch_shape(target, site)
     except LaunchUnavailable as exc:
         return f"this host cannot run target {target.target_id}'s binaries: {exc}"
     if launch.platform_probe is not None:
-        return (f"the {target.hardware_class} class's runs are not confined: no head "
-                f"binds a device node")
+        return (f"the {target.hardware_class} class's runs are not confined here: the "
+                f"local head binds no device node")
     return None
 
 
@@ -12537,9 +12542,9 @@ class Conductor:
         reference data, the `spec`, State; issue #764 §3.3). With only the call's own
         directories bound, none of them is in its mount namespace.
 
-        `confined=False` is the device class's (`LaunchShape.platform_probe`): a head binds no
-        device node, and which nodes to bind is undecided, as for a wrapper run; the call runs
-        as before, under the host's environment.
+        `confined=False` is the device class's (`LaunchShape.platform_probe`): this head binds no
+        device node, as a wrapper run's does not (a remote scoring's binds the whole `/dev`, issue
+        #921); the call runs as before, under the host's environment.
 
         `judged` (a run whose directory a host reader opens next — every call but a build):
         after a confined call returns, an entry of an `rw` directory that is neither a regular
@@ -13226,11 +13231,13 @@ class Conductor:
         the calibration runs on each control, and that `Validate` will run on the candidate
         (§2 PR-3).
 
-        Build and run are `_host_run`'s, confined: the build sees `src/` read-only and writes
-        its own object and binary directories; the run writes its run directory and reads only
-        the binary's directory and the case files under `work`, which
+        Build and run are confined, at the local site by `_host_run` and at a remote one by the
+        site's head in one job (`_private_suite_site_job`): the build sees `src/` read-only and
+        writes its own object and binary directories; the run writes its run directory and reads
+        only the binary's directory and the case files under `work`, which
         carry no reference value. A run that cannot be confined is refused before anything
-        is staged (`PrivateSuiteUnconfined`). The suite's cases are no continuation
+        is staged (`PrivateSuiteUnconfined`). The run is launched without the device trace,
+        which the public run carries. The suite's cases are no continuation
         (`self_test.check_case_subset`), so there is no second pass.
 
         Returns `{stage, ok, commands, tests?, unmet?, captured?, findings?}`: `stage` is the
@@ -13251,11 +13258,21 @@ class Conductor:
         execute = self._require_build_execute(tc["build_system"], "private suite")
         exe = self._resolve_exe_name(refs)
         libraries = self._closure_libraries(refs)
-        launch = launch_shape(self.target, self.site)
+        launch = launch_shape(self.target, self.site, device_trace=False)
         obj_dir, bin_dir = work / "build", work / "bin"
         self._stage_dependency_sources(refs, obj_dir, phase=self.PRIVATE_SUITE_PHASE)
         attribution = {"orchestration_id": self.orchestration_id, "agent_run_id": child_arid}
         commands: list[dict[str, Any]] = []
+        case_dir, run_dir = work / "cases", work / "run"
+        write_case_inputs(dict(run_ir), case_dir)
+
+        def build_args(obj_path: str, bin_path: str) -> list[str]:
+            return [*self._library_build_args(libraries, execute),
+                    *execute.build_overrides(obj_path, bin_path, exe)]
+
+        def run_argv(bin_path: str, case_path: str) -> list[str]:
+            return launch.command([f"{bin_path}/{exe}", "--cases",
+                                   f"{case_path}/{CASES_ARGUMENT_BASENAME}", *case_ids])
 
         def failed(stage: str, result: Mapping[str, Any], what: str) -> dict[str, Any]:
             tail = "\n".join(str(result.get("stderr") or "").splitlines()[-40:])
@@ -13264,38 +13281,43 @@ class Conductor:
                                 f"{', ' + str(result['error']) if result.get('error') else ''})"
                                 f"{':' + chr(10) + tail if tail else ''}"}
 
-        built = self._host_run(tool_compile_project, {
-            "project_dir": str(src),
-            "language": tc["language"],
-            "build_system": tc["build_system"],
-            "extra_args": [*self._library_build_args(libraries, execute),
-                           *execute.build_overrides(str(obj_dir), str(bin_dir), exe)],
-            "command_log_path": str(command_log),
-            "capture_limit": _FULL_CAPTURE_LIMIT,
-            **attribution,
-        }, rw=[obj_dir, bin_dir], ro=[src], roots=self._host_run_roots(tc, libraries),
-            judged=False)
+        remote = self.site is not None and not self.site.is_local
+        ran: dict[str, Any] | None = None
+        if remote:
+            built, ran = self._private_suite_site_job(
+                refs, child_arid, tc, src=src, work=work, build_args=build_args,
+                run_argv=run_argv, launch=launch, command_log=command_log,
+                attribution=attribution)
+        else:
+            built = self._host_run(tool_compile_project, {
+                "project_dir": str(src),
+                "language": tc["language"],
+                "build_system": tc["build_system"],
+                "extra_args": build_args(str(obj_dir), str(bin_dir)),
+                "command_log_path": str(command_log),
+                "capture_limit": _FULL_CAPTURE_LIMIT,
+                **attribution,
+            }, rw=[obj_dir, bin_dir], ro=[src], roots=self._host_run_roots(tc, libraries),
+                judged=False)
         commands.append({"tool_name": "compile", "command_id": built.get("command_id"),
                          "ok": bool(built.get("ok"))})
         if not built.get("ok") or not (bin_dir / exe).is_file():
             return failed("build", built, "the build failed" if not built.get("ok")
                           else f"the build left no {exe}")
-        case_dir = work / "cases"
-        write_case_inputs(dict(run_ir), case_dir)
-        run_dir = work / "run"
-        for raw_dir in self._run_raw_dirs(refs):
-            run_dir.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
-        lib_env = xl.loader_env(self.target, xl.library_dirs(libraries),
-                                wrapper_base_env(self.env))
-        ran = self._host_run(tool_run_program, {
-            "project_dir": str(run_dir),
-            "command": launch.command([str(bin_dir / exe), "--cases", str(case_dir / CASES_ARGUMENT_BASENAME),
-                                       *case_ids]),
-            "env": {**launch.env, **lib_env},
-            "command_log_path": str(command_log),
-            "capture_limit": _FULL_CAPTURE_LIMIT,
-            **attribution,
-        }, rw=[run_dir], ro=[bin_dir, case_dir], roots=self._host_run_roots(tc, libraries, launch))
+        if not remote:
+            for raw_dir in self._run_raw_dirs(refs):
+                run_dir.joinpath(*raw_dir).mkdir(parents=True, exist_ok=True)
+            lib_env = xl.loader_env(self.target, xl.library_dirs(libraries),
+                                    wrapper_base_env(self.env))
+            ran = self._host_run(tool_run_program, {
+                "project_dir": str(run_dir),
+                "command": run_argv(str(bin_dir), str(case_dir)),
+                "env": {**launch.env, **lib_env},
+                "command_log_path": str(command_log),
+                "capture_limit": _FULL_CAPTURE_LIMIT,
+                **attribution,
+            }, rw=[run_dir], ro=[bin_dir, case_dir],
+                roots=self._host_run_roots(tc, libraries, launch))
         commands.append({"tool_name": "run", "command_id": ran.get("command_id"),
                          "case_ids": list(case_ids), "ok": bool(ran.get("ok"))})
         if not ran.get("ok"):
@@ -13314,6 +13336,98 @@ class Conductor:
         return {"stage": "tests", "ok": not unmet, "commands": commands, "tests": rows,
                 "unmet": unmet, "captured": sorted(captured)}
 
+    def _private_suite_site_job(
+            self, refs: NodeRefs, child_arid: str, tc: Mapping[str, str], *, src: Path,
+            work: Path, build_args: Callable[[str, str], list[str]],
+            run_argv: Callable[[str, str], list[str]], launch: Any,
+            command_log: Path, attribution: Mapping[str, str],
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """The two commands of a scoring as one job at this run's remote site (issue #921),
+        which declares `confine`: the build and the run, each under the head
+        `remote_execution.render_site_sandbox_prefix` renders with the binds the local path
+        gives it. `src/`, the staged closure sources and the case files are shipped — no
+        reference value is among them — and `bin/` and `run/` come back to `work`. A third
+        command, not confined, looks at what the run left (`_run_dir_entry_finding`'s rule),
+        at the site because scp copies what a link points to: a link the run makes dangles in
+        its sandbox and resolves outside it, where the unconfined public run of the same source
+        can have left a capture. Returns the build's and the run's results, the run's None when
+        the build failed. A transport failure raises
+        `RemoteExecutionError` (a `RuntimeError`), as for a `Build` there."""
+        from tools.build_runtime import (
+            COMPILE_PROJECT_TIMEOUT_SEC,
+            RUN_PROGRAM_TIMEOUT_SEC,
+            build_command,
+            default_build_jobs,
+        )
+        from tools.remote_execution import (
+            CommandSpec,
+            JobRequest,
+            execute_job,
+            job_dir,
+            render_site_sandbox_prefix,
+        )
+
+        site = self.site
+        jdir = job_dir(site, self.orchestration_id, child_arid)
+        ship = {f"{name}/{path.relative_to(root).as_posix()}": path
+                for name, root in (("src", src), ("build", work / "build"),
+                                   ("cases", work / "cases"))
+                for path in sorted(root.rglob("*")) if path.is_file()}
+        jobs = default_build_jobs()
+
+        def head(cwd: str, *, rw: Sequence[str], ro: Sequence[str]) -> list[str]:
+            return render_site_sandbox_prefix(site, cwd=f"{jdir}/{cwd}",
+                                              rw=[f"{jdir}/{d}" for d in rw],
+                                              ro=[f"{jdir}/{d}" for d in ro])
+
+        def build_argv(base: str) -> list[str]:
+            return build_command(tc["build_system"], None, jobs,
+                                 build_args(f"{base}/build", f"{base}/bin"))
+
+        common = {"command_log_path": command_log, "capture_limit": _FULL_CAPTURE_LIMIT}
+        # Exits 0 when every entry under `$1` is a regular file or a directory, else removes the
+        # others, prints them and exits 1. Removed, so that scp does not follow one: it fails on a
+        # dangling link, which would be recorded as the transport's failure and not the run's.
+        entries = ("sh", "-c",
+                   ('odd=$(find "$1" ! -type f ! -type d -print -exec rm -f {} +); '
+                    '[ -z "$odd" ] || { printf "%s\\n" "$odd"; exit 1; }'), "sh")
+        result = execute_job(JobRequest(
+            site=site, job_dir=jdir, ship=ship,
+            commands=(
+                CommandSpec(
+                    tag="private_build", tool_name="compile_project",
+                    argv=(*head("src", rw=("build", "bin"), ro=("src",)), *build_argv(jdir)),
+                    record_argv=tuple(build_argv(str(work))),
+                    cwd=f"{jdir}/src", record_cwd=str(src), env={},
+                    timeout_sec=COMPILE_PROJECT_TIMEOUT_SEC, **common),
+                CommandSpec(
+                    tag="private_run", tool_name="run_program",
+                    argv=(*head("run", rw=("run",), ro=("bin", "cases")),
+                          *run_argv(f"{jdir}/bin", f"{jdir}/cases")),
+                    record_argv=tuple(run_argv(str(work / "bin"), str(work / "cases"))),
+                    cwd=f"{jdir}/run", record_cwd=str(work / "run"), env=dict(launch.env),
+                    timeout_sec=RUN_PROGRAM_TIMEOUT_SEC, **common),
+                CommandSpec(
+                    tag="private_run_entries", tool_name="run_program",
+                    argv=(*entries, f"{jdir}/run"), record_argv=(*entries, str(work / "run")),
+                    cwd=f"{jdir}/run", record_cwd=str(work / "run"), env={},
+                    timeout_sec=60, **common)),
+            dirs=("bin", "build",
+                  *("/".join(("run", *raw_dir)) for raw_dir in self._run_raw_dirs(refs))),
+            attribution=attribution,
+            # The job script asks for each command's program, which is the head's here: what runs
+            # under it is asked for by name, so that a machine without it is the site's failure.
+            required_programs=(build_compiler(tc), build_argv(jdir)[0], *launch.argv_prefix[:1]),
+        ), local_tmp=work / "site")
+        for name in ("bin", "run"):
+            shutil.move(str(result.collected / name), str(work / name))
+        built, ran, scanned = result.results
+        if scanned is not None and not scanned.get("ok"):
+            ran = {**ran, "ok": False,
+                   "error": f"{RUN_DIR_ENTRY_REFUSED}: neither a regular file nor a directory: "
+                            f"{str(scanned.get('stdout') or '').strip()}"}
+        return built, ran
+
     def calibrate_private_suite(self, refs: NodeRefs, child_arid: str, suite: Any,
                                 private: Any, *, force: bool = False) -> dict[str, Any]:
         """The calibration of `suite` (`private_suite.load`, checked against this node's IR as
@@ -13322,8 +13436,8 @@ class Conductor:
         (`private_suite.calibration_findings`). Deterministic and independent of any candidate
         — the controls are built against the closure a Generate of this node binds now — so it
         is kept under its key (`_private_suite_calibration_inputs`) and a later call with the
-        same key reads the record back unless `force`. A failed calibration is kept as a
-        passing one is: it fails the same way until one of its inputs moves.
+        same key reads a passing record back unless `force`. A failed one is computed again: its
+        cause can be the host's or the site's, which the key does not hold.
 
         A control is laid out at its basenames (`private_suite.place_control`), assembled and
         held to the bundle contract as a leaf's tree is (`assemble_bundle_document`,
@@ -13353,7 +13467,7 @@ class Conductor:
                                               self.target.target_id, key)
         if not force:
             kept = _read_json(path)
-            if isinstance(kept, dict):
+            if isinstance(kept, dict) and kept.get("ok"):
                 return kept
         self._phase_closure_bindings[(refs.node_key, self.PRIVATE_SUITE_PHASE)] = (
             self._bind_closure_sources(refs, self.PRIVATE_SUITE_PHASE, inputs["closure"]))
@@ -13490,7 +13604,7 @@ class Conductor:
 
         A node that declares no suite (`private_suite.declared`) passes with `declared: false`
         and no digest. Otherwise, in order, each a `fail` under its category:
-        `private_suite_unconfined` (the target's runs are not confined here, #788 Q6 a),
+        `private_suite_unconfined` (a scoring cannot run confined at the site, #788 Q6 a),
         `private_suite_invalid` (the suite does not load or check against the certified IR),
         `private_suite_error` (a host precondition of the calibration or the scoring: the
         closure's staging, the runner's render — or, on a node whose runner the leaf writes,

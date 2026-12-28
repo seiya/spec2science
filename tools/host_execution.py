@@ -265,7 +265,8 @@ def launch_shape(profile: Any, site: Any = None, shape: Any = None, *,
     declares one, then its device trace's when it declares one (`launch_argv_prefix`); `trace` is
     the trace's summary half; a sweep shape is launched without the trace, and so is any shape
     when `device_trace` is False (a person's run, `run_configuration`, which certifies nothing
-    and reads no trace). The environment is
+    and reads no trace, and a private suite's scoring, whose public run carries it). The
+    environment is
     the backend's for the shape's threads per rank and, when the shape imposes one, its process
     grid and its thread-block size (issue #512).
 

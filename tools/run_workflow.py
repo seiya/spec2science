@@ -273,7 +273,8 @@ def _sites_rejection(repo_root: Path, target_profile: TargetProfile, until_phase
                 "docs_ref": "docs/RUNBOOK.md#0-1"}
     required = required_site_executables(_host_probe_selection(target_profile),
                                          scheduler=site.scheduler,
-                                         reaches_validate=reaches_validate)
+                                         reaches_validate=reaches_validate,
+                                         confines=site.confine_ro_roots is not None)
     try:
         probe = probe_site(site, required)
     except RemoteExecutionError as exc:
@@ -3198,7 +3199,7 @@ def _run_main(
 
     # The node's private suite (issue #788 §2) and the closure's external libraries (issue
     # #644), decided before anything of the run is written: a suite that cannot be scored on
-    # this target (its runs are not confined here) or does not load refuses the run, and a
+    # this target (a scoring cannot run confined there) or does not load refuses the run, and a
     # node that cannot use a library here ends `library_unavailable`, with no pipeline.
     suite_verdict = _private_suite_verdict(repo_root, spec_ref, target_profile, until_phase,
                                           sites_config)
@@ -4862,9 +4863,9 @@ def _private_suite_verdict(repo_root: Path, spec_ref: str,
     """Whether `spec_ref`'s private verification suite (issue #788 §2,
     `tools/private_suite.py`) can be scored for the run's target, asked before any phase of a
     run that reaches Validate, for a node that declares a suite (`private_suite.declared`):
-    `{"status": "fail", "reason": "private_suite_unconfined", ...}` when the target's runs at
-    its site (`sites_config`, the run's loaded `sites.yaml`, required so that no caller asks
-    at the default local site by omission; None is that default) are not confined
+    `{"status": "fail", "reason": "private_suite_unconfined", ...}` when a scoring at the target's
+    site (`sites_config`, the run's loaded `sites.yaml`, required so that no caller asks
+    at the default local site by omission; None is that default) cannot run confined
     (`workflow_conductor.private_suite_unconfined`), else `private_suite_invalid` when the
     declaration does not load, else None. Confinement is asked first (issue #813): on an
     unconfined target no declaration can be scored, so a load finding would point the

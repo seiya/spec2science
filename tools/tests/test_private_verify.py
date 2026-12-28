@@ -738,6 +738,15 @@ class StartupCheckTests(unittest.TestCase):
                     (directory / cid / name).write_text("x\n")
             self.assertIsNone(verdict(FORTRAN_CPU))
             self.assertIsNone(verdict(FORTRAN_CPU, local_gpu))
+            # A remote site that declares it can confine a run (issue #921): the target passes
+            # the confinement question, and the load is asked next.
+            confining = SitesConfig(
+                sites={LOCAL_SITE: Site(LOCAL_SITE, ("cpu",)),
+                       "far": Site("far", ("cpu", "gpu"), host="h", workdir="/w",
+                                   confine_ro_roots=())},
+                targets={FORTRAN_CPU.target_id: "far", gpu.target_id: "far"})
+            self.assertIsNone(verdict(FORTRAN_CPU, confining))
+            self.assertEqual(verdict(gpu, confining)["reason"], "private_suite_invalid")
             unconfined = ((gpu, local_gpu, "not confined"),
                           (gpu, None, "cannot run"),
                           (gpu, far, "site far"),

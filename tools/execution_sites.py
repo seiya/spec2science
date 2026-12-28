@@ -92,11 +92,13 @@ class SiteLibrary:
 
 _TOP_KEYS = frozenset({"sites_version", "sites", "targets"})
 _REMOTE_REQUIRED = frozenset({"host", "workdir", "executes", "scheduler"})
-_REMOTE_OPTIONAL = frozenset({"scheduler_directives", "queue_timeout_sec", "setup", "libraries"})
+_REMOTE_OPTIONAL = frozenset({"scheduler_directives", "queue_timeout_sec", "setup", "libraries",
+                              "confine"})
 #: The fields that only mean something to a batch scheduler; a `none` site may not carry them.
 _SCHEDULER_ONLY = ("scheduler_directives", "queue_timeout_sec")
 _LOCAL_KEYS = frozenset({"executes", "libraries"})
 _LIBRARY_KEYS = frozenset({"include", "lib"})
+_CONFINE_KEYS = frozenset({"ro_roots"})
 #: An ssh destination the host hands to ssh AND scp unchanged: `[user@]name`, each part a word
 #: that starts with a letter, digit or `_`. `:` and `/` are refused because scp reads
 #: `host:path` at the first `:` and treats a `/` before it as a local path — `scp f 'a/b:/x'` is
@@ -175,6 +177,11 @@ class Site:
     #: `(library_id, SiteLibrary)` for each external library this site has installed, in the
     #: order the file lists them (issue #644). A library the site does not list is absent here.
     libraries: tuple[tuple[str, SiteLibrary], ...] = ()
+    #: A remote site only: the install roots a confined command there is bound read-only beside
+    #: the system directories (`remote_execution.render_site_sandbox_prefix`, issue #921). None
+    #: is a site that does not declare it can confine a command, where no private suite is scored
+    #: (`workflow_conductor.private_suite_unconfined`).
+    confine_ro_roots: tuple[str, ...] | None = None
 
     @property
     def is_local(self) -> bool:
@@ -284,6 +291,25 @@ def _libraries(value: Any, where: str) -> tuple[tuple[str, SiteLibrary], ...]:
     return tuple(out)
 
 
+def _confine(value: Any, where: str) -> tuple[str, ...]:
+    """A remote site's `confine:` mapping, `{ro_roots: [<absolute path>, ...]}`; the list may be
+    empty (a toolchain under the system directories needs no root of its own)."""
+    if not isinstance(value, dict):
+        raise SitesConfigError("sites_config_invalid_field",
+                               f"must be a mapping with `ro_roots`, got {value!r}", where=where)
+    _check_keys(value, _CONFINE_KEYS, frozenset(), where)
+    raw, at = value["ro_roots"], f"{where}.ro_roots"
+    if not isinstance(raw, list):
+        raise SitesConfigError("sites_config_invalid_field",
+                               f"must be a list of absolute paths, got {raw!r}", where=at)
+    roots = tuple(_string(root, f"{at}[{i}]") for i, root in enumerate(raw))
+    for i, root in enumerate(roots):
+        if not root.startswith("/"):
+            raise SitesConfigError("sites_config_invalid_field",
+                                   f"{root!r} must be an absolute path", where=f"{at}[{i}]")
+    return roots
+
+
 def _remote_site(site_id: str, body: dict, where: str) -> Site:
     _check_keys(body, _REMOTE_REQUIRED, _REMOTE_OPTIONAL, where)
     host = _remote_safe(_string(body["host"], f"{where}.host"), f"{where}.host", spaces=False)
@@ -356,7 +382,9 @@ def _remote_site(site_id: str, body: dict, where: str) -> Site:
     return Site(site_id=site_id, executes=executes, host=host, workdir=workdir,
                 scheduler=scheduler, scheduler_directives=directives,
                 queue_timeout_sec=queue_timeout, setup=setup,
-                libraries=_libraries(body.get("libraries"), f"{where}.libraries"))
+                libraries=_libraries(body.get("libraries"), f"{where}.libraries"),
+                confine_ro_roots=(_confine(body["confine"], f"{where}.confine")
+                                  if "confine" in body else None))
 
 
 def _parse(doc: Any, repo_root: Path) -> tuple[dict[str, Site], dict[str, str]]:

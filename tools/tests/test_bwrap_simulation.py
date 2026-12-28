@@ -1588,6 +1588,119 @@ class ClaudeSettingsIsolationTests(unittest.TestCase):
                 self.assertIn(marker, self._request(settings, extra, restricted=False))
 
 
+class SiteRunConfinementTests(unittest.TestCase):
+    """The head a private suite's run is given at a remote site (issue #921,
+    `remote_execution.render_site_sandbox_prefix`) under a REAL bwrap, on a job directory laid
+    out as `Conductor._private_suite_site_job` lays one out."""
+
+    _PROBE = textwrap.dedent("""\
+        import json, os, socket, sys
+        port, read, write = json.loads(sys.argv[1])
+        out = {}
+        for path in read:
+            try:
+                open(path).read()
+                out[path] = "ok"
+            except OSError:
+                out[path] = "refused"
+        for path in write:
+            try:
+                open(path, "w").write("x")
+                out["w " + path] = "ok"
+            except OSError:
+                out["w " + path] = "refused"
+        try:
+            socket.create_connection(("127.0.0.1", port), 5)
+            out["net"] = "ok"
+        except OSError:
+            out["net"] = "refused"
+        out["stores"] = {d: [os.stat(d).st_dev, os.listdir(d)]
+                         for d in ("/dev/shm", "/dev/mqueue")}
+        out["dev"] = os.stat("/dev").st_dev
+        out["tmp"] = os.path.ismount("/tmp")
+        out["ns"] = [os.readlink("/proc/self/ns/" + ns) for ns in ("pid", "ipc")]
+        out["env"] = [os.environ.get("SITE_SETUP"), os.environ.get("TMPDIR")]
+        out["cwd"] = os.getcwd()
+        print(json.dumps(out))
+        """)
+
+    def test_a_run_reaches_its_own_directories_and_nothing_else_of_the_site(self) -> None:
+        import socket
+
+        from tools.execution_sites import Site
+        from tools.remote_execution import render_site_sandbox_prefix
+
+        if not _bwrap_usable():
+            raise AssertionError("bwrap is absent or unprivileged user namespaces are disabled; "
+                                 "see docs/BWRAP_ENABLEMENT.md")
+        with tempfile.TemporaryDirectory() as tmp, socket.create_server(("127.0.0.1", 0)) as srv:
+            root = Path(tmp).resolve()
+            job = root / "jobs" / "o" / "a1"
+            files = {name: root / rel for name, rel in (
+                ("case", "jobs/o/a1/cases/c.json"), ("bin", "jobs/o/a1/bin/x"),
+                ("src", "jobs/o/a1/src/m"), ("job", "jobs/o/a2/run/c.json"),
+                ("checkout", "repo/verification/suite.yaml"), ("tool", "opt/tool/lib"))}
+            for path in files.values():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x")
+            (job / "run").mkdir()
+            site = Site("far", ("cpu",), host="h", workdir=str(root / "jobs"),
+                        confine_ro_roots=(str(root / "opt" / "tool"),))
+            head = render_site_sandbox_prefix(site, cwd=str(job / "run"), rw=[str(job / "run")],
+                                              ro=[str(job / "bin"), str(job / "cases")])
+            own = job / "run" / "own"
+            asked = json.dumps([srv.getsockname()[1], [str(p) for p in files.values()],
+                                [str(own), *(str(files[f]) for f in ("bin", "case", "tool"))]])
+            seen = {}
+            for name, argv in (("free", []), ("confined", head)):
+                done = subprocess.run([*argv, "/usr/bin/python3", "-c", self._PROBE, asked],
+                                      capture_output=True, text=True, check=False,
+                                      cwd=job / "run", env={**os.environ, "SITE_SETUP": "set",
+                                           "TMPDIR": str(root)})
+                self.assertEqual(done.returncode, 0, done.stderr)
+                seen[name] = json.loads(done.stdout)
+            self.assertTrue(own.is_file())
+        reads = {name: {k: seen[name][str(p)] for k, p in files.items()} for name in seen}
+        self.assertEqual(set(reads["free"].values()), {"ok"})
+        self.assertEqual(reads["confined"], {"case": "ok", "bin": "ok", "tool": "ok",
+                                             "src": "refused", "job": "refused",
+                                             "checkout": "refused"})
+        self.assertEqual((seen["free"]["net"], seen["confined"]["net"]), ("ok", "refused"))
+        confined = seen["confined"]
+        self.assertEqual([confined[f"w {p}"] for p in
+                          (own, files["bin"], files["case"], files["tool"])],
+                         ["ok", "refused", "refused", "refused"])
+        self.assertEqual((confined["tmp"], confined["env"], confined["cwd"]),
+                         (True, ["set", "/tmp"], str(job / "run")))
+        # Where an unconfined run could leave a value for this one: another filesystem, empty.
+        for store, (dev, held) in confined["stores"].items():
+            self.assertNotEqual(dev, seen["free"]["stores"][store][0], store)
+            self.assertEqual(held, [], store)
+        # The host's own /dev: a device node in it is the site's (bwrap's `--dev` has none).
+        self.assertEqual(confined["dev"], seen["free"]["dev"])
+        for own_ns, host_ns in zip(confined["ns"], seen["free"]["ns"], strict=True):
+            self.assertNotEqual(own_ns, host_ns)
+
+
+    def test_a_command_ends_with_its_head(self) -> None:
+        """The job script's `timeout` signals the head alone: a command that outlived it would
+        hold the site's device."""
+        import signal
+
+        from tools.execution_sites import Site
+        from tools.remote_execution import render_site_sandbox_prefix
+
+        site = Site("far", ("cpu",), host="h", workdir="/w", confine_ro_roots=())
+        head = render_site_sandbox_prefix(site, cwd="/", rw=[], ro=[])
+        with subprocess.Popen([*head, "/usr/bin/python3", "-c",
+                               "import signal; print('up', flush=True); signal.pause()"],
+                              stdout=subprocess.PIPE, text=True) as proc:
+            self.assertEqual(proc.stdout.readline(), "up\n")
+            proc.send_signal(signal.SIGKILL)
+            # The command holds the pipe's other end: its end of file is the command's end.
+            self.assertEqual(proc.communicate(timeout=20)[0], "")
+
+
 class HostRunConfinementTests(unittest.TestCase):
     """A local `Build` / `Validate.execute` command under a REAL bwrap (issue #764): a reduced
     form of #750's M-X probe, run through `Conductor._host_run` as `Validate.execute` runs a

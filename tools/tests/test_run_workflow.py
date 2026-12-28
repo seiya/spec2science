@@ -11246,6 +11246,28 @@ class ExecutionSiteLaunchTests(unittest.TestCase):
         self.assertIn("any other after them", events[-1]["detail"])
         self.assertEqual(calls, [])
 
+    def test_a_site_that_declares_confine_is_asked_for_the_sandbox(self) -> None:
+        """Issue #921: at a site that runs the job on the login the probe reaches, for a run
+        that reaches Validate, where a private suite is scored."""
+        from tools.remote_execution import SANDBOX_EXECUTABLE
+
+        bare = Path(self._tmp.name) / "bare"
+        bare.mkdir()
+        for tool in ("sh", "uname"):
+            (bare / tool).symlink_to(shutil.which(tool))
+        for confine, until, asked in ((True, "validate", True), (True, "build", False),
+                                      (False, "validate", False)):
+            with self.subTest(confine=confine, until=until):
+                self._remote()
+                if confine:
+                    sites = self.repo_root / "sites.yaml"
+                    sites.write_text(sites.read_text().replace(
+                        "targets:\n", "    confine: {ro_roots: []}\ntargets:\n"))
+                code, events, calls = self._main(until=until, SHIM_SSH_PATH=str(bare))
+                self.assertEqual((code, calls), (2, []))
+                self.assertEqual(events[-1]["reason"], "missing_required_site_tools")
+                self.assertEqual(SANDBOX_EXECUTABLE in events[-1]["missing"], asked)
+
     def test_the_local_site_is_asked_for_what_the_binary_runs_under(self) -> None:
         """Issue #307: when this host executes the run, the program a traced binary runs under
         (the parallel backend's `device_trace`) is asked here at launch — not found after the

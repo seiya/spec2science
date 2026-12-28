@@ -470,3 +470,14 @@ controls:
     - left_upwind/dynamics_advdiff_flux_1d_upwind_center2_model.f90
     fails:
     - pv_negative_flux_pass
+  cuda_cpp:
+  - id: correct
+    sources:
+    - cuda_cpp/correct/bundle.yaml
+    - cuda_cpp/correct/dynamics_advdiff_flux_1d_upwind_center2_model.cu
+  - id: left_upwind
+    sources:
+    - cuda_cpp/left_upwind/bundle.yaml
+    - cuda_cpp/left_upwind/dynamics_advdiff_flux_1d_upwind_center2_model.cu
+    fails:
+    - pv_negative_flux_pass

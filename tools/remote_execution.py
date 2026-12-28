@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The remote executor: runs `Build`'s and `Validate.execute`'s commands at an execution site
-reached over ssh (issues #293, #333).
+"""The remote executor: runs the commands of a `Build`, a `Validate.execute` and a private
+suite's scoring at an execution site reached over ssh (issues #293, #333, #921).
 
 The local path runs each command through the build-runtime library (`tools/build_runtime.py`)
 in this process (`tool_run_program`, `tool_run_quality_checks`), and the library writes one
@@ -123,7 +123,8 @@ been read (a missing output file is lost evidence, refused), so a refused job le
 behind it.
 
 `Build` and `Validate.execute` call `execute_or_adopt_job` (`execute_job` at a `none` site) for
-a target the operator's `sites.yaml` maps to a remote site (`workflow_conductor._build_inproc`, issue #333, and `_execute_inproc`), and the
+a target the operator's `sites.yaml` maps to a remote site (`workflow_conductor._build_inproc`, issue #333, and `_execute_inproc`); a private suite's scoring calls `execute_job` at every site
+(`_private_suite_site_job`, issue #921: it is not adopted). The
 driver calls `probe_site` before a node that will reach `Build` runs — once at launch, and again
 before each dependency member of a `--with-deps` run — so a site that cannot be reached, lacks a
 program the job needs, or cannot hold or run it is refused before that node is billed
@@ -184,7 +185,7 @@ import shutil
 import subprocess
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 import dataclasses
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -200,6 +201,10 @@ TRANSPORT_EXECUTABLES: tuple[str, ...] = ("ssh", "scp")
 #: The programs the job script needs at the site beyond the POSIX utilities; the script checks
 #: for them before it runs anything and fails without writing a status when one is missing.
 REMOTE_EXECUTABLES: tuple[str, ...] = ("timeout",)
+#: The program a confined command runs under at a site (`render_site_sandbox_prefix`).
+SANDBOX_EXECUTABLE = "bwrap"
+#: The system directories a confined command is bound read-only at a site, each when it is there.
+SANDBOX_SYSTEM_DIRS: tuple[str, ...] = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc")
 #: ssh options every transport call carries: never prompt (a prompt would hang a run), and give
 #: up on a host that does not answer.
 SSH_OPTIONS: tuple[str, ...] = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=30")
@@ -378,6 +383,37 @@ def job_dir(site: Site, orchestration_id: str, agent_run_id: str) -> str:
         if not _ELEMENT.fullmatch(str(value)):
             raise ValueError(f"{name} {value!r} is not a single path element")
     return f"{site.workdir.rstrip('/')}/{orchestration_id}/{agent_run_id}"
+
+
+def render_site_sandbox_prefix(site: Site, *, cwd: str, rw: Sequence[str],
+                               ro: Sequence[str]) -> list[str]:
+    """The `bwrap ... --` head a command of a job runs under at `site`, which declares `confine`
+    (issue #921): no network, a pid and an IPC namespace of its own, an empty `/tmp`, the system
+    directories and the site's install roots read-only, then `rw` read-write and `ro` read-only,
+    each at its own remote path, and `cwd` as the working directory. Nothing else of the site is
+    in reach: not a home directory, another job, or the rest of this one.
+
+    Two differences from the head of a command on this host
+    (`orchestration_runtime._render_sandbox_prefix`). The whole `/dev` is bound, because the
+    command may run on a device; access to a device node stays what the user's permissions give.
+    `/dev/shm` and `/dev/mqueue` are empty: an unconfined run of the same binary (the public
+    one) could leave in either what this one may not read. The environment is not cleared: what the site's `setup` lines and
+    its scheduler set is how the command finds its toolchain and its device. `TMPDIR` alone is
+    set, to the sandbox's `/tmp`: a site's own value names a directory that is not bound, where
+    a compiler fails."""
+    head = [SANDBOX_EXECUTABLE, "--die-with-parent", "--new-session", "--unshare-net",
+            "--unshare-pid", "--unshare-ipc", "--proc", "/proc", "--dev-bind", "/dev", "/dev",
+            "--tmpfs", "/dev/shm", "--tmpfs", "/dev/mqueue", "--tmpfs", "/tmp",
+            "--setenv", "TMPDIR", "/tmp"]
+    for path in SANDBOX_SYSTEM_DIRS:
+        head += ["--ro-bind-try", path, path]
+    for path in site.confine_ro_roots:
+        head += ["--ro-bind", path, path]
+    for path in rw:
+        head += ["--bind", path, path]
+    for path in ro:
+        head += ["--ro-bind", path, path]
+    return [*head, "--chdir", cwd, "--"]
 
 
 def _relative(path: str, what: str) -> str:
