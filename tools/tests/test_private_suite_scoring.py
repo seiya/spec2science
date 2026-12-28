@@ -372,7 +372,7 @@ class RemoteScoreTests(ScoreTests):
         self.addCleanup(env.stop)
 
     def job(self) -> str:
-        return f"{self.h.workdir}/o/a1.work"
+        return f"{self.h.workdir}/o/a1"
 
     def heads(self) -> list[list[str]]:
         return [call[1:] for call in self.h.calls() if call[0] == "bwrap"]
@@ -443,20 +443,23 @@ class RemoteScoreTests(ScoreTests):
 
     def test_the_run_has_the_targets_launch_without_its_device_trace(self) -> None:
         """The launch environment configures the binary (a device target's block size is in it);
-        the build compiler is asked for before the head runs, so its absence is the site's
-        failure and not a control's."""
+        the build compiler, the build tool and the launcher are asked for before the head runs,
+        so the absence of one is the site's failure and not a control's."""
+        import dataclasses
+
         from tools import host_execution
 
-        env = host_execution.launch_shape(FORTRAN_CPU, self.site).env
+        launch = dataclasses.replace(host_execution.launch_shape(FORTRAN_CPU, self.site),
+                                     argv_prefix=("env",))
+        env = launch.env
         self.assertTrue(env)
         with mock.patch("tools.remote_execution.execute_job", wraps=rx.execute_job) as job, \
-                mock.patch("tools.host_execution.launch_shape",
-                           wraps=host_execution.launch_shape) as shape:
-            self.score()
+                mock.patch("tools.host_execution.launch_shape", return_value=launch) as shape:
+            self.assertTrue(self.score()["ok"])
         request = job.call_args.args[0]
         self.assertEqual([dict(c.env) for c in request.commands], [{}, dict(env), {}])
         self.assertEqual(request.required_programs, (wc.build_compiler(
-            self.conductor._read_toolchain(self.refs)), "make"))
+            self.conductor._read_toolchain(self.refs)), "make", "env"))
         self.assertIs(shape.call_args.kwargs["device_trace"], False)
 
     #: A closure that declares a library is built and run at the local site only.
@@ -578,6 +581,9 @@ class CalibrateTests(_Calibrating):
         self.assertFalse(record["ok"])
         self.assertEqual(record["findings"], [
             "control 'short' passes the private tests ['p_u'], which it must fail"])
+        # Not read back: a failure's cause can be the host's, which the key does not hold.
+        self.calibrate()
+        self.assertEqual(len(self.builds), 4)
 
     def test_a_correct_control_that_fails_is_not_calibrated(self) -> None:
         self.write_suite(controls={"correct": _SHORT, "short": _SHORT})
@@ -679,7 +685,7 @@ class CalibrateTests(_Calibrating):
         self.assertEqual(record["controls"][1]["stage"], "assemble")
         self.assertIn("share a basename", record["controls"][1]["findings"])
 
-    def test_a_kept_calibration_is_read_back_until_an_input_moves(self) -> None:
+    def test_a_passing_calibration_is_read_back_until_an_input_moves(self) -> None:
         directory = self.write_suite()
         first = self.calibrate()
         self.assertEqual(len(self.builds), 2)

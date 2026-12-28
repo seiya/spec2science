@@ -4404,8 +4404,8 @@ def private_suite_unconfined(target: Any, site: Any) -> str | None:
     except LaunchUnavailable as exc:
         return f"this host cannot run target {target.target_id}'s binaries: {exc}"
     if launch.platform_probe is not None:
-        return (f"the {target.hardware_class} class's runs are not confined: no head "
-                f"binds a device node")
+        return (f"the {target.hardware_class} class's runs are not confined here: the "
+                f"local head binds no device node")
     return None
 
 
@@ -12542,9 +12542,9 @@ class Conductor:
         reference data, the `spec`, State; issue #764 §3.3). With only the call's own
         directories bound, none of them is in its mount namespace.
 
-        `confined=False` is the device class's (`LaunchShape.platform_probe`): a head binds no
-        device node, and which nodes to bind is undecided, as for a wrapper run; the call runs
-        as before, under the host's environment.
+        `confined=False` is the device class's (`LaunchShape.platform_probe`): this head binds no
+        device node, as a wrapper run's does not (a remote scoring's binds the whole `/dev`, issue
+        #921); the call runs as before, under the host's environment.
 
         `judged` (a run whose directory a host reader opens next — every call but a build):
         after a confined call returns, an entry of an `rw` directory that is neither a regular
@@ -13368,8 +13368,7 @@ class Conductor:
         )
 
         site = self.site
-        # One directory per scoring: a calibration runs one for each control under one id.
-        jdir = job_dir(site, self.orchestration_id, f"{child_arid}.{work.name}")
+        jdir = job_dir(site, self.orchestration_id, child_arid)
         ship = {f"{name}/{path.relative_to(root).as_posix()}": path
                 for name, root in (("src", src), ("build", work / "build"),
                                    ("cases", work / "cases"))
@@ -13390,8 +13389,8 @@ class Conductor:
         # others, prints them and exits 1. Removed, so that scp does not follow one: it fails on a
         # dangling link, which would be recorded as the transport's failure and not the run's.
         entries = ("sh", "-c",
-                   'odd=$(find "$1" ! -type f ! -type d -print -exec rm -f {} +); '
-                   '[ -z "$odd" ] || { printf "%s\\n" "$odd"; exit 1; }', "sh")
+                   ('odd=$(find "$1" ! -type f ! -type d -print -exec rm -f {} +); '
+                    '[ -z "$odd" ] || { printf "%s\\n" "$odd"; exit 1; }'), "sh")
         result = execute_job(JobRequest(
             site=site, job_dir=jdir, ship=ship,
             commands=(
@@ -13437,8 +13436,8 @@ class Conductor:
         (`private_suite.calibration_findings`). Deterministic and independent of any candidate
         — the controls are built against the closure a Generate of this node binds now — so it
         is kept under its key (`_private_suite_calibration_inputs`) and a later call with the
-        same key reads the record back unless `force`. A failed calibration is kept as a
-        passing one is: it fails the same way until one of its inputs moves.
+        same key reads a passing record back unless `force`. A failed one is computed again: its
+        cause can be the host's or the site's, which the key does not hold.
 
         A control is laid out at its basenames (`private_suite.place_control`), assembled and
         held to the bundle contract as a leaf's tree is (`assemble_bundle_document`,
@@ -13468,7 +13467,7 @@ class Conductor:
                                               self.target.target_id, key)
         if not force:
             kept = _read_json(path)
-            if isinstance(kept, dict):
+            if isinstance(kept, dict) and kept.get("ok"):
                 return kept
         self._phase_closure_bindings[(refs.node_key, self.PRIVATE_SUITE_PHASE)] = (
             self._bind_closure_sources(refs, self.PRIVATE_SUITE_PHASE, inputs["closure"]))

@@ -10,10 +10,9 @@ Generate of the node binds now and scored on the suite's cases
 (`Conductor.calibrate_private_suite`). No candidate, no Build and no LLM are involved.
 
 The calibration is kept under its key in `workspace/private_suites/`; a second call with the
-same inputs prints the kept record unless `--force`. The key holds what the outcome is
-computed from, not the state of the host or of the site: a calibration that failed for a cause
-outside it (a broken compiler install, a sandbox that would not start) is read back as well until
-`--force`.
+same inputs prints the kept record when it passed, unless `--force`, and computes a failed one
+again. The key holds what the outcome is computed from, not the state of the host or of the site:
+after a change there, `--force` is what asks a passing one again.
 
 One JSON line is printed: the record's summary — `status` `calibrated` or `not_calibrated`,
 `kept` (true when the record was read back rather than computed by this call) and
