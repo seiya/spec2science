@@ -2,7 +2,7 @@
   "bundle_schema_version": "2.0.0",
   "optimization_unit": {
     "members": [
-      "component/dense_solve_lu@0.1.0"
+      "component/dense_solve_lu@0.1.1"
     ]
   },
   "files": [
@@ -10,7 +10,7 @@
       "logical_path": "dense_solve_lu_model.f90",
       "role": "model",
       "language": "fortran",
-      "member_node_key": "component/dense_solve_lu@0.1.0",
+      "member_node_key": "component/dense_solve_lu@0.1.1",
       "modules": [
         "dense_solve_lu_model"
       ],
@@ -21,7 +21,7 @@
     {
       "symbol": "dense_solve_lu__solve",
       "kind": "operation",
-      "node_key": "component/dense_solve_lu@0.1.0",
+      "node_key": "component/dense_solve_lu@0.1.1",
       "defined_in": "dense_solve_lu_model.f90",
       "module": "dense_solve_lu_model"
     }

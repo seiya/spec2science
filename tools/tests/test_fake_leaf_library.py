@@ -20,8 +20,8 @@ from tools.tests import fake_leaf
 HARNESS = "infrastructure/infra/harness/harness_fortran_cpu"
 HARNESS_SAFE = "infrastructure__harness_fortran_cpu__0.11.0"
 DSL = "component/numerics/linear_algebra/dense_solve_lu"
-DSL_KEY = "component/dense_solve_lu@0.1.0"
-DSL_SAFE = "component__dense_solve_lu__0.1.0"
+DSL_KEY = "component/dense_solve_lu@0.1.1"
+DSL_SAFE = "component__dense_solve_lu__0.1.1"
 #: The library the host's distribution installs: the file its link name points at, which the
 #: rows copy into a site directory of their own.
 _LAPACK = Path("/usr/lib/x86_64-linux-gnu/liblapack.so.3")

@@ -2,15 +2,15 @@
 
 ## 0. Meta information
 - `test_profile_id`: `dense_solve_lu_l0`
-- `test_profile_version`: `0.1.0`
+- `test_profile_version`: `0.2.0`
 - `status`: `draft`
 - `spec_ref.spec_kind`: `component`
 - `spec_ref.spec_id`: `dense_solve_lu`
-- `spec_ref.spec_version`: `0.1.0`
+- `spec_ref.spec_version`: `0.1.1`
 - `spec_ref.controlled_spec_path`: `spec/component/numerics/linear_algebra/dense_solve_lu/controlled_spec.md`
 
 ## 1. Test purpose
-This suite verifies the published `operation` `dense_solve_lu__solve` at `L0`: the solution of small systems against the solution each case declares, the smallest valid order, a system whose leading diagonal element is zero, a family of well-conditioned systems at three orders against its closed-form solution, the refusal of an invalid order at its boundary, and the refusal of a matrix the factorization finds singular.
+This suite verifies the published `operation` `dense_solve_lu__solve` at `L0`: the solution of small systems against the solution each case declares, the smallest valid order, a system whose leading diagonal element is zero, a system whose elements are very small, a family of well-conditioned systems at three orders against its closed-form solution, the refusal of an invalid order at its boundary, and the refusal of a matrix the factorization finds singular.
 
 The transformations of `docs/TESTS.md` §Symmetry pairs are transformations of a grid, and the system has none: no translation, axis exchange or mirror is defined (Controlled Spec §3), so the suite carries no symmetry pair. The system's own transformations are the exchange of two equations, the exchange of two unknowns and the scaling of an equation. None is judged as a pair: every element of the solution of each small system is pinned by the solution the case declares, so a pair would judge nothing those judgments do not. The equations of `l0_base3` in another order are carried as a declared-solution case of their own, `l0_base3_rowperm`, because that order is the one the factorization cannot start without an interchange.
 
@@ -23,6 +23,7 @@ The comparison with theory is the declared and closed-form solutions of §5. The
   - `l0_n1`: `n=1`, `a = [[4]]`, `b = [2]`, `expected.x = [0.5]`, the smallest valid order: a guard written `n<=1` refuses it.
   - `l0_base3`: `n=3`, `a = [[4, 1, 2], [0, 5, 3], [2, 1, 6]]`, `b = [8, -1, 18]`, `expected.x = [1, -2, 3]`. The matrix is not symmetric and the three solution elements are pairwise distinct, so a transposed matrix or two exchanged unknowns give another `x`.
   - `l0_base3_rowperm`: the equations of `l0_base3` in the order 2, 3, 1: `n=3`, `a = [[0, 5, 3], [2, 1, 6], [4, 1, 2]]`, `b = [-1, 18, 8]`, `expected.x = [1, -2, 3]`. Its leading diagonal element is `0`, so an elimination without row interchanges divides by zero at its first step.
+  - `l0_base3_small`: `a` and `b` of `l0_base3`, every element multiplied by the declared input `scale = 8.673617379884035e-19`, which is `2^-60`, and the same `expected.x = [1, -2, 3]`. The factor is a power of two, so every element is represented exactly. The matrix is as far from singular as that of `l0_base3`.
 - The family cases `l0_circulant_n8`, `l0_circulant_n32` and `l0_circulant_n128` use `n=8`, `n=32` and `n=128`. With `m(i, j) = (j - i) mod n`, the residue in `0..n-1`, the matrix is `a(i, j) = n * delta(i, j) + m(i, j) / n`, where `delta(i, j)` is `1` when `i = j` and `0` otherwise, and every element of `b` is `n + (n - 1) / 2`. Every row of the matrix sums to that value, so the solution is `x(i) = 1` for every `i`. Each order is a power of two, so every element of `a` and `b` is represented exactly. The matrix is strictly diagonally dominant: its condition number in the maximum norm is below `3` at every order. Every column of the matrix sums to the same value as every row, so the family does not separate a transposed matrix; the declared-solution cases do.
 - The abnormal cases each meet one refusal of the Controlled Spec §4 alone.
   - `l0_n0`: `n=0`, the invalid order at its boundary. Its state has no cell.
@@ -58,7 +59,7 @@ The predicate grammar holds no product of a matrix and a vector, so the residual
   - `operation_id`: `dense_solve_lu__solve`
   - `expected_outcome`: `pass`
   - `quantities`: `solved`, `solution_error`
-  - `judgment`: on `l0_n1`, `l0_base3` and `l0_base3_rowperm`, after the call, `solved == 1` and `solution_error <= 1.0e-12`. The bound is a round-off bound: the three matrices have condition numbers below `4` in the maximum norm, and a conforming kernel gives a `solution_error` of at most a few units of round-off (measured `0` on the three cases against LAPACK 3.10, with a hand-written kernel of the Controlled Spec §3). Measured with that kernel on `l0_base3`: a kernel that hands the library the transposed matrix gives `0.35`; one that keeps the copy of the matrix in storage with one row more than the leading dimension it passes gives `3.2`. `l0_n1` separates neither: a matrix of one element is its own transpose, and one element is addressed alike at any leading dimension. A kernel that hands the library `a` and `b` in place of copies gives `1.5` on `l0_n1`, the change of `b`. The cross-target judgment is applied: `cross_target_state_agreement` over `x` is `<= 1e-12`.
+  - `judgment`: on `l0_n1`, `l0_base3`, `l0_base3_rowperm` and `l0_base3_small`, after the call, `solved == 1` and `solution_error <= 1.0e-12`. The bound is a round-off bound: the four matrices have condition numbers below `4` in the maximum norm, and a conforming kernel gives a `solution_error` of at most a few units of round-off (measured `0` on the four cases against LAPACK 3.10, with a hand-written kernel of the Controlled Spec §3). Measured with that kernel on `l0_base3`: a kernel that hands the library the transposed matrix gives `0.35`; one that keeps the copy of the matrix in storage with one row more than the leading dimension it passes gives `3.2`. `l0_n1` separates neither: a matrix of one element is its own transpose, and one element is addressed alike at any leading dimension. A kernel that hands the library `a` and `b` in place of copies gives `1.5` on `l0_n1`, the change of `b`. A kernel that refuses a pivot below `1e-12` reports `solved == 0` on `l0_base3_small` and passes every other test. The cross-target judgment is applied: `cross_target_state_agreement` over `x` is `<= 1e-12`.
 - `test_id`: `l0_circulant_family_pass`
   - `level`: `L0`
   - `operation_id`: `dense_solve_lu__solve`

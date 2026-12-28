@@ -24,7 +24,9 @@
 #   call interval (base `restart_points.every` 62 — `history.every` 62 before issue #644 P4b —,
 #   K = 62), caught/missed recorded per mutant.
 # The counts of committed steps below (1745, 1756) are those of `tests.md` 0.1.0 to 0.3.0; the case
-# `swr_rot_n016_k1_shared` of 0.4.0 adds 46 to each (1791, 1802), which keeps their parity.
+# `swr_rot_n016_k1_shared` of 0.4.0 adds 46 to each and the two prime cases of 0.5.0 add 258 (2049,
+# 2060), which keeps their parity. They hold for the member this bench links (0.5.1); with a member
+# that checks its step's result (issue #904) each is one less, of the other parity.
 
 rot-step-counter:
   title: >-

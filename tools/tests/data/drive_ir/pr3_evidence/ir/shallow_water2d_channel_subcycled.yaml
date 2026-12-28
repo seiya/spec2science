@@ -1694,7 +1694,7 @@ dependency:
   node_key: problem/shallow_water2d_channel_subcycled@0.1.1
   direct_deps:
   - kind: problem
-    node_key: problem/shallow_water2d_channel@0.4.4
+    node_key: problem/shallow_water2d_channel@0.4.5
     operations:
     - shallow_water2d_channel__init
     - shallow_water2d_channel__step

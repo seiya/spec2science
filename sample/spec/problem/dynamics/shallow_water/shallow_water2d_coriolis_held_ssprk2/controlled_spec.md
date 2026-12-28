@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `shallow_water2d_coriolis_held_ssprk2`
-- `spec_version`: `0.1.0`
+- `spec_version`: `0.1.1`
 - `status`: `controlled_draft`
 - `spec_kind`: `problem`
 - `domain`: `dynamics`
@@ -255,7 +255,7 @@ The physics revision this method solves is recorded by the host as well: the pin
 The reference basis is that of the member (Williamson et al. 1992, Audusse et al. 2004, LeVeque 2002, Toro 2009). The coupling by a tendency held over an exchange interval is the form an atmospheric model gives a physics process called at its own interval (the SCALE Project's assemblies, issue #716).
 
 ## 9. tests reference
-The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_ssprk2/tests.md`, with `test_profile_version` of `0.1.0`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d_coriolis/r1/tests.md`.
+The corresponding `tests.md` is `spec/problem/dynamics/shallow_water/shallow_water2d_coriolis_held_ssprk2/tests.md`, with `test_profile_version` of `0.2.0`. The experiments and comparisons every method of the revision shares are the revision's `tests.md`, `spec/physics/dynamics/shallow_water/shallow_water2d_coriolis/r1/tests.md`.
 
 ## 10. AD preparation information
 `ad_readiness.enabled` is `false`. The member's step is differentiable under the member's §10, and the held tendency is linear in the state; the exchange rule is an integer branch on inputs, not on the state. AD of an assembled model is not prepared in this version.

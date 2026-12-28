@@ -2,7 +2,7 @@
 
 ## 0. Meta information
 - `spec_id`: `dense_solve_lu`
-- `spec_version`: `0.1.0`
+- `spec_version`: `0.1.1`
 - `status`: `controlled_draft`
 - `spec_kind`: `component`
 - `domain`: `numerics`
@@ -115,7 +115,7 @@ Forbid factorizing or solving the system in the `component`'s own source: the fa
 Require recording the adoption result in `component_catalog.yaml` and, by the host, in the adopting `spec`'s `<ir_ref>/dependency_graph.json` (`all_nodes`, at the resolved `version`). The order, the matrix, the right-hand side and the declared solution of each case of the suite fall into the `case` section of `spec.ir.yaml`. The basis of §2 and §3 is the description of the routine `DGESV` in the LAPACK Users' Guide (third edition, SIAM, 1999); the suite is measured against LAPACK 3.10.
 
 ## 8. tests reference
-The corresponding `tests.md` is `spec/component/numerics/linear_algebra/dense_solve_lu/tests.md`, with `test_profile_version` of `0.1.0`.
+The corresponding `tests.md` is `spec/component/numerics/linear_algebra/dense_solve_lu/tests.md`, with `test_profile_version` of `0.2.0`.
 
 ## 9. AD preparation information
 `ad_readiness.enabled` is `true`. The library call is a gradient-excluded operation: its derivative is not obtained from the library's source, and is defined by the solve with the transposed matrix. The selection of the pivot row and the two refusals of §4 are made explicit as non-differentiable operations.

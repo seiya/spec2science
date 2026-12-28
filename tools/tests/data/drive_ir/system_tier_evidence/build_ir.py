@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the hand-authored IR of `problem/shallow_water2d_rotating@0.1.6` (system tier PR-S2;
+"""Builds the hand-authored IR of `problem/shallow_water2d_rotating@0.1.7` (system tier PR-S2;
 the restart case of issue #632 P2; the restart points of issue #644 P4b; the member and the cases of
 the shared experiments of physics `shallow_water2d_coriolis` r1) from `tests.md` of that node: the cases (§2-§4), the judged
 quantities (§5) and the tests (§6), transcribed by hand into a generator so that the
@@ -30,12 +30,12 @@ HERE = Path(__file__).resolve().parent
 MEMBER_IR = HERE.parent / "pr3_evidence" / "ir" / "shallow_water2d_rusanov_p0_ssprk2.yaml"
 TRANSCRIPTION = HERE.parent / "pr3_evidence" / "ir" / "shallow_water2d_rotating.yaml"
 SID = "shallow_water2d_rotating"
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 NODE_KEY = f"problem/{SID}@{VERSION}"
 SPEC_DIR = f"spec/problem/dynamics/shallow_water/{SID}"
 CORIOLIS = "dynamics_shallow_water_source_2d_coriolis"
 RK4 = "dynamics_shallow_water_time_update_2d_rk4"
-TEST_PROFILE = ("shallow_water2d_rotating_baseline", "0.4.2")
+TEST_PROFILE = ("shallow_water2d_rotating_baseline", "0.5.0")
 
 # ---------------------------------------------------------------------------------------------
 # closed forms (tests.md §2)
@@ -175,13 +175,13 @@ def axis_exchange(ini: dict[str, Any], r: dict[str, Any]) -> tuple[dict, dict]:
 def translate(ini: dict[str, Any], r: dict[str, Any], sx: float, sy: float) -> tuple[dict, dict]:
     """Every field moved by (sx L_x, sy L_y): each x phase + sx, each y phase + sy."""
     i = dict(ini)
-    i.update(eta_phase_x=round((ini["eta_phase_x"] + sx) % 1, 12),
-             mom_phase_x=round((ini["mom_phase_x"] + sx) % 1, 12),
-             eta_phase_y=round((ini["eta_phase_y"] + sy) % 1, 12),
-             mom_phase_y=round((ini["mom_phase_y"] + sy) % 1, 12))
+    i.update(eta_phase_x=round((ini["eta_phase_x"] + sx) % 1, 16),
+             mom_phase_x=round((ini["mom_phase_x"] + sx) % 1, 16),
+             eta_phase_y=round((ini["eta_phase_y"] + sy) % 1, 16),
+             mom_phase_y=round((ini["mom_phase_y"] + sy) % 1, 16))
     q = dict(r)
-    q.update(f_phase_x=round((r["f_phase_x"] + sx) % 1, 12),
-             f_phase_y=round((r["f_phase_y"] + sy) % 1, 12))
+    q.update(f_phase_x=round((r["f_phase_x"] + sx) % 1, 16),
+             f_phase_y=round((r["f_phase_y"] + sy) % 1, 16))
     return i, q
 
 
@@ -214,6 +214,12 @@ def cases(member_ir: dict[str, Any]) -> list[dict[str, Any]]:
                         state=SHEAR, rotation=q))
     i, q = translate(SHEAR_BASE, SHEAR_ROT, 0.25, 0.125)
     out.append(case("swr_shear_n064_shift", nx=64, ny=64, every=20, initial=i, state=SHEAR,
+                    rotation=q))
+    # the translation pair on prime extents (tests.md 2-14)
+    i, q = translate(SHEAR_BASE, SHEAR_ROT, 10 / 47, 9 / 43)
+    out.append(case("swr_shear_n064_prime", nx=47, ny=43, every=20, initial=SHEAR_BASE,
+                    state=SHEAR, rotation=SHEAR_ROT))
+    out.append(case("swr_shear_n064_primeshift", nx=47, ny=43, every=20, initial=i, state=SHEAR,
                     rotation=q))
     out.append(case("swr_shear_n064_rect", nx=64, ny=48, L_y=0.5, every=20, initial=SHEAR_BASE,
                     state=SHEAR, rotation=SHEAR_ROT))
@@ -286,6 +292,7 @@ REFINE = ("swr_shear_n032", "swr_shear_n064", "swr_shear_n128", "swr_shear_n256"
 ORDER_CASES = ("swr_shear_n064", "swr_shear_n064_rect", "swr_shear_n064_shared")
 PAIRS = {"axis_exchange": "swr_shear_n064_axis", "mirror_x": "swr_shear_n064_xmir",
          "mirror_y": "swr_shear_n064_ymir", "translation": "swr_shear_n064_shift"}
+PRIME_PAIR = ("swr_shear_n064_prime", "swr_shear_n064_primeshift")
 SHEAR_ALL = (*REFINE, "swr_shear_n064_axis", "swr_shear_n064_rect", "swr_shear_n064_shared",
              "swr_shear_n064_shift", "swr_shear_n064_xmir", "swr_shear_n064_ymir")
 OFF_CONE = ("swr_off_cone_n064", "swr_off_cone_n064_twin")
@@ -502,14 +509,19 @@ def tests_and_predicates(case_set: list[dict[str, Any]]) -> tuple[list, list]:
           "mirror_y": {"h": "flip(bh, 1)", "hu": "flip(bu, 1)", "hv": "-flip(bv, 1)"},
           "translation": {"h": "roll(bh, 16, 8)", "hu": "roll(bu, 16, 8)",
                           "hv": "roll(bv, 16, 8)"}}
+    tf_prime = {"h": "roll(bh, 10, 9)", "hu": "roll(bu, 10, 9)", "hv": "roll(bv, 10, 9)"}
     for pair, cid in PAIRS.items():
-        t = _T(tests, preds, f"l3_{pair}_pair", "pass", ("swr_shear_n064", cid))
-        bind = {"bh": "at('swr_shear_n064').final.h", "bu": "at('swr_shear_n064').final.hu",
-                "bv": "at('swr_shear_n064').final.hv"}
-        for v in VARS:
-            norm = "norm2(bh)" if v == "h" else "max(norm2(bu), norm2(bv))"
-            t.add(f"errors.{pair}.{v}_l2_rel", f"norm2(final.{v} - {tf[pair][v]}) / {norm}",
-                  "le", 2.0e-11, case=cid, bind=bind)
+        judged = [("swr_shear_n064", cid, tf[pair])]
+        if pair == "translation":
+            judged.append((*PRIME_PAIR, tf_prime))
+        t = _T(tests, preds, f"l3_{pair}_pair", "pass", [c for p in judged for c in p[:2]])
+        for base_id, moved_id, form in judged:
+            bind = {"bh": f"at('{base_id}').final.h", "bu": f"at('{base_id}').final.hu",
+                    "bv": f"at('{base_id}').final.hv"}
+            for v in VARS:
+                norm = "norm2(bh)" if v == "h" else "max(norm2(bu), norm2(bv))"
+                t.add(f"errors.{pair}.{v}_l2_rel", f"norm2(final.{v} - {form[v]}) / {norm}",
+                      "le", 2.0e-11, case=moved_id, bind=bind)
         t.mass()
         t.common()
 
@@ -592,7 +604,7 @@ def skeleton(member_ir: dict[str, Any]) -> dict[str, Any]:
     ir["dependency"] = {
         "node_key": NODE_KEY,
         "direct_deps": [
-            {"kind": "problem", "node_key": "problem/shallow_water2d_rusanov_p0_ssprk2@0.1.3",
+            {"kind": "problem", "node_key": "problem/shallow_water2d_rusanov_p0_ssprk2@0.1.4",
              "operations": ["shallow_water2d_rusanov_p0_ssprk2__step"]},
             {"kind": "component", "node_key": f"component/{CORIOLIS}@0.2.0",
              "operations": [f"{CORIOLIS}__apply"]},
