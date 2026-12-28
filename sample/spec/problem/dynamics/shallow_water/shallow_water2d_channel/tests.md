@@ -49,7 +49,7 @@ The error against the reference at $t_{end}$ is dominated by the spatial discret
 
 ### 2-9. The refusal cases and the repeated case
 ### 2-9-1. The refusal cases
-A refusal of the Controlled Spec §6 writes `init_ok` as `false`. The driver then runs no step and still takes both captures, with `h`, `hu`, `hv`, `dt` and `n_step_plan` as `__init` left them, so the judgment of 6-17 is the flag alone. Each of the seven cases of 4-3 carries one invalid input and is otherwise valid: `flow_profile_id=0`, `along_axis=0`, `ng=1`, `zonal_sign=0`, `Omega=0.0`, `theta0=0.0`, and `L_y=1.2e7`, outside the width bound of the Controlled Spec §6, whose depth is negative at the wall.
+A refusal of the Controlled Spec §6 writes `init_ok` as `false`. The driver then runs no step and still takes both captures, with `h`, `hu`, `hv`, `dt` and `n_step_plan` as `__init` left them, so the judgment of 6-17 is the flag alone. Each of the seven cases of 4-3 carries one invalid input and is otherwise valid: `flow_profile_id=0`, `along_axis=0`, `ng=1`, `zonal_sign=0`, `Omega=0.0`, `theta0=0.0`, and `L_y=1.2e7`, whose depth is negative in the cells next to the wall $y=L_y$ (`-438.6` (`m`) in the last row).
 
 ### 2-9-2. The `false` result of the step
 `chan_dry_n032_dts800` carries `dt_scale=8.00`, so the §3 procedure gives $\mathrm{n\_step}=56$ and $dt=1542.86$ (`s`), and the stability index of the initial state is `3.54`. The run is unstable until a stage depth reaches $h\le0$. Measured at `dt_scale` `3`, `4`, `5` and `6` the run completes every step, and at `8` the step returns `false` after `11` committed steps; the last committed state differs from the initial one by `542.2` (`m`) in `h`. The step at which the result comes is a property of the build and is not judged; 6-18 judges the result and that the state moved. A step that returns `false` above a stability index of `1` only after the first step of a run gives both, so it is not seen.
@@ -793,7 +793,7 @@ In every test, a judgment this section does not name as applied is not applied, 
 
 ### 6-17. `l0_init_refusal_xfail`
 - `level`: `L0`
-- `objective`: confirm that `shallow_water2d_channel__init` refuses each invalid input of the Controlled Spec §6: `flow_profile_id`, `along_axis`, `ng`, `zonal_sign`, `Omega`, `theta0` and a channel outside the depth bound (expected failure, 2-9-1).
+- `objective`: confirm that `shallow_water2d_channel__init` refuses each invalid input of the Controlled Spec §6: `flow_profile_id`, `along_axis`, `ng`, `zonal_sign`, `Omega`, `theta0` and a depth at or below zero in a cell (expected failure, 2-9-1).
 - target cases:
   - `chan_tc2_ref_n032_dts100_badprofile`
   - `chan_tc2_ref_n032_dts100_badaxis`
