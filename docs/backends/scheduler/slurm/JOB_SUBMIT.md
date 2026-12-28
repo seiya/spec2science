@@ -210,8 +210,8 @@ must serve launcher targets of different shapes.
   `spec2science-<agent_run_id>.restart`) and remove its `site job record` (§3): a cancelled job
   whose record stays is adopted by the next `--resume`, which is refused, and only the resume
   after it submits a job of its own. A private suite's scoring has no record and is not adopted
-  (`docs/ORCHESTRATION.md` §Execution sites); its name is `spec2science-<agent_run_id>.<name>`,
-  `<name>` a control's id or `private_verify`.
+  (`docs/ORCHESTRATION.md` §Execution sites); its name is `spec2science-<agent_run_id>`,
+  the id of a calibration being `calibrate_<hex>`.
 
 ## 3. What it does not do
 
