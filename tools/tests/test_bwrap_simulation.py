@@ -1614,7 +1614,8 @@ class SiteRunConfinementTests(unittest.TestCase):
             out["net"] = "ok"
         except OSError:
             out["net"] = "refused"
-        out["shm"] = os.listdir("/dev/shm")
+        out["stores"] = {d: [os.stat(d).st_dev, os.listdir(d)]
+                         for d in ("/dev/shm", "/dev/mqueue")}
         out["dev"] = os.stat("/dev").st_dev
         out["tmp"] = os.path.ismount("/tmp")
         out["ns"] = [os.readlink("/proc/self/ns/" + ns) for ns in ("pid", "ipc")]
@@ -1667,12 +1668,35 @@ class SiteRunConfinementTests(unittest.TestCase):
         confined = seen["confined"]
         self.assertEqual([confined[f"w {p}"] for p in (own, files["bin"], files["case"])],
                          ["ok", "refused", "refused"])
-        self.assertEqual((confined["shm"], confined["tmp"], confined["env"], confined["cwd"]),
-                         ([], True, "set", str(job / "run")))
+        self.assertEqual((confined["tmp"], confined["env"], confined["cwd"]),
+                         (True, "set", str(job / "run")))
+        # Where an unconfined run could leave a value for this one: another filesystem, empty.
+        for store, (dev, held) in confined["stores"].items():
+            self.assertNotEqual(dev, seen["free"]["stores"][store][0], store)
+            self.assertEqual(held, [], store)
         # The host's own /dev: a device node in it is the site's (bwrap's `--dev` has none).
         self.assertEqual(confined["dev"], seen["free"]["dev"])
         for own_ns, host_ns in zip(confined["ns"], seen["free"]["ns"], strict=True):
             self.assertNotEqual(own_ns, host_ns)
+
+
+    def test_a_command_ends_with_its_head(self) -> None:
+        """The job script's `timeout` signals the head alone: a command that outlived it would
+        hold the site's device."""
+        import signal
+
+        from tools.execution_sites import Site
+        from tools.remote_execution import render_site_sandbox_prefix
+
+        site = Site("far", ("cpu",), host="h", workdir="/w", confine_ro_roots=())
+        head = render_site_sandbox_prefix(site, cwd="/", rw=[], ro=[])
+        with subprocess.Popen([*head, "/usr/bin/python3", "-c",
+                               "import signal; print('up', flush=True); signal.pause()"],
+                              stdout=subprocess.PIPE, text=True) as proc:
+            self.assertEqual(proc.stdout.readline(), "up\n")
+            proc.send_signal(signal.SIGKILL)
+            # The command holds the pipe's other end: its end of file is the command's end.
+            self.assertEqual(proc.communicate(timeout=20)[0], "")
 
 
 class HostRunConfinementTests(unittest.TestCase):

@@ -328,6 +328,8 @@ import json, os, sys
 from pathlib import Path
 files = {{str(p): p.read_text() for p in Path("..").resolve().rglob("*") if p.is_file()}}
 Path(os.environ["SHIM_LOG"] + ".shipped").write_text(json.dumps(files))
+Path(os.environ["SHIM_LOG"] + ".dirs").write_text(json.dumps(
+    [str(p) for p in Path("..").resolve().rglob("*") if p.is_dir()]))
 text = Path("{MODEL}").read_text()
 if "BROKEN" in text:
     sys.exit("x_model: error")
@@ -357,6 +359,14 @@ class RemoteScoreTests(ScoreTests):
         self.site = Site("far", ("cpu",), host="box", workdir=str(self.h.workdir),
                          confine_ro_roots=("/opt/tool",))
         self.conductor.site = self.site
+
+        def stage(refs, obj_dir, *, phase):
+            self.staged.append((obj_dir, phase))
+            obj_dir.mkdir(parents=True)
+            (obj_dir / "dep.src").write_text("a closure member")
+            return []
+
+        self.conductor._stage_dependency_sources.side_effect = stage
         env = self.h.env()
         env.start()
         self.addCleanup(env.stop)
@@ -376,6 +386,12 @@ class RemoteScoreTests(ScoreTests):
         shipped = json.loads(Path(str(self.h.log) + ".shipped").read_text())
         self.assertIn(f"{self.job()}/cases/case_inputs/d0.json", shipped)
         self.assertIn(f"{self.job()}/src/{MODEL}", shipped)
+        self.assertIn(f"{self.job()}/build/dep.src", shipped)
+        # The run finds its capture directories made.
+        self.assertLessEqual(
+            {"/".join((self.job(), "run", *raw)) for raw in
+             self.conductor._run_raw_dirs(self.refs)},
+            set(json.loads(Path(str(self.h.log) + ".dirs").read_text())))
         for path, text in shipped.items():
             self.assertNotIn(str(SECRET), text, path)
         # Nothing ran on this host, and the job directory is gone.
@@ -393,13 +409,34 @@ class RemoteScoreTests(ScoreTests):
                                            ro=[f"{j}/bin", f"{j}/cases"])[1:]])
         self.assertEqual(self.staged,
                          [(self.repo / "work" / "build", wc.Conductor.PRIVATE_SUITE_PHASE)])
-        # The log names the local argv, and the site's under the head.
-        entries = [json.loads(line) for line in
-                   (self.repo / "work" / "command_log.jsonl").read_text().splitlines()]
-        self.assertEqual([e["tool_name"] for e in entries], ["compile_project", "run_program"])
-        for entry in entries:
-            self.assertNotIn("bwrap", entry["command"])
+        # The log holds what the local path's would, and the site's argv under the head.
+        from tools import build_runtime as br
+        work = self.repo / "work"
+        build, run, entries = (json.loads(line) for line in
+                               (work / "command_log.jsonl").read_text().splitlines())
+        self.assertEqual(
+            [(e["tool_name"], e["cwd"], e["timeout_sec"]) for e in (build, run)],
+            [("compile_project", f"{work}/src", br.COMPILE_PROJECT_TIMEOUT_SEC),
+             ("run_program", f"{work}/run", br.RUN_PROGRAM_TIMEOUT_SEC)])
+        self.assertIn(f"BINDIR={work}/bin", build["command"])
+        self.assertEqual(run["command"][-4:], [f"{work}/bin/x_runner", "--cases",
+                                               f"{work}/cases/cases", "d0"])
+        self.assertEqual(entries["command"][-1], f"{work}/run")
+        for entry in (build, run, entries):
+            self.assertNotIn(j, json.dumps(entry["command"]))
+            self.assertEqual((entry["orchestration_id"], entry["agent_run_id"]), ("o", "a1"))
+        for entry in (build, run):
             self.assertEqual(entry["site"]["remote_command"][0], "bwrap")
+
+    def test_a_run_that_leaves_a_link_fails(self) -> None:
+        """scp copies what a link points to: a capture linked to a file elsewhere at the site
+        would be judged as the run's own."""
+        planted = self.h.workdir / "planted.json"
+        planted.write_text("{}")
+        outcome = self.score(_LOOP_RUNNER + f"os.symlink({str(planted)!r}, 'raw/other')\n")
+        self.assertEqual((outcome["stage"], outcome["ok"]), ("run", False), outcome)
+        self.assertIn(wc.RUN_DIR_ENTRY_REFUSED, outcome["findings"])
+        self.assertIn("raw/other", outcome["findings"])
 
     def test_the_run_has_the_targets_launch_without_its_device_trace(self) -> None:
         """The launch environment configures the binary (a device target's block size is in it);
@@ -414,7 +451,7 @@ class RemoteScoreTests(ScoreTests):
                            wraps=host_execution.launch_shape) as shape:
             self.score()
         request = job.call_args.args[0]
-        self.assertEqual([dict(c.env) for c in request.commands], [{}, dict(env)])
+        self.assertEqual([dict(c.env) for c in request.commands], [{}, dict(env), {}])
         self.assertEqual(request.required_programs, (wc.build_compiler(
             self.conductor._read_toolchain(self.refs)),))
         self.assertIs(shape.call_args.kwargs["device_trace"], False)

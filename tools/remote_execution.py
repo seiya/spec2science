@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The remote executor: runs `Build`'s and `Validate.execute`'s commands at an execution site
-reached over ssh (issues #293, #333).
+"""The remote executor: runs the commands of a `Build`, a `Validate.execute` and a private
+suite's scoring at an execution site reached over ssh (issues #293, #333, #921).
 
 The local path runs each command through the build-runtime library (`tools/build_runtime.py`)
 in this process (`tool_run_program`, `tool_run_quality_checks`), and the library writes one
@@ -123,7 +123,8 @@ been read (a missing output file is lost evidence, refused), so a refused job le
 behind it.
 
 `Build` and `Validate.execute` call `execute_or_adopt_job` (`execute_job` at a `none` site) for
-a target the operator's `sites.yaml` maps to a remote site (`workflow_conductor._build_inproc`, issue #333, and `_execute_inproc`), and the
+a target the operator's `sites.yaml` maps to a remote site (`workflow_conductor._build_inproc`, issue #333, and `_execute_inproc`); a private suite's scoring calls `execute_job` at every site
+(`_private_suite_site_job`, issue #921: it is not adopted). The
 driver calls `probe_site` before a node that will reach `Build` runs — once at launch, and again
 before each dependency member of a `--with-deps` run — so a site that cannot be reached, lacks a
 program the job needs, or cannot hold or run it is refused before that node is billed
@@ -393,13 +394,14 @@ def render_site_sandbox_prefix(site: Site, *, cwd: str, rw: Sequence[str],
     in reach: not a home directory, another job, or the rest of this one.
 
     Two differences from the head of a command on this host
-    (`orchestration_runtime._render_sandbox_prefix`). The whole `/dev` is bound (with an empty
-    `/dev/shm`), because the command may run on a device; access to a device node stays what the
-    user's permissions give. The environment is not cleared: what the site's `setup` lines and
+    (`orchestration_runtime._render_sandbox_prefix`). The whole `/dev` is bound, because the
+    command may run on a device; access to a device node stays what the user's permissions give.
+    `/dev/shm` and `/dev/mqueue` are empty: an unconfined run of the same binary (the public
+    one) could leave in either what this one may not read. The environment is not cleared: what the site's `setup` lines and
     its scheduler set is how the command finds its toolchain and its device."""
     head = [SANDBOX_EXECUTABLE, "--die-with-parent", "--new-session", "--unshare-net",
             "--unshare-pid", "--unshare-ipc", "--proc", "/proc", "--dev-bind", "/dev", "/dev",
-            "--tmpfs", "/dev/shm", "--tmpfs", "/tmp"]
+            "--tmpfs", "/dev/shm", "--tmpfs", "/dev/mqueue", "--tmpfs", "/tmp"]
     for path in SANDBOX_SYSTEM_DIRS:
         head += ["--ro-bind-try", path, path]
     for path in site.confine_ro_roots:

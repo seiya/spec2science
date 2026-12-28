@@ -13346,8 +13346,12 @@ class Conductor:
         which declares `confine`: the build and the run, each under the head
         `remote_execution.render_site_sandbox_prefix` renders with the binds the local path
         gives it. `src/`, the staged closure sources and the case files are shipped — no
-        reference value is among them — and `bin/` and `run/` come back to `work`. Returns the
-        two commands' results, the run's None when the build failed. A transport failure raises
+        reference value is among them — and `bin/` and `run/` come back to `work`. A third
+        command, not confined, looks at what the run left (`_run_dir_entry_finding`'s rule),
+        at the site because scp copies what a link points to: a link the run makes dangles in
+        its sandbox and resolves outside it, where the unconfined public run of the same source
+        can have left a capture. Returns the build's and the run's results, the run's None when
+        the build failed. A transport failure raises
         `RemoteExecutionError` (a `RuntimeError`), as for a `Build` there."""
         from tools.build_runtime import (
             COMPILE_PROJECT_TIMEOUT_SEC,
@@ -13382,6 +13386,10 @@ class Conductor:
                                  build_args(f"{base}/build", f"{base}/bin"))
 
         common = {"command_log_path": command_log, "capture_limit": _FULL_CAPTURE_LIMIT}
+        # Exits 0 when every entry under `$1` is a regular file or a directory, else prints the
+        # others and exits 1, as it does when `find` cannot list a directory.
+        entries = ("sh", "-c", 'odd=$(find "$1" ! -type f ! -type d) && [ -z "$odd" ] || '
+                               '{ printf "%s\\n" "$odd"; exit 1; }', "sh")
         result = execute_job(JobRequest(
             site=site, job_dir=jdir, ship=ship,
             commands=(
@@ -13397,14 +13405,26 @@ class Conductor:
                           *run_argv(f"{jdir}/bin", f"{jdir}/cases")),
                     record_argv=tuple(run_argv(str(work / "bin"), str(work / "cases"))),
                     cwd=f"{jdir}/run", record_cwd=str(work / "run"), env=dict(run_env),
-                    timeout_sec=RUN_PROGRAM_TIMEOUT_SEC, **common)),
+                    timeout_sec=RUN_PROGRAM_TIMEOUT_SEC, **common),
+                CommandSpec(
+                    tag="private_run_entries", tool_name="run_program",
+                    argv=(*entries, f"{jdir}/run"), record_argv=(*entries, str(work / "run")),
+                    cwd=f"{jdir}/run", record_cwd=str(work / "run"), env={},
+                    timeout_sec=60, **common)),
             dirs=("bin", "build",
                   *("/".join(("run", *raw_dir)) for raw_dir in self._run_raw_dirs(refs))),
             attribution=attribution, required_programs=(build_compiler(tc),),
         ), local_tmp=work / "site")
         for name in ("bin", "run"):
             shutil.move(str(result.collected / name), str(work / name))
-        built, ran = result.results
+        built, ran, scanned = result.results
+        if scanned is not None and not scanned.get("ok"):
+            finding = (str(scanned.get("stdout") or "").strip() or f"{jdir}/run",
+                       "an entry the run left",
+                       "is neither a regular file nor a directory, or could not be examined")
+            ran = {**ran, "ok": False, "error": _run_dir_entry_reason(finding, name_entry=False),
+                   "stderr": f"{ran.get('stderr') or ''}\n"
+                             f"[{_run_dir_entry_reason(finding, name_entry=True)}]"}
         return built, ran
 
     def calibrate_private_suite(self, refs: NodeRefs, child_arid: str, suite: Any,

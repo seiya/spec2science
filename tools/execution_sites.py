@@ -302,8 +302,7 @@ def _confine(value: Any, where: str) -> tuple[str, ...]:
     if not isinstance(raw, list):
         raise SitesConfigError("sites_config_invalid_field",
                                f"must be a list of absolute paths, got {raw!r}", where=at)
-    roots = tuple(_remote_safe(_string(root, f"{at}[{i}]"), f"{at}[{i}]", spaces=False)
-                  for i, root in enumerate(raw))
+    roots = tuple(_string(root, f"{at}[{i}]") for i, root in enumerate(raw))
     for i, root in enumerate(roots):
         if not root.startswith("/"):
             raise SitesConfigError("sites_config_invalid_field",
