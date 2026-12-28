@@ -32,7 +32,8 @@ ssh <options> -- <host> 'echo; scontrol show job -o <id> </dev/null; printf ...'
   the device trace's summary, each sweep shape, the checked binary — so 157 or 158 minutes with
   one of them, 217 or 218 with two; and a restart job (the continuation cases' second pass)
   1830 s per quality check and 3630 s per run on top of 300 s (360 s with the device probe),
-  66 or 67 minutes for one run. A site whose partition, QOS or association
+  66 or 67 minutes for one run; and a private suite's scoring (issue #921), one build and one run
+  with a 60 s look at what the run left, 98 minutes. A site whose partition, QOS or association
   allows less states its maximum there (`"--time=30"`); a job that reaches the shorter limit ends
   `TIMEOUT` and is refused, never recorded. `scheduler_directives` come next, each split on
   whitespace into words (`"-p gpu"` is two words; quotes are not honoured, unlike on a
@@ -208,7 +209,8 @@ must serve launcher targets of different shapes.
   `Validate.execute` restart job's — the continuation cases' second pass —
   `spec2science-<agent_run_id>.restart`) and remove its `site job record` (§3): a cancelled job
   whose record stays is adopted by the next `--resume`, which is refused, and only the resume
-  after it submits a job of its own.
+  after it submits a job of its own. A private suite's scoring has no record and is not adopted
+  (`docs/ORCHESTRATION.md` §Execution sites); its name is `spec2science-<agent_run_id>.<name>`.
 
 ## 3. What it does not do
 
