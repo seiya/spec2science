@@ -1615,7 +1615,9 @@ class SiteRunConfinementTests(unittest.TestCase):
         except OSError:
             out["net"] = "refused"
         out["shm"] = os.listdir("/dev/shm")
-        out["device"] = os.path.exists("/dev/null")
+        out["dev"] = os.stat("/dev").st_dev
+        out["tmp"] = os.path.ismount("/tmp")
+        out["ns"] = [os.readlink("/proc/self/ns/" + ns) for ns in ("pid", "ipc")]
         out["env"] = os.environ.get("SITE_SETUP")
         out["cwd"] = os.getcwd()
         print(json.dumps(out))
@@ -1665,8 +1667,12 @@ class SiteRunConfinementTests(unittest.TestCase):
         confined = seen["confined"]
         self.assertEqual([confined[f"w {p}"] for p in (own, files["bin"], files["case"])],
                          ["ok", "refused", "refused"])
-        self.assertEqual((confined["shm"], confined["device"], confined["env"], confined["cwd"]),
+        self.assertEqual((confined["shm"], confined["tmp"], confined["env"], confined["cwd"]),
                          ([], True, "set", str(job / "run")))
+        # The host's own /dev: a device node in it is the site's (bwrap's `--dev` has none).
+        self.assertEqual(confined["dev"], seen["free"]["dev"])
+        for own_ns, host_ns in zip(confined["ns"], seen["free"]["ns"], strict=True):
+            self.assertNotEqual(own_ns, host_ns)
 
 
 class HostRunConfinementTests(unittest.TestCase):

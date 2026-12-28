@@ -401,6 +401,24 @@ class RemoteScoreTests(ScoreTests):
             self.assertNotIn("bwrap", entry["command"])
             self.assertEqual(entry["site"]["remote_command"][0], "bwrap")
 
+    def test_the_run_has_the_targets_launch_without_its_device_trace(self) -> None:
+        """The launch environment configures the binary (a device target's block size is in it);
+        the build compiler is asked for before the head runs, so its absence is the site's
+        failure and not a control's."""
+        from tools import host_execution
+
+        env = host_execution.launch_shape(FORTRAN_CPU, self.site).env
+        self.assertTrue(env)
+        with mock.patch("tools.remote_execution.execute_job", wraps=rx.execute_job) as job, \
+                mock.patch("tools.host_execution.launch_shape",
+                           wraps=host_execution.launch_shape) as shape:
+            self.score()
+        request = job.call_args.args[0]
+        self.assertEqual([dict(c.env) for c in request.commands], [{}, dict(env)])
+        self.assertEqual(request.required_programs, (wc.build_compiler(
+            self.conductor._read_toolchain(self.refs)),))
+        self.assertIs(shape.call_args.kwargs["device_trace"], False)
+
     #: A closure that declares a library is built and run at the local site only.
     test_the_closure_s_libraries_reach_the_build_and_the_run = None  # type: ignore[assignment]
 

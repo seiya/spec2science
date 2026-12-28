@@ -2036,7 +2036,10 @@ PINNED_RENDER: dict[str, str] = {
     # functions no longer in the tree, in `host_execution` and `checked_build`). Nothing the phase
     # produces moves. The digest at fdb94237:
     "render-25@fdb94237": "aac62cf84873284e54d0cd747e6b4d91a26da471fd89ba308d352e48e4ec9417",
-    "render-25": "f224fe71bdffde03ebd70e76feed822b3374487c926324a88fbd6359beb7141b",
+    # render-25 re-pinned in place by issue #921: a docstring of `host_execution` names the
+    # second launch made without the device trace. The digest at 8f93dea3:
+    "render-25@8f93dea3": "f224fe71bdffde03ebd70e76feed822b3374487c926324a88fbd6359beb7141b",
+    "render-25": "6fe1dfe9fdfe9524c16f3e872fbe6baabdd640663687ce666386a16f1ed148aa",
 }
 PINNED_BUILD: dict[str, str] = {
     # Re-pinned (issue #284, R4-a PR-2), behaviour-preserving for this transformation:
@@ -2443,7 +2446,7 @@ PINNED_BUILD: dict[str, str] = {
     # head of a confined command at a site, which no `Build` command is given, and the site key
     # `confine` that declares it. What a Build produces is the same. The digest at 8f93dea3:
     "build-7@8f93dea3": "5693d68666bb9b22c9b10114e0f33fd71ba58a95e66af285fcdde2a5069dc7a5",
-    "build-7": "6a98eead4ae25c460c9f1c192c1fc2842a25e58917a8dbfa729e9426d26d4223",
+    "build-7": "b134f0687868368eec20ddbd51b74f76a916f76440f2a7d6769a27f7b25290d9",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -3174,7 +3177,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # head of a confined command at a site, which no `Validate.execute` command is given, and the
     # site key `confine` that declares it. What the phase produces is the same. The digest at 8f93dea3:
     "execute-29@8f93dea3": "e00adf6f4f753c10b86afcaecf61545beed4da30446765679166fcafd9afc2ea",
-    "execute-29": "7df39463d158bfd918770fc65accf58918d39e14538688d1df7048bce7b26f08",
+    "execute-29": "f5e036c1288da57af2d1735db98071c0f8a107e3f9edb7053fb095fbb3af4c53",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",
