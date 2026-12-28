@@ -223,6 +223,15 @@ class LoadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(_Repo(tmp).load(_BASE).sites["box"].setup, ())
 
+    def test_a_remote_site_declares_what_a_confined_command_is_bound(self) -> None:
+        """Issue #921: absent is "cannot confine", which an empty list is not."""
+        for text, roots in (("", None), ("    confine: {ro_roots: []}\n", ()),
+                            ("    confine: {ro_roots: [/opt/a, /opt/b]}\n",
+                             ("/opt/a", "/opt/b"))):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(_Repo(tmp).load(_BASE + text).sites["box"].confine_ro_roots,
+                                 roots)
+
 
 #: One document per rule: `rule -> (document text, expected `where`)`. The set of keys is
 #: compared with `SITES_CONFIG_RULES`, so a rule the loader declares and no case reaches fails.
@@ -393,6 +402,9 @@ class RefusalTests(unittest.TestCase):
                 "sites.box.scheduler_directives[0]": batch + "    scheduler_directives: ['']\n",
                 "sites.box.setup": _BASE + "    setup: 'module load x'\n",
                 "sites.box.setup[0]": _BASE + "    setup: ['  ']\n",
+                "sites.box.confine": _BASE + "    confine: true\n",
+                "sites.box.confine.ro_roots": _BASE + "    confine: {ro_roots: /opt}\n",
+                "sites.box.confine.ro_roots[1]": _BASE + "    confine: {ro_roots: [/a, opt/b]}\n",
                 "sites.Box": _BASE.replace("  box:", "  Box:"),
                 "sites": "sites_version: 1\nsites: [a]\n",
                 "targets": _BASE + "targets: [a]\n",

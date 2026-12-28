@@ -11,8 +11,9 @@ Generate of the node binds now and scored on the suite's cases
 
 The calibration is kept under its key in `workspace/private_suites/`; a second call with the
 same inputs prints the kept record unless `--force`. The key holds what the outcome is
-computed from, not the host's state: a calibration that failed for a cause outside it (a
-broken compiler install, a sandbox that would not start) is read back as well until `--force`.
+computed from, not the state of the host or of the site: a calibration that failed for a cause
+outside it (a broken compiler install, a sandbox that would not start) is read back as well until
+`--force`.
 
 One JSON line is printed: the record's summary — `status` `calibrated` or `not_calibrated`,
 `kept` (true when the record was read back rather than computed by this call) and
@@ -20,8 +21,8 @@ One JSON line is printed: the record's summary — `status` `calibrated` or `not
 The reasons: `spec_ref_unresolved`; `private_suite_not_declared` (no `verification/`
 directory); a target or site reason (`target_required` and the other reasons of
 `tools/target_profile.py`, `sites_config_invalid`); `certified_ir_missing`;
-`private_suite_unconfined` (a remote site, a device class); `private_suite_invalid` (the
-suite does not load or check, its findings in `detail`); `derivation_inputs_unresolvable`;
+`private_suite_unconfined` (a remote site that does not declare `confine`, a device class at the
+local site); `private_suite_invalid` (the suite does not load or check, its findings in `detail`); `derivation_inputs_unresolvable`;
 `private_suite_error` (a host precondition of the build, or the host failing to keep the
 record). Exit 0 when the suite is calibrated, 1 when it is not, 2 when refused.
 """
@@ -60,6 +61,7 @@ def calibrate(repo_root: Path, spec_ref: str, target_id: str | None, *,
     from tools.host_execution import LOCAL_SITE
     from tools.orchestration_runtime import (
         DerivationInputsUnresolvable,
+        _certified_interface_candidate,
         _certified_ir_candidate,
     )
     from tools.target_profile import TargetProfileError, resolve_run_target
@@ -94,7 +96,11 @@ def calibrate(repo_root: Path, spec_ref: str, target_id: str | None, *,
         env=dict(os.environ), target_profile=target,
         site=sites.site_for(target.target_id), local_site=sites.sites.get(LOCAL_SITE))
     refs = NodeRefs(node_key=node_key, spec_path=spec_path, ir_id=ir_id,
-                    pipeline_id=run_id, target_id=target.target_id)
+                    pipeline_id=run_id, target_id=target.target_id,
+                    # The published surface a language's interface header is rendered from. The
+                    # certified IR above is keyed on this interface, so there is one.
+                    interface_id=_certified_interface_candidate(
+                        repo_root, node_key, spec_ref=spec_path))
     unconfined = conductor._private_suite_unconfined()
     if unconfined is not None:
         # Asked first: such a target is not scored at all (#788 Q6 a), whatever its suite says.

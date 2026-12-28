@@ -21,6 +21,10 @@ sites:
     workdir: /scratch/spec2science-jobs
     executes: [gpu]
     scheduler: none
+    confine:                        # optional: this site can run a command under `bwrap`, so a node with
+                                    # a private verification suite can be certified here (docs/SPEC.md 18)
+      ro_roots: [/opt/compiler]     # the install roots such a command is bound read-only, beside /usr, /bin,
+                                    # /sbin, /lib, /lib64 and /etc: where the toolchain is; may be []
   cluster_cpu:                      # a site whose jobs run through a batch scheduler
     host: login-node                # the machine the job is asked for from
     workdir: /work/spec2science-jobs     # must be visible at this path from the machines jobs run on

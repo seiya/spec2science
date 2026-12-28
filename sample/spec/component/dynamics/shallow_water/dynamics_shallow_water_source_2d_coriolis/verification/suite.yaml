@@ -486,3 +486,15 @@ controls:
   - id: zero_only_extent_guard
     sources: [zero_only_extent_guard/bundle.yaml, zero_only_extent_guard/dynamics_shallow_water_source_2d_coriolis_model.f90]
     fails: [pv_negative_nx_xfail, pv_negative_ny_xfail]
+  cuda_cpp:
+  - id: correct
+    sources: [cuda_cpp/correct/bundle.yaml, cuda_cpp/correct/dynamics_shallow_water_source_2d_coriolis_model.cu]
+  - id: affine_parameter
+    sources: [cuda_cpp/affine_parameter/bundle.yaml, cuda_cpp/affine_parameter/dynamics_shallow_water_source_2d_coriolis_model.cu]
+    fails: [pv_nonseparable_field_pass, pv_depth_independence_pass]
+  - id: dry_depth_guard
+    sources: [cuda_cpp/dry_depth_guard/bundle.yaml, cuda_cpp/dry_depth_guard/dynamics_shallow_water_source_2d_coriolis_model.cu]
+    fails: [pv_depth_independence_pass]
+  - id: zero_only_extent_guard
+    sources: [cuda_cpp/zero_only_extent_guard/bundle.yaml, cuda_cpp/zero_only_extent_guard/dynamics_shallow_water_source_2d_coriolis_model.cu]
+    fails: [pv_negative_nx_xfail, pv_negative_ny_xfail]

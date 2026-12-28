@@ -30,9 +30,12 @@ import yaml
 import tools.derivation as d
 import tools.workflow_conductor as wc
 from tools import private_suite as ps
+from tools import remote_execution as rx
 from tools import self_test
+from tools.execution_sites import Site
 from tools.tests.target_fixtures import FORTRAN_CPU, SAMPLE_ROOT
 from tools.tests.test_execute_at_site import _LOOP_RUNNER
+from tools.tests.test_remote_execution import _Harness
 from tools.tests.test_workshop_tree import _dev_cases, _self_test_ir
 
 MODEL = "x_model.f90"
@@ -311,6 +314,103 @@ class ScoreTests(_Node):
         self.assertEqual((self.builds, self.runs), ([], []))
 
 
+#: The site's sandbox, build tool: the first records its arguments and runs what follows its
+#: `--`; the second builds as `_Node.compile_project` does, after listing what it was shipped.
+_BWRAP_SHIM = """#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["SHIM_LOG"], "a") as f:
+    f.write(json.dumps(["bwrap", *sys.argv[1:]]) + "\\n")
+rest = sys.argv[sys.argv.index("--") + 1:]
+os.execvp(rest[0], rest)
+"""
+_MAKE_SHIM = f"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+files = {{str(p): p.read_text() for p in Path("..").resolve().rglob("*") if p.is_file()}}
+Path(os.environ["SHIM_LOG"] + ".shipped").write_text(json.dumps(files))
+text = Path("{MODEL}").read_text()
+if "BROKEN" in text:
+    sys.exit("x_model: error")
+out = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("BINDIR="))
+if "NOEXE" not in text:
+    exe = Path(out, "x_runner")
+    exe.write_text("#!/usr/bin/env python3\\n" + text)
+    exe.chmod(0o755)
+"""
+
+
+class RemoteScoreTests(ScoreTests):
+    """`ScoreTests`' outcomes at a remote site that declares `confine` (issue #921), over
+    `test_remote_execution`'s ssh and scp shims: the scoring is one job of two commands, each
+    under the site's head."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        root = self.repo / "site"
+        root.mkdir()
+        self.h = _Harness(str(root))
+        for name, body in (("bwrap", _BWRAP_SHIM), ("make", _MAKE_SHIM),
+                           (wc.build_compiler(self.conductor._read_toolchain(self.refs)),
+                            "#!/bin/sh\n")):
+            (self.h.shims / name).write_text(body)
+            (self.h.shims / name).chmod(0o755)
+        self.site = Site("far", ("cpu",), host="box", workdir=str(self.h.workdir),
+                         confine_ro_roots=("/opt/tool",))
+        self.conductor.site = self.site
+        env = self.h.env()
+        env.start()
+        self.addCleanup(env.stop)
+
+    def job(self) -> str:
+        return f"{self.h.workdir}/o/a1.work"
+
+    def heads(self) -> list[list[str]]:
+        return [call[1:] for call in self.h.calls() if call[0] == "bwrap"]
+
+    def test_a_correct_model_passes_with_the_reference_it_was_never_handed(self) -> None:
+        outcome = self.score()
+        self.assertEqual((outcome["stage"], outcome["ok"], outcome["captured"]),
+                         ("tests", True, ["d0"]), outcome)
+        self.assertEqual([c["tool_name"] for c in outcome["commands"]], ["compile", "run"])
+        self.assertTrue(all(c["command_id"] for c in outcome["commands"]))
+        shipped = json.loads(Path(str(self.h.log) + ".shipped").read_text())
+        self.assertIn(f"{self.job()}/cases/case_inputs/d0.json", shipped)
+        self.assertIn(f"{self.job()}/src/{MODEL}", shipped)
+        for path, text in shipped.items():
+            self.assertNotIn(str(SECRET), text, path)
+        # Nothing ran on this host, and the job directory is gone.
+        self.assertEqual(self.host_runs, [])
+        self.assertFalse(Path(self.job()).exists())
+
+    def test_build_and_run_are_confined_to_their_own_directories(self) -> None:
+        self.score()
+        j = self.job()
+        self.assertEqual(
+            [head[:head.index("--") + 1] for head in self.heads()],
+            [rx.render_site_sandbox_prefix(self.site, cwd=f"{j}/src", ro=[f"{j}/src"],
+                                           rw=[f"{j}/build", f"{j}/bin"])[1:],
+             rx.render_site_sandbox_prefix(self.site, cwd=f"{j}/run", rw=[f"{j}/run"],
+                                           ro=[f"{j}/bin", f"{j}/cases"])[1:]])
+        self.assertEqual(self.staged,
+                         [(self.repo / "work" / "build", wc.Conductor.PRIVATE_SUITE_PHASE)])
+        # The log names the local argv, and the site's under the head.
+        entries = [json.loads(line) for line in
+                   (self.repo / "work" / "command_log.jsonl").read_text().splitlines()]
+        self.assertEqual([e["tool_name"] for e in entries], ["compile_project", "run_program"])
+        for entry in entries:
+            self.assertNotIn("bwrap", entry["command"])
+            self.assertEqual(entry["site"]["remote_command"][0], "bwrap")
+
+    #: A closure that declares a library is built and run at the local site only.
+    test_the_closure_s_libraries_reach_the_build_and_the_run = None  # type: ignore[assignment]
+
+    def test_a_site_that_cannot_run_the_job_raises(self) -> None:
+        """A host precondition (`private_suite_error`), not the candidate's failure."""
+        with mock.patch.dict(os.environ, {"SHIM_SCP_FAIL": "up"}), \
+                self.assertRaises(RuntimeError):
+            self.score()
+
+
 class UnconfinedTests(unittest.TestCase):
     """`_private_suite_unconfined` asks `_execute_inproc`'s predicate."""
 
@@ -322,11 +422,17 @@ class UnconfinedTests(unittest.TestCase):
     def test_a_local_cpu_run_is_confined(self) -> None:
         self.assertIsNone(self.conductor()._private_suite_unconfined())
 
+    def test_a_run_at_a_site_that_declares_confine_is_confined(self) -> None:
+        remote = Site("far", ("gpu",), host="h", workdir="/w", confine_ro_roots=())
+        self.assertIsNone(self.conductor(site=remote)._private_suite_unconfined())
+
     def test_a_remote_site_or_a_device_class_is_not(self) -> None:
         from tools.host_execution import LaunchShape
 
-        remote = mock.Mock(is_local=False, site_id="far")
-        self.assertIn("site far", self.conductor(site=remote)._private_suite_unconfined())
+        remote = Site("far", ("cpu",), host="h", workdir="/w")
+        refused = self.conductor(site=remote)._private_suite_unconfined()
+        self.assertIn("site far", refused)
+        self.assertIn("`confine`", refused)
         probing = mock.Mock(spec=LaunchShape, platform_probe=object())
         with mock.patch("tools.host_execution.launch_shape", return_value=probing):
             self.assertIn("not confined", self.conductor()._private_suite_unconfined())
@@ -713,6 +819,17 @@ class CalibrateSuiteCliTests(unittest.TestCase):
                                        return_value=authors):
                     self.calibrate_with(lambda arid: {"agent_run_id": arid}, check=check)
                 self.assertEqual(check.call_args.kwargs["leaf_runner"], leaf_runner)
+
+    def test_the_calibration_is_handed_the_nodes_certified_interface(self) -> None:
+        """A language's interface header is rendered from it: without the id, the header of a
+        CUDA node declared nothing and no control compiled (issue #921)."""
+        seen: list[Any] = []
+        with mock.patch("tools.orchestration_runtime._certified_interface_candidate",
+                        return_value="n1"), \
+                mock.patch.object(wc.Conductor, "_private_suite_checked",
+                                  side_effect=lambda refs: seen.append(refs) or (None, None)):
+            self.calibrate_with(lambda arid: {"agent_run_id": arid})
+        self.assertEqual([refs.interface_id for refs in seen], ["n1"])
 
     def test_a_record_read_back_is_marked_kept(self) -> None:
         self.assertFalse(self.calibrate_with(lambda arid: {"agent_run_id": arid})["kept"])

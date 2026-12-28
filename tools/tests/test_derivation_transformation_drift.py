@@ -691,7 +691,8 @@ def calibration_tuple() -> dict[str, str]:
         "tools/private_suite.py": _file_digest("tools/private_suite.py"),
         **{f"Conductor.{name}": _source_digest(getattr(wc.Conductor, name))
            for name in ("_private_suite_calibration_inputs", "_private_suite_tree",
-                        "_private_suite_score", "calibrate_private_suite")},
+                        "_private_suite_score", "_private_suite_site_job",
+                        "calibrate_private_suite")},
     }
 
 
@@ -780,7 +781,12 @@ PINNED_CALIBRATION: dict[str, str] = {
     # document of a shape the two read differently (`tools/yaml_cache.py`) can. The digest at
     # 57d86e80:
     "calibration-1@57d86e80": "98a40d338a0cc0156d1e7a099f06fda02615c209703985a2ab0552ada017c23b",
-    "calibration-1": "e9d96902d9cb2b4218f5963b597b35f7d87f12c884e8b56d30488bbf056fbbaa",
+    # calibration-1 re-pinned in place by issue #921: a scoring runs at a remote site that declares
+    # `confine` as well, as one confined job (`_private_suite_site_job`, a new member), and is
+    # launched without the device trace, which no class scored before declares; at the local site
+    # what is built, run and judged is the same. The digest at 8f93dea3:
+    "calibration-1@8f93dea3": "e9d96902d9cb2b4218f5963b597b35f7d87f12c884e8b56d30488bbf056fbbaa",
+    "calibration-1": "b7a5354b300a27cae9ffdbb929eeac09d7a7482c34f20bd96e98005df3b78d27",
 }
 
 
@@ -2433,7 +2439,11 @@ PINNED_BUILD: dict[str, str] = {
     # functions no longer in the tree, in `host_execution` and `checked_build`). Nothing the phase
     # produces moves. The digest at fdb94237:
     "build-7@fdb94237": "0f2101f2e5a60940dc26138b75a4a36c0cb643e37a228902ee0d38722b94d182",
-    "build-7": "5693d68666bb9b22c9b10114e0f33fd71ba58a95e66af285fcdde2a5069dc7a5",
+    # build-7 re-pinned in place by issue #921: `remote_execution` and `execution_sites` gain the
+    # head of a confined command at a site, which no `Build` command is given, and the site key
+    # `confine` that declares it. What a Build produces is the same. The digest at 8f93dea3:
+    "build-7@8f93dea3": "5693d68666bb9b22c9b10114e0f33fd71ba58a95e66af285fcdde2a5069dc7a5",
+    "build-7": "6a98eead4ae25c460c9f1c192c1fc2842a25e58917a8dbfa729e9426d26d4223",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -3160,7 +3170,11 @@ PINNED_EXECUTE: dict[str, str] = {
     # functions no longer in the tree, in `host_execution` and `checked_build`). Nothing the phase
     # produces moves. The digest at fdb94237:
     "execute-29@fdb94237": "4f4a7c45042b1cd57fda4444d6074c0157648b1aee9e25b1d1e1322c18203249",
-    "execute-29": "e00adf6f4f753c10b86afcaecf61545beed4da30446765679166fcafd9afc2ea",
+    # execute-29 re-pinned in place by issue #921: `remote_execution` and `execution_sites` gain the
+    # head of a confined command at a site, which no `Validate.execute` command is given, and the
+    # site key `confine` that declares it. What the phase produces is the same. The digest at 8f93dea3:
+    "execute-29@8f93dea3": "e00adf6f4f753c10b86afcaecf61545beed4da30446765679166fcafd9afc2ea",
+    "execute-29": "7df39463d158bfd918770fc65accf58918d39e14538688d1df7048bce7b26f08",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

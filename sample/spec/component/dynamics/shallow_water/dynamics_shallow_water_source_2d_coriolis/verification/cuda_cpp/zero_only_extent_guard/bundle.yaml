@@ -1,0 +1,27 @@
+bundle_schema_version: 2.0.0
+optimization_unit:
+  members:
+  - component/dynamics_shallow_water_source_2d_coriolis@0.2.1
+files:
+- logical_path: dynamics_shallow_water_source_2d_coriolis_model.cu
+  role: model
+  language: cuda_cpp
+  member_node_key: component/dynamics_shallow_water_source_2d_coriolis@0.2.1
+  modules:
+  - dynamics_shallow_water_source_2d_coriolis_model
+entrypoints:
+- symbol: dynamics_shallow_water_source_2d_coriolis__apply
+  kind: operation
+  node_key: component/dynamics_shallow_water_source_2d_coriolis@0.2.1
+  defined_in: dynamics_shallow_water_source_2d_coriolis_model.cu
+  module: dynamics_shallow_water_source_2d_coriolis_model
+target_lowering_plan:
+  precision:
+    real: float64
+  state_residency: host
+  parallelization:
+    model: cuda
+    loops:
+    - interior cell kernel over i = 1..nx and j = 1..ny in apply
+capability_requirements:
+- sync_single_case@1
