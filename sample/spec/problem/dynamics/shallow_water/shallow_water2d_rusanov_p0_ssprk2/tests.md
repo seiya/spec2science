@@ -187,7 +187,7 @@ Measured with one change at a time to a kernel that performs the Controlled Spec
 
 The flux `component` gives no value on a refusal (its §4), so a row that ignores its guard depends on what the call leaves. The rows hold for a `component` that returns without assigning its outputs; with a not-a-number there, the check of the result returns `false` on the same step, and 6-14 and 6-18 hold on a kernel that reads the failure at no evaluation. A check of the result that skips a part of the cells is not seen when the part it reads holds one of the cells below `0`.
 
-The three cases of 6-14 start above a stability index of `1`, which the Controlled Spec §5 does not make a failure. On the kernel of 2-9, a step that keeps the state, shortens `dt` to the stable value or returns `false` whenever it starts above that index fails 6-14 and no other test.
+The three cases of 6-14 start above a stability index of `1`, which the Controlled Spec §5 does not make a failure. On the kernel of 2-9, a step that keeps the state, shortens `dt` to the stable value or returns `false` whenever it starts above that index fails 6-14 and no other test. A step that returns `false` above that index only after the first step of a run is not seen.
 
 ### 2-17. The refusal cases
 The Controlled Spec §5 makes `ok` false when a guard of a dependency `component` is false. A refusal case carries one input that a `component` refuses, or on the `dt<0` case the pair of inputs that gives a negative `dt`, and is otherwise valid. Only `xfail` tests target it, so the host admits an invalid `dt` on it (`docs/workflow/phases/phase_01_compile.md`, the host's evaluation of a case). The driver ends the loop on the first false result, so a conforming kernel leaves `0` committed steps. The judgment of a refusal case is the flag alone, and its `history.every` is `0`.
@@ -670,7 +670,7 @@ The thresholds of `analytic_h_l2_rel`, `transverse_momentum_l2_rel`, the momentu
 
 ### 6-7. `l3_length_scaling_pair`
 - `level`: `L3`
-- `objective`: confirm that the final state over the cone does not change when `L_x`, `L_y` and `t_end` are doubled, so that a spacing taken from the cell count alone is seen (2-9).
+- `objective`: confirm the length scaling of 2-9.
 - pair cases (base → scaled):
   - `swe2d_ref_n064_sx000_sy000_dts100` → `swe2d_ref_n064_sx000_sy000_dts100_double`
 - `expected_outcome`: `pass`

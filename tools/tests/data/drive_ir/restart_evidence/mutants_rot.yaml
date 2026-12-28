@@ -23,9 +23,10 @@
 #   Placement control: the rotating model mutants again with the cut at K a MULTIPLE of the
 #   call interval (base `restart_points.every` 62 — `history.every` 62 before issue #644 P4b —,
 #   K = 62), caught/missed recorded per mutant.
-# The counts of committed steps below (1745, 1756) are those of `tests.md` 0.1.0 to 0.3.0; the case
-# `swr_rot_n016_k1_shared` of 0.4.0 adds 46 to each (1791, 1802) and the two prime cases of 0.5.0
-# add 258 (2049, 2060), which keeps their parity.
+# The counts of committed steps below (1745, 1756) are those of `tests.md` 0.1.0 to 0.3.0. The three
+# cases later versions added before the base commit 304 steps, and the three `swr_dry_*` cases one step
+# fewer in all since the member checks its step's result (issue #904): 2048 and 2059 at 0.5.0, so the
+# parity each row's text rests on is the other one now.
 
 rot-step-counter:
   title: >-
