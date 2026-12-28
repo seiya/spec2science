@@ -2572,7 +2572,7 @@ algorithm:
     - h
     - hu
     - hv
-    description: Initial state at the cell centres by flow_profile, using the derived_field_rules initial_tc2_zonal_uniform, initial_tc3_compact_jet, initial_tc2_zonal_perturbed and initial_tc4_translating_low (h0 = gh0/g, u0 = zonal_sign*2*pi*a/(12*86400)). The along-channel momentum is h*u_s and the cross-channel momentum is h*u_r (hu = h u_s, hv = h u_r for channel_axis=x; hu = h u_r, hv = h u_s for channel_axis=y). After filling, h > 0 is required in every interior cell; otherwise setup stops with an error (the channel is outside the positivity bound of the profile); the state is never clipped or floored.
+    description: Initial state at the cell centres by flow_profile, using the derived_field_rules initial_tc2_zonal_uniform, initial_tc3_compact_jet, initial_tc2_zonal_perturbed and initial_tc4_translating_low (h0 = gh0/g, u0 = zonal_sign*2*pi*a/(12*86400)). The along-channel momentum is h*u_s and the cross-channel momentum is h*u_r (hu = h u_s, hv = h u_r for channel_axis=x; hu = h u_r, hv = h u_s for channel_axis=y). After filling, h > 0 is required in every interior cell; otherwise setup stops with an error; the state is never clipped or floored.
   - step_id: step_05_tc4_setup
     step_kind: pointwise_process
     operation_ref: channel_tc4_setup

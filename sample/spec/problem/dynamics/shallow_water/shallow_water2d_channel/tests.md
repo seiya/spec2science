@@ -793,7 +793,7 @@ In every test, a judgment this section does not name as applied is not applied, 
 
 ### 6-17. `l0_init_refusal_xfail`
 - `level`: `L0`
-- `objective`: confirm that `shallow_water2d_channel__init` refuses each invalid input of the Controlled Spec §6: `flow_profile_id`, `along_axis`, `ng`, `zonal_sign`, `Omega`, `theta0` and a channel outside the depth bound (expected failure, 2-9-1).
+- `objective`: confirm that `shallow_water2d_channel__init` refuses each invalid input of the Controlled Spec §6: `flow_profile_id`, `along_axis`, `ng`, `zonal_sign`, `Omega`, `theta0` and a depth at or below zero in a cell (expected failure, 2-9-1).
 - target cases:
   - `chan_tc2_ref_n032_dts100_badprofile`
   - `chan_tc2_ref_n032_dts100_badaxis`
