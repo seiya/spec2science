@@ -343,8 +343,8 @@ if "NOEXE" not in text:
 
 class RemoteScoreTests(ScoreTests):
     """`ScoreTests`' outcomes at a remote site that declares `confine` (issue #921), over
-    `test_remote_execution`'s ssh and scp shims: the scoring is one job of two commands, each
-    under the site's head."""
+    `test_remote_execution`'s ssh and scp shims: the scoring is one job of a build and a run, each
+    under the site's head, and a look at what the run left."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -430,13 +430,16 @@ class RemoteScoreTests(ScoreTests):
 
     def test_a_run_that_leaves_a_link_fails(self) -> None:
         """scp copies what a link points to: a capture linked to a file elsewhere at the site
-        would be judged as the run's own."""
+        would be judged as the run's own. It is removed there, so that scp meets none (the shim
+        copies a link as a link)."""
         planted = self.h.workdir / "planted.json"
         planted.write_text("{}")
         outcome = self.score(_LOOP_RUNNER + f"os.symlink({str(planted)!r}, 'raw/other')\n")
         self.assertEqual((outcome["stage"], outcome["ok"]), ("run", False), outcome)
         self.assertIn(wc.RUN_DIR_ENTRY_REFUSED, outcome["findings"])
         self.assertIn("raw/other", outcome["findings"])
+        self.assertFalse((self.repo / "work" / "run" / "raw" / "other").is_symlink())
+        self.assertTrue(planted.is_file())
 
     def test_the_run_has_the_targets_launch_without_its_device_trace(self) -> None:
         """The launch environment configures the binary (a device target's block size is in it);
@@ -453,7 +456,7 @@ class RemoteScoreTests(ScoreTests):
         request = job.call_args.args[0]
         self.assertEqual([dict(c.env) for c in request.commands], [{}, dict(env), {}])
         self.assertEqual(request.required_programs, (wc.build_compiler(
-            self.conductor._read_toolchain(self.refs)),))
+            self.conductor._read_toolchain(self.refs)), "make"))
         self.assertIs(shape.call_args.kwargs["device_trace"], False)
 
     #: A closure that declares a library is built and run at the local site only.

@@ -786,7 +786,7 @@ PINNED_CALIBRATION: dict[str, str] = {
     # launched without the device trace, which no class scored before declares; at the local site
     # what is built, run and judged is the same. The digest at 8f93dea3:
     "calibration-1@8f93dea3": "e9d96902d9cb2b4218f5963b597b35f7d87f12c884e8b56d30488bbf056fbbaa",
-    "calibration-1": "3b39934e8417fc2ab8baf5b0c656e2224e197104da550955532e5d501585f969",
+    "calibration-1": "b3a99a028932536881aca825caf515290f9305e848705c69dc06cff7070fb0d5",
 }
 
 
@@ -2446,7 +2446,7 @@ PINNED_BUILD: dict[str, str] = {
     # head of a confined command at a site, which no `Build` command is given, and the site key
     # `confine` that declares it. What a Build produces is the same. The digest at 8f93dea3:
     "build-7@8f93dea3": "5693d68666bb9b22c9b10114e0f33fd71ba58a95e66af285fcdde2a5069dc7a5",
-    "build-7": "3692192e28b458f60416e4205d10a28571ca74635bd5d3a76ad2b836ddc1e5c9",
+    "build-7": "29e393afb18c39e5efca53994be4f9acc8759c1e253c5a7aaafe8993a4e5bdd8",
 }
 PINNED_EXECUTE: dict[str, str] = {
     "execute-1": "8bd25306f0ec274b4879be41b33430e0cddf9fe62e19a6d8be4e96dcc4e014be",
@@ -3177,7 +3177,7 @@ PINNED_EXECUTE: dict[str, str] = {
     # head of a confined command at a site, which no `Validate.execute` command is given, and the
     # site key `confine` that declares it. What the phase produces is the same. The digest at 8f93dea3:
     "execute-29@8f93dea3": "e00adf6f4f753c10b86afcaecf61545beed4da30446765679166fcafd9afc2ea",
-    "execute-29": "45adbc8fdf84b1c5c669c858a42b6797aa63cd6acf61445280369d964c504323",
+    "execute-29": "6b9c2ac141801c372e277cc824f6da7ce52555c961605fca8bad5c649d0b81d3",
 }
 PINNED_VERDICT: dict[str, str] = {
     "verdict-1": "06eb14a32fac4eb5353837261702121c19275f1b3cb61aa9d8dc44a7550a31cb",

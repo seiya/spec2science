@@ -23,8 +23,8 @@ directory); a target or site reason (`target_required` and the other reasons of
 `tools/target_profile.py`, `sites_config_invalid`); `certified_ir_missing`;
 `private_suite_unconfined` (a remote site that does not declare `confine`, a device class at the
 local site); `private_suite_invalid` (the suite does not load or check, its findings in `detail`); `derivation_inputs_unresolvable`;
-`private_suite_error` (a host precondition of the build, or the host failing to keep the
-record). Exit 0 when the suite is calibrated, 1 when it is not, 2 when refused.
+`private_suite_error` (a host precondition of the build, the job at a remote site failing for a
+cause of the site or the transport, or the host failing to keep the record). Exit 0 when the suite is calibrated, 1 when it is not, 2 when refused.
 """
 
 from __future__ import annotations

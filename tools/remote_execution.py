@@ -398,10 +398,13 @@ def render_site_sandbox_prefix(site: Site, *, cwd: str, rw: Sequence[str],
     command may run on a device; access to a device node stays what the user's permissions give.
     `/dev/shm` and `/dev/mqueue` are empty: an unconfined run of the same binary (the public
     one) could leave in either what this one may not read. The environment is not cleared: what the site's `setup` lines and
-    its scheduler set is how the command finds its toolchain and its device."""
+    its scheduler set is how the command finds its toolchain and its device. `TMPDIR` alone is
+    set, to the sandbox's `/tmp`: a site's own value names a directory that is not bound, where
+    a compiler fails."""
     head = [SANDBOX_EXECUTABLE, "--die-with-parent", "--new-session", "--unshare-net",
             "--unshare-pid", "--unshare-ipc", "--proc", "/proc", "--dev-bind", "/dev", "/dev",
-            "--tmpfs", "/dev/shm", "--tmpfs", "/dev/mqueue", "--tmpfs", "/tmp"]
+            "--tmpfs", "/dev/shm", "--tmpfs", "/dev/mqueue", "--tmpfs", "/tmp",
+            "--setenv", "TMPDIR", "/tmp"]
     for path in SANDBOX_SYSTEM_DIRS:
         head += ["--ro-bind-try", path, path]
     for path in site.confine_ro_roots:

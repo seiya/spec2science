@@ -1619,7 +1619,7 @@ class SiteRunConfinementTests(unittest.TestCase):
         out["dev"] = os.stat("/dev").st_dev
         out["tmp"] = os.path.ismount("/tmp")
         out["ns"] = [os.readlink("/proc/self/ns/" + ns) for ns in ("pid", "ipc")]
-        out["env"] = os.environ.get("SITE_SETUP")
+        out["env"] = [os.environ.get("SITE_SETUP"), os.environ.get("TMPDIR")]
         out["cwd"] = os.getcwd()
         print(json.dumps(out))
         """)
@@ -1650,12 +1650,13 @@ class SiteRunConfinementTests(unittest.TestCase):
                                               ro=[str(job / "bin"), str(job / "cases")])
             own = job / "run" / "own"
             asked = json.dumps([srv.getsockname()[1], [str(p) for p in files.values()],
-                                [str(own), str(files["bin"]), str(files["case"])]])
+                                [str(own), *(str(files[f]) for f in ("bin", "case", "tool"))]])
             seen = {}
             for name, argv in (("free", []), ("confined", head)):
                 done = subprocess.run([*argv, "/usr/bin/python3", "-c", self._PROBE, asked],
                                       capture_output=True, text=True, check=False,
-                                      cwd=job / "run", env={**os.environ, "SITE_SETUP": "set"})
+                                      cwd=job / "run", env={**os.environ, "SITE_SETUP": "set",
+                                           "TMPDIR": str(root)})
                 self.assertEqual(done.returncode, 0, done.stderr)
                 seen[name] = json.loads(done.stdout)
             self.assertTrue(own.is_file())
@@ -1666,10 +1667,11 @@ class SiteRunConfinementTests(unittest.TestCase):
                                              "checkout": "refused"})
         self.assertEqual((seen["free"]["net"], seen["confined"]["net"]), ("ok", "refused"))
         confined = seen["confined"]
-        self.assertEqual([confined[f"w {p}"] for p in (own, files["bin"], files["case"])],
-                         ["ok", "refused", "refused"])
+        self.assertEqual([confined[f"w {p}"] for p in
+                          (own, files["bin"], files["case"], files["tool"])],
+                         ["ok", "refused", "refused", "refused"])
         self.assertEqual((confined["tmp"], confined["env"], confined["cwd"]),
-                         (True, "set", str(job / "run")))
+                         (True, ["set", "/tmp"], str(job / "run")))
         # Where an unconfined run could leave a value for this one: another filesystem, empty.
         for store, (dev, held) in confined["stores"].items():
             self.assertNotEqual(dev, seen["free"]["stores"][store][0], store)

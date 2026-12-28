@@ -13286,7 +13286,7 @@ class Conductor:
         if remote:
             built, ran = self._private_suite_site_job(
                 refs, child_arid, tc, src=src, work=work, build_args=build_args,
-                run_argv=run_argv, run_env=launch.env, command_log=command_log,
+                run_argv=run_argv, launch=launch, command_log=command_log,
                 attribution=attribution)
         else:
             built = self._host_run(tool_compile_project, {
@@ -13339,7 +13339,7 @@ class Conductor:
     def _private_suite_site_job(
             self, refs: NodeRefs, child_arid: str, tc: Mapping[str, str], *, src: Path,
             work: Path, build_args: Callable[[str, str], list[str]],
-            run_argv: Callable[[str, str], list[str]], run_env: Mapping[str, str],
+            run_argv: Callable[[str, str], list[str]], launch: Any,
             command_log: Path, attribution: Mapping[str, str],
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         """The two commands of a scoring as one job at this run's remote site (issue #921),
@@ -13386,10 +13386,12 @@ class Conductor:
                                  build_args(f"{base}/build", f"{base}/bin"))
 
         common = {"command_log_path": command_log, "capture_limit": _FULL_CAPTURE_LIMIT}
-        # Exits 0 when every entry under `$1` is a regular file or a directory, else prints the
-        # others and exits 1, as it does when `find` cannot list a directory.
-        entries = ("sh", "-c", 'odd=$(find "$1" ! -type f ! -type d) && [ -z "$odd" ] || '
-                               '{ printf "%s\\n" "$odd"; exit 1; }', "sh")
+        # Exits 0 when every entry under `$1` is a regular file or a directory, else removes the
+        # others, prints them and exits 1. Removed, so that scp does not follow one: it fails on a
+        # dangling link, which would be recorded as the transport's failure and not the run's.
+        entries = ("sh", "-c",
+                   'odd=$(find "$1" ! -type f ! -type d -print -exec rm -f {} +); '
+                   '[ -z "$odd" ] || { printf "%s\\n" "$odd"; exit 1; }', "sh")
         result = execute_job(JobRequest(
             site=site, job_dir=jdir, ship=ship,
             commands=(
@@ -13404,7 +13406,7 @@ class Conductor:
                     argv=(*head("run", rw=("run",), ro=("bin", "cases")),
                           *run_argv(f"{jdir}/bin", f"{jdir}/cases")),
                     record_argv=tuple(run_argv(str(work / "bin"), str(work / "cases"))),
-                    cwd=f"{jdir}/run", record_cwd=str(work / "run"), env=dict(run_env),
+                    cwd=f"{jdir}/run", record_cwd=str(work / "run"), env=dict(launch.env),
                     timeout_sec=RUN_PROGRAM_TIMEOUT_SEC, **common),
                 CommandSpec(
                     tag="private_run_entries", tool_name="run_program",
@@ -13413,18 +13415,18 @@ class Conductor:
                     timeout_sec=60, **common)),
             dirs=("bin", "build",
                   *("/".join(("run", *raw_dir)) for raw_dir in self._run_raw_dirs(refs))),
-            attribution=attribution, required_programs=(build_compiler(tc),),
+            attribution=attribution,
+            # The job script asks for each command's program, which is the head's here: what runs
+            # under it is asked for by name, so that a machine without it is the site's failure.
+            required_programs=(build_compiler(tc), build_argv(jdir)[0], *launch.argv_prefix[:1]),
         ), local_tmp=work / "site")
         for name in ("bin", "run"):
             shutil.move(str(result.collected / name), str(work / name))
         built, ran, scanned = result.results
         if scanned is not None and not scanned.get("ok"):
-            finding = (str(scanned.get("stdout") or "").strip() or f"{jdir}/run",
-                       "an entry the run left",
-                       "is neither a regular file nor a directory, or could not be examined")
-            ran = {**ran, "ok": False, "error": _run_dir_entry_reason(finding, name_entry=False),
-                   "stderr": f"{ran.get('stderr') or ''}\n"
-                             f"[{_run_dir_entry_reason(finding, name_entry=True)}]"}
+            ran = {**ran, "ok": False,
+                   "error": f"{RUN_DIR_ENTRY_REFUSED}: neither a regular file nor a directory: "
+                            f"{str(scanned.get('stdout') or '').strip()}"}
         return built, ran
 
     def calibrate_private_suite(self, refs: NodeRefs, child_arid: str, suite: Any,
