@@ -3,7 +3,7 @@
 ## Position
 `Tune` is an **optional flow** separated from the core workflow (`Spec → Compile → TestContract → Generate → SourceReview → Build → Validate`). It starts from a node certified for one target and ends with the same node certified for the same target from a faster source. The search for the faster source is an external `LLM` tuner's; the host hands the tuner a package, judges what it returns, and certifies nothing outside the core workflow. The first tuner is [VibeCodeHPC](https://github.com/Katagiri-Hoshino-Lab/VibeCodeHPC). The minimal form is tracked in [issue #926](https://github.com/seiya/spec2science/issues/926).
 
-State: steps 1 to 3 of §1 are implemented (`tools/tune.py`). Steps 5 and 6 are not: `Generate` does not read a lowering specification yet (the second pull request of that issue).
+State: steps 1 to 3 of §1 are implemented (`tools/tune.py`). Step 4 is a person's work with an `LLM` of their choice. Steps 5 and 6 are not implemented: `Generate` does not read a lowering specification yet (the second pull request of that issue). No external tuner has worked on a package yet.
 
 ## The override-allowed boundary (must read)
 
@@ -36,14 +36,14 @@ The operator's procedures are `skills/workflow-tune-generate` (steps 1, 2 and 4)
 ## 2. Configuration
 `<spec_ref>/tuning/<target_id>.yaml`, written by a person and passed as `--config`, states which inputs the comparison varies and which case is timed. The module docstring of `tools/tune.py` is canonical for its keys. No phase reads it and no `derivation key` holds it. The configuration of `shallow_water2d_rusanov_p0_ssprk2` in the sample Project is the example.
 
-- `compare.vary` names the inputs whose value changes what the kernel does beyond its size, over their admissible range. A comparison at the contract's values alone misses a defect that shows only where, for example, a flow meets the topography ([issue #900](https://github.com/seiya/spec2science/issues/900)).
+- `compare.vary` names every input whose value changes what the kernel does beyond its size, physical constants and amplitudes included, over its admissible range. A source that hard-codes an input this list leaves out agrees, as does one that is wrong only at values it does not reach. A comparison at the contract's values alone misses a defect that shows only where, for example, a flow meets the topography ([issue #900](https://github.com/seiya/spec2science/issues/900)).
 - `compare.set` shortens the runs and turns off the captures no predicate reads.
 - `bench` is one configuration, long enough that its time repeats. Its case has no direction in which the state is uniform, because a source that branches on that is faster on that case alone. Its extents are larger than those compared and are no multiple of a block, because a path taken only on a large grid is judged there alone.
 
 ## 3. The package and the comparison
 The package is `requirement_definition.md` and `BaseCode/`. `BaseCode/src/` holds the source to change, with the driver and the build control file `Build` wrote. The certified source, the dependencies' certified sources, the case files and the judging program are beside it, so the package runs without this repository. `python3 run.py test` compares, `python3 run.py bench` times.
 
-- **Judgment.** The contract's own cross-target predicates, with the captures of the certified source as the comparand. No threshold is introduced.
+- **Judgment.** The contract's own cross-target predicates, with the captures of the certified source as the comparand. An output no such predicate names is not compared. No threshold is introduced.
 - **Cases.** The cases those predicates compare, one per physical setting, continuation cases excluded, at 32 consecutive extents in each direction, from 8 on. Every remainder by every factor up to 32 therefore occurs, and the comparison does not need the source's block size. The cases of one process go in pairs of the same extents, and the extents change from pair to pair: a work array kept between calls meets another size, and one filled once per size meets other inputs.
 - **Inputs.** The first extents run the contract's own values, which hold the exact zeros and the points where a kernel branches. The others draw the inputs of `compare.vary`.
 - **Execution shapes.** The processes take the certified shape of the target profile and those of its `execution.sweep` in turn, so a loop divided for one number of threads meets another.
@@ -59,14 +59,15 @@ An export is refused when the certified kernel itself refuses one of the cases: 
 The record is `<pipeline_ref>/tune/<trial_id>/tune_meta.json`, beside a copy of the source. Its `status` is `agree`, `disagree`, or `failed` for a source that does not build or run. `gate_findings` lists what the static half of `Generate.gate` reports on the source. It decides nothing about the source, and it is read before step 4: a form the gate refuses cannot be regenerated, so the lowering specification does not ask for it. `SourceReview` does not read the returned source; it reviews the regenerated one.
 
 Limits:
-- A defect common to both sources is not seen, nor is one in a refused input, at an extent below 8, in a remainder by a factor above 32, on a path taken only at extents above those compared (at most 87) and not at those of the timing case, in a call that does not start from the case's initial time (continuation cases are not compared), or a race that agrees on every run.
+- A defect common to both sources is not seen, nor is one in a refused input, at an extent below 8, in a remainder by a factor above 32, in an input `compare.vary` does not name, in an output no cross-target predicate names, in elements both sources leave unwritten, at a time after the end `compare.set` gives, in a call that does not start from the case's initial time (continuation cases are not compared), or a race that agrees on every run.
+- A path taken only at extents above those compared (at most 87) is judged at the timing case alone: its extents, inputs and thread count.
 - A node with fewer than three compared settings runs one size per process.
 - A source that does not end is stopped by the operator, and leaves no record.
 - One process at the local site; no external library in the closure; one source file per node.
-- A node is covered when each compared case can take any extent. It is not when its interface fixes the extents, when a case gives an array as literal values, or when another input must follow the extent (`nx_total = nx + 2 ng`). Most `component` nodes of the sample Project are of the last two kinds; a `problem` that calls them is the subject to tune.
+- A node is covered when each compared case can take any extent. It is not when its interface fixes the extents, when a case gives an array as literal values, or when another input must follow the extent (`nx_total = nx + 2 ng`). Most `component` nodes of the sample Project are of the last two kinds; the sources of such a dependency stay fixed when a `problem` that calls it is tuned.
 
 ## 5. The lowering specification
-`<spec_ref>/tuning/<target_id>.md`, one per node and target. It states how the computation is laid out: loop structure, which serial parts to thread, blocking, fusion, layout and lifetime of work arrays, with the measured effect of each. It does not state the algorithm, expected values or test cases, and it contains no source text to copy. It is a recommendation to the generator.
+`<spec_ref>/tuning/<target_id>.md`, one per node and target. It states how the computation is laid out: loop structure, which serial parts to thread, blocking, fusion, layout and lifetime of work arrays, with the effect the tuner measured for each, marked as the tuner's figure: the host times the source as a whole. It does not state the algorithm, expected values or test cases, and it contains no source text to copy. It is a recommendation to the generator.
 
 ## 6. Running the tuner
 A tuner may start its agents with their permission checks off; VibeCodeHPC does. It runs in an account or a container that sees the exported package alone and holds no credential to a billed machine. `check` runs the returned source as the operator's user, unconfined.
