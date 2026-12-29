@@ -1,33 +1,29 @@
 ---
 name: workflow-tune-generate
-description: Use this when running the generate of the Tune stage and generating lowering-plan (`target_lowering_plan`) override candidates while keeping the `spec.ir.yaml` finalized in the core workflow and the target profile invariant (but for its `execution.block_size`). As an optional flow, it applies to the work of expanding trial candidates from the performance-exploration `tuning.spec`.
+description: Use this when tuning a certified node for speed with an external LLM tuner (the optional flow `Tune`) — writing the tuner's configuration, exporting the package with `tools/tune.py export`, handing it over, and drafting the lowering specification from the source that came back. The check of that source is `workflow-tune-verify`.
 ---
 
 # Workflow Tune Generate
 
 ## Purpose
-Fix the candidate-generation responsibility of the Tune stage, and create performance-exploration candidates under fixed physics conditions. This flow is an **optional flow** separated from the core workflow, and treats `spec.ir.yaml` and the target profile (`spec/targets/<target_id>.yaml`) as invariant premises, the profile's `execution.block_size` alone excepted.
-
-## Scope
-- the work of generating override variants of the CodegenBundle's `target_lowering_plan` from `tuning.spec`
-- the work of generating exploration-space expansion candidates with `LLM` assistance
+Prepare a certified node for an external tuner, and turn what the tuner returns into a lowering specification. `docs/TUNING_WORKFLOW.md` is canonical for the flow; this file is the procedure of its steps 1, 2 and 4.
 
 ## Requirements
-- Fix the `case` / `io_contract` / `dependency` sections of `spec.ir.yaml`, and do not change the physics algorithm (the `Controlled Spec`'s; the IR restates none, issue #737).
-- Generate candidates by changing **only the lowering plan** (`target_lowering_plan`: `parallelization` / `data_layout` / `fusion` / `decomposition` / `communication` / `accelerator_mapping`). The one target-profile field a candidate may change is `execution.block_size` (the threads per block the host imposes on the kernel launches, a value the target's parallel backend admits; issue #512). Changing `spec.ir.yaml` or any other part of the target profile (`hardware.*` / `toolchain.*` / `parallel.backend` / the rest of `execution.*` / `harness`) is forbidden (canonical boundary: "The override-allowed boundary" section of `docs/TUNING_WORKFLOW.md`).
-- When `tuning.spec` includes an entry that overrides the IR or the target profile (other than `execution.block_size`), do not launch Tune and stop with `fail_closed`.
-- Prioritize safe knobs such as `tile`, `fuse`, `vectorize`, and `layout`.
-- Keep `target_lowering_plan.parallelization` an object whose `model` member names the parallel model (`"none"` when nothing is parallelized). The `Generate.gate` parallel-directive floor reads the model from that member (and the `method` / `scheme` / `kind` spellings; `docs/workflow/CODEGEN_BUNDLE_CONTRACT.md` §Target lowering plan), and only a model naming `none` or another model exempts the variant from it — a model named under any other key declines nothing, so the target's OpenMP floor applies. A brand-new member inside an optional plan section is fine.
-- When proposing a new implementation pattern, record the basis for adding it to the `search_space` of `tuning.spec`.
-- When using the `LLM`, apply the `LLM` conventions of `SPEC.md` and output `<stage>_meta.json`.
+- The node is certified for the target at the local site. The tool refuses otherwise.
+- Only the lowering of the node's own source is varied (`docs/TUNING_WORKFLOW.md` §The override-allowed boundary).
+- The tuner runs where §6 of that document says.
 
 ## Operations Rules
-1. Issue an `impl_hash` per candidate, and do not re-run a duplicate candidate. `impl_hash` is computed from the target profile (with the candidate's `execution.block_size` when it overrides one) and the final value of the candidate's `target_lowering_plan` (after the override; `docs/PERFORMANCE_DIAGNOSTICS.md` §3).
-2. After candidate generation, save the variant lowering plan to a separate path, and run the same `Generate` / `SourceReview` / `Build` / `Validate` as the core workflow with the same `case` and the same target profile (with the candidate's `execution.block_size` when it overrides one, and a block-size sweep of every other block size the profile names; `docs/TUNING_WORKFLOW.md` §The override-allowed boundary).
-3. Make `debug_mode=false` the standard, and do not save failed-attempt artifacts.
-4. On a candidate-generation failure, update `last_fail_reason` and hand it to verify.
+1. Write `<spec_ref>/tuning/<target_id>.yaml` (§2 of that document). Take the names of the extents and inputs from the node's certified `spec.ir.yaml`, and the ranges of `compare.vary` from the inputs' admissible range in `controlled_spec.md`: every input the kernel's result depends on, not the positions of the initial state alone.
+2. In the Project root, run `python3 ../tools/tune.py export <spec_ref> --target <target_id> --config <spec_ref>/tuning/<target_id>.yaml --out <new directory>` (the path to `tools/` is the framework's). When it refuses because the certified source does not finish a case, narrow the ranges of `compare.vary`. When the set it names draws nothing (`s0`, `bench`), the case cannot take that extent: change the extents of `bench.inputs`, and for `s0` the node is not covered (§4 Limits of that document).
+3. In `<out>/BaseCode/`, run `python3 run.py test` and `python3 run.py bench` once before the hand-over. The source to change is still the certified one, so the comparison reports no disagreement and the speedup is 1 within the machine's noise.
+4. Fill the last section of `<out>/requirement_definition.md` and hand `<out>` to whoever runs the tuner.
+5. Check the returned source with `workflow-tune-verify`. Continue only when its status is `agree`.
+6. Draft `<spec_ref>/tuning/<target_id>.md` (§5 of that document) from the certified source, the returned source and the tuner's log. State each change of layout, the part of the computation it applies to, and the effect the tuner's log gives for it, marked as the tuner's figure (`check` times the source as a whole; for the effect of one change by the host, run it on a source with that change alone). Leave out a form that `gate_findings` names.
+7. Give the draft to the operator to edit and commit.
+
+`Generate` does not read that file yet (`docs/TUNING_WORKFLOW.md` §Position); the regeneration waits for it.
 
 ## Decision Criteria
-- All candidates satisfy the `case` / `io_contract` / `dependency` fixed conditions of `spec.ir.yaml`.
-- The candidate diff is limited to the lowering plan (`target_lowering_plan`).
-- The metadata holds the information needed for re-execution.
+- The package's own `test` agrees on the unchanged source.
+- Every statement of the draft is about lowering: none changes a result beyond the contract's cross-target tolerance.

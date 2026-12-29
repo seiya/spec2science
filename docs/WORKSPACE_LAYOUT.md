@@ -167,6 +167,8 @@ workspace/
                 │           ├── summary.json
                 │           ├── trial_meta.json
                 │           └── validate_meta.json
+                ├── tune/                              (only where the optional flow `Tune` checked a source; `tools/tune.py`, no phase reads it)
+                │   └── <trial_id>/                    (`tune_meta.json` and a copy of the source it judges)
                 └── lineage.json                       (the id lineage between phases)
 ```
 

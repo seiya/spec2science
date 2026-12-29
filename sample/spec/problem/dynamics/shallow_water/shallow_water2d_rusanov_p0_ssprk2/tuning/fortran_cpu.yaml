@@ -1,0 +1,23 @@
+# What `tools/tune.py` compares and times for this node on this target (docs/TUNING_WORKFLOW.md
+# §2). No phase reads it and no derivation key holds it. The names of the inputs and the case are
+# those of the node's certified IR.
+compare:
+  extents: [grid.nx, grid.ny]
+  # A few steps from the initial state, and the initial and final captures alone.
+  set: {time.t_end: 0.02, history.every: 0, restart_points.every: 0}
+  # Gravity, the depth and the wave height, and the position of the wave and of the topography over
+  # the periodic domain.
+  vary:
+    constants.g: [5.0, 15.0]
+    initial.H_0: [0.5, 2.0]
+    initial.eta0: [0.001, 0.1]
+    initial.shift_x_fraction: [0.0, 1.0]
+    initial.shift_y_fraction: [0.0, 1.0]
+    x_c_fraction: [0.0, 1.0]
+    y_c_fraction: [0.0, 1.0]
+bench:
+  # An oblique wave over the topography: nothing is uniform in a direction. The extents are no
+  # multiple of a block.
+  base_case: swe2d_resp_n064_sx000_sy000_dts100
+  inputs: {grid.nx: 250, grid.ny: 253, history.every: 0}
+  repeats: 5

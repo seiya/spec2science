@@ -37,7 +37,7 @@ This document set is organized so that "the reading order = the way to proceed".
 - `PERFORMANCE_DIAGNOSTICS.md`
 
 ### Optional flows (optional flows, outside the core workflow)
-- `TUNING_WORKFLOW.md` (Tune: implementation-discretion variant exploration / Promote: promotion to the official version)
+- `TUNING_WORKFLOW.md` (Tune: performance tuning of a certified node with an external tuner)
 
 ### Developing this repository (not part of the workflow)
 - `DEVELOPMENT.md`

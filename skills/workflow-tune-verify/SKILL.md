@@ -1,34 +1,27 @@
 ---
 name: workflow-tune-verify
-description: Use this when running the verify of the Tune stage and evaluating the physics passing, quality conditions, and performance objective function of a candidate lowering-plan (`target_lowering_plan`) variant to judge whether to adopt it. It applies to fixing the `best impl` and judging the move to regression.
+description: Use this when checking a source an external tuner returned for a certified node, or the source `Generate` wrote from a lowering specification (the optional flow `Tune`) — running `tools/tune.py check`, reading its record, and deciding whether the flow goes on, repeats or stops.
 ---
 
 # Workflow Tune Verify
 
 ## Purpose
-Fix the verification responsibility of the Tune stage candidates, and select the adopted candidate by objective metrics. This flow is part of an **optional flow** separated from the core workflow.
-
-## Scope
-- the trial-result evaluation of a candidate lowering-plan (`target_lowering_plan`) variant
-- the finalization of the `best impl` and the re-tuning judgment
+Decide what a tuned source is worth from the host's own comparison and timing. `docs/TUNING_WORKFLOW.md` is canonical for the flow; this file is the procedure of its steps 3 and 6.
 
 ## Requirements
-- Exclude a physics `fail` candidate from the performance-evaluation target.
-- Do not adopt a candidate whose quality-comparison result is a failure.
-- The performance evaluation uses the statistics of `perf.json`, and ranks by the objective function.
-- Handle the re-measurement result of the same point, and make a noise-robust judgment.
-- Make it a required condition that the adopted candidate is traceable in `trial_meta.json` and `lineage.json`.
-- The workflow mode uses `SPEC2SCIENCE_WORKFLOW_EXEC_MODE` as the canonical source, and applies `dev` when unset.
-- In `dev` mode, it is a `Tune fail` the moment `issue_severity=major|critical` is detected, and treating it as a minor exception is forbidden.
+- Nothing the tuner reports is used as a result.
+- The check runs on a machine with free cores: the record's `load_average` says whether the times can be read.
 
 ## Operations Rules
-1. Keep only candidates whose `verdict` and `aggregate_verdict` are `pass` as adoption candidates.
-2. Among the adoption candidates, fix the variant lowering plan with the maximum objective function as the `best impl`.
-3. Under a new-architecture or new-compiler condition, run the re-tuning judgment.
-4. Save the judgment basis in the `tuning`-family metadata, and hand it to regression monitoring.
-5. When it `fail` in `dev` mode, record the basis needed to create `failure_analysis.json` (the failure reason, the target trial, the judgment evidence).
+1. In the Project root, run `python3 ../tools/tune.py check <spec_ref> --target <target_id> --config <spec_ref>/tuning/<target_id>.yaml --variant <returned source>` (the path to `tools/` is the framework's).
+2. Read the record it names (`docs/TUNING_WORKFLOW.md` §4):
+   - `failed`: the source does not build or a run stopped. `error` holds the output. A stop in the bounds-checked build is an access outside an array.
+   - `disagree`: each entry of `comparison.disagree` names the binary, the set and the case; `inputs` of the record holds the extents and the drawn inputs that set ran the case with. Of the cases that fail one criterion in one set, the first alone is named. An entry of `timing.disagree` names the timing case. Return the case with those inputs to the tuner: the check's sets are not the exported package's, although their names are the same. The source is not used further.
+   - `agree`: read `timing` and `gate_findings`, and go on with step 4 of the flow (`workflow-tune-generate`).
+3. For the closing check, the regenerated source is the certified one. Compare its time with the returned source's by running the same command with the returned source as `--variant`: a speedup above 1 is the shortfall of the regeneration. The same command with the source certified before (in the pipeline the first check's record lies under) gives the inverse of the gain.
+4. When a shortfall remains, name the statements of the lowering specification the regenerated source did not follow, edit the text, and repeat the regeneration, three rounds in all at most.
+5. Record on the issue that tracks the tuning: the two times, the seeds, the record's path, and the shortfall that remains.
 
 ## Decision Criteria
-- The adopted candidate satisfies the required physics and quality conditions.
-- The performance ranking can be reproduced from the saved values of `perf.json`.
-- The finalization basis of the `best impl` is traceable.
+- A decision to go on rests on a record whose `status` is `agree`.
+- Speed decides whether to repeat, and never whether a source is certified.

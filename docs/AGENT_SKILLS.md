@@ -11,8 +11,7 @@ This document defines the reference conventions for the `skills` used in the pro
 > until PR-J4-b the default was a `pure-function leaf`, which held no tools and received its whole
 > contract inlined in a `pure_*.txt` prompt.) The five core phase `SKILL`s are deleted with the
 > agentic leaf that read them. What is left under `skills/` is the procedures an OPERATOR runs — the
-> optional `Tune` / `Promote` flows, the audits, the spec input check, the timing audit, the two `Spec`-phase aids (spec from code, spec interface draft) — plus the
-> reserved `Tune` / `Promote` surface. This document maps those, and records where each core
+> optional `Tune` / `Promote` flows, the audits, the spec input check, the timing audit, the two `Spec`-phase aids (spec from code, spec interface draft). This document maps those, and records where each core
 > phase's contract went.
 
 ## Purpose
@@ -72,8 +71,8 @@ names a `SKILL`.
 - Repair turns: `tools/prompt_templates/workshop_ir_repair.txt` on `TestContract.generate`, `workshop_bundle_repair.txt` (`m3c`), `workshop_bundle_repair_failed_test.txt` (`m3c`, a turn over the tests its source failed) and `workshop_bundle_repair_harness.txt` (`harness`) on `Generate.generate`, and `workshop_verdict_repair.txt` on the judging substeps, `SourceReview confirm` and `TestContract dispute` (`pure_bundle_repair.txt` was the pure leaf's, deleted in PR-J4-b)
 
 ## phase-to-Skill correspondence table (optional flows)
-- `Tune generate`: `skills/workflow-tune-generate/SKILL.md`
-- `Tune verify`: `skills/workflow-tune-verify/SKILL.md`
+- `Tune generate`: `skills/workflow-tune-generate/SKILL.md` (the export to an external tuner, and the draft of the lowering specification from its result)
+- `Tune verify`: `skills/workflow-tune-verify/SKILL.md` (the check of the tuner's result, and of the regenerated source)
 - `Promote`: `skills/workflow-promote/SKILL.md`
 
 ## Auxiliary Skills

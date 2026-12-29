@@ -20,7 +20,7 @@ The phase boundary is cut by **"the hierarchy of observable primary artifacts"**
 
 ## Optional flows
 
-Optimization (`Tune`) and promotion (`Promote`) are removed from the required path of the core workflow and treated as independent optional flows. The core workflow does not mix structural IR and implementation discretion; Tune explores this as variants. Both are required flows of the product whose design is not yet scheduled; their reserved contract, and the decision to keep it until they are designed, are recorded in `docs/design/simplification_program.md` §Premise statements.
+Optimization (`Tune`) and promotion (`Promote`) are removed from the required path of the core workflow and treated as independent optional flows. The core workflow does not mix structural IR and implementation discretion; `Tune` has an external tuner explore the latter (`docs/TUNING_WORKFLOW.md`, [issue #926](https://github.com/seiya/spec2science/issues/926)). Both are required flows of the product. The design of `Promote` is not yet scheduled; its reserved contract, and the decision to keep it until it is designed, are recorded in `docs/design/simplification_program.md` §Premise statements.
 
 ## Common part (canonical source)
 

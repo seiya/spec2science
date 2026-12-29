@@ -6324,7 +6324,7 @@ def _allowed_output_paths_for_launch(
     (`_canonical_command_log_paths_for_request`) derives the cross-phase log from `source_id`.
 
     The reserved `tune` / `promote` flows (issue #174) keep their contract match: no launcher
-    builds their requests yet, and their output layout is stated here and nowhere else.
+    builds their requests (`tools/tune.py` launches none and writes its trial record itself).
     """
     raw_candidates = (
         request_payload.get("allowed_output_paths")
