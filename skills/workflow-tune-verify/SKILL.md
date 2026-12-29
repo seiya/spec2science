@@ -16,9 +16,9 @@ Decide what a tuned source is worth from the host's own comparison and timing. `
 1. In the Project root, run `python3 ../tools/tune.py check <spec_ref> --target <target_id> --config <spec_ref>/tuning/<target_id>.yaml --variant <returned source>` (the path to `tools/` is the framework's).
 2. Read the record it names (`docs/TUNING_WORKFLOW.md` §4):
    - `failed`: the source does not build or a run stopped. `error` holds the output. A stop in the bounds-checked build is an access outside an array.
-   - `disagree`: each entry of `comparison.disagree` names the binary, the set and the case, whose extents are in `extents`; an entry of `timing.disagree` names the timing case. Return them to the tuner. The source is not used further.
+   - `disagree`: each entry of `comparison.disagree` names the binary, the set and the case, whose extents are in `extents`. Of the cases that fail one criterion in one set, the first alone is named. An entry of `timing.disagree` names the timing case. Return them to the tuner. The source is not used further.
    - `agree`: read `timing` and `gate_findings`, and go on with step 4 of the flow (`workflow-tune-generate`).
-3. For the closing check, the regenerated source is the certified one. Compare its time with the returned source's by running the same command with the returned source as `--variant`: a speedup above 1 is the shortfall of the regeneration. The same command with the source certified before gives the inverse of the gain.
+3. For the closing check, the regenerated source is the certified one. Compare its time with the returned source's by running the same command with the returned source as `--variant`: a speedup above 1 is the shortfall of the regeneration. The same command with the source certified before (in the pipeline the first check's record lies under) gives the inverse of the gain.
 4. When a shortfall remains, name the statements of the lowering specification the regenerated source did not follow, edit the text, and repeat the regeneration, three rounds in all at most.
 5. Record on the issue that tracks the tuning: the two times, the seeds, the record's path, and the shortfall that remains.
 

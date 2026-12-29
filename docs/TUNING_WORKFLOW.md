@@ -38,18 +38,18 @@ The operator's procedures are `skills/workflow-tune-generate` (steps 1, 2 and 4)
 
 - `compare.vary` names the inputs whose value changes what the kernel does beyond its size, over their admissible range. A comparison at the contract's values alone misses a defect that shows only where, for example, a flow meets the topography ([issue #900](https://github.com/seiya/spec2science/issues/900)).
 - `compare.set` shortens the runs and turns off the captures no predicate reads.
-- `bench` is one configuration, long enough that its time repeats. Its case has no zero field and no direction in which the state is uniform: a source that branches on either is faster on that case alone.
+- `bench` is one configuration, long enough that its time repeats. Its case has no direction in which the state is uniform, because a source that branches on that is faster on that case alone. Its extents are larger than those compared and are no multiple of a block, because a path taken only on a large grid is judged there alone.
 
 ## 3. The package and the comparison
 The package is `requirement_definition.md` and `BaseCode/`. `BaseCode/src/` holds the source to change, with the driver and the build control file `Build` wrote. The certified source, the dependencies' certified sources, the case files and the judging program are beside it, so the package runs without this repository. `python3 run.py test` compares, `python3 run.py bench` times.
 
-- **Judgment.** The contract's own cross-target predicates, with the captures of the certified source as the comparand. No threshold is introduced. A case that yields no comparison is a disagreement.
-- **Cases.** The cases those predicates compare, one per physical setting, continuation cases excluded, at 32 consecutive extents in each direction, from 8 on. Every remainder by every factor up to 32 therefore occurs, and the comparison does not need the source's block size. The cases one process runs differ in their extents, so a work array kept between calls meets another size.
+- **Judgment.** The contract's own cross-target predicates, with the captures of the certified source as the comparand. No threshold is introduced.
+- **Cases.** The cases those predicates compare, one per physical setting, continuation cases excluded, at 32 consecutive extents in each direction, from 8 on. Every remainder by every factor up to 32 therefore occurs, and the comparison does not need the source's block size. The cases of one process go in pairs of the same extents, and the extents change from pair to pair: a work array kept between calls meets another size, and one filled once per size meets other inputs.
 - **Inputs.** The first extents run the contract's own values, which hold the exact zeros and the points where a kernel branches. The others draw the inputs of `compare.vary`.
 - **Execution shapes.** The processes take the certified shape of the target profile and those of its `execution.sweep` in turn, so a loop divided for one number of threads meets another.
 - **Result.** A case in which the kernel reports failure through its result argument is a disagreement.
 - **Bounds.** The source is also built with the target compiler's bounds checks and compared on the same cases.
-- **Timing.** The two sources run in turn, and the median of the times the harness records is compared. The captures of the last timed runs are judged too: a source that stops early has no speed.
+- **Timing.** The two sources run in turn, and the median of the times the harness records is compared. The captures of each timed run are judged too: a source that stops early has no speed.
 
 An export is refused when the certified kernel itself refuses one of the cases: two sources that both stop at once agree about nothing.
 
@@ -59,7 +59,9 @@ An export is refused when the certified kernel itself refuses one of the cases: 
 The record is `<pipeline_ref>/tune/<trial_id>/tune_meta.json`, beside a copy of the source. Its `status` is `agree`, `disagree`, or `failed` for a source that does not build or run. `gate_findings` lists what the static half of `Generate.gate` reports on the source. It decides nothing about the source, and it is read before step 4: a form the gate refuses cannot be regenerated, so the lowering specification does not ask for it. `SourceReview` does not read the returned source; it reviews the regenerated one.
 
 Limits:
-- A defect common to both sources is not seen, nor is one in a refused input, at an extent below 8, in a remainder by a factor above 32, or a race that agrees on every run.
+- A defect common to both sources is not seen, nor is one in a refused input, at an extent below 8, in a remainder by a factor above 32, on a path taken only at extents above those compared (at most 87) and not at those of the timing case, in a call that does not start from the case's initial time (continuation cases are not compared), or a race that agrees on every run.
+- A node with fewer than three compared settings runs one size per process.
+- A source that does not end is stopped by the operator, and leaves no record.
 - One process at the local site; no external library in the closure; one source file per node.
 - A node is covered when each compared case can take any extent. It is not when its interface fixes the extents, when a case gives an array as literal values, or when another input must follow the extent (`nx_total = nx + 2 ng`). Most `component` nodes of the sample Project are of the last two kinds; a `problem` that calls them is the subject to tune.
 
