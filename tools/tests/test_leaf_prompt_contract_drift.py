@@ -1390,7 +1390,7 @@ PINNED: dict[str, str] = {
     # leaf-138 (issue #926): the default-shape generator's template names the lowering
     # specification it is seeded when a person wrote one, and the CUDA C++ generator's fragment
     # drops its sentence on the optimization flow. Moved: those two.
-    "leaf-138": "eca8c5123e9fa324db759eb36c737817e4cd8dbce5e82b2a9ee57369836bc70f",
+    "leaf-138": "a62e6d5c944701fa504510a0fd5a9db300401b233f4c9f6461cde49122c240cf",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
