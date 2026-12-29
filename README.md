@@ -25,7 +25,7 @@ The core workflow is seven phases. Each phase produces exactly one kind of prima
 | 3 | Build | source → binary (deterministic) | `binary/<binary_id>/bin/` |
 | 4 | Validate | execution and pass/fail judgment | `verdict.json` / `aggregate_verdict.json` |
 
-`Tune` (implementation-variant exploration) and `Promote` (publication to `releases/`) are optional flows outside the core workflow. `Tune` is implemented up to the check of an external tuner's result (`docs/TUNING_WORKFLOW.md`), `Promote` is not (`docs/WORKFLOW.md` §Optional flows), and no `spec` in this tree carries an official release.
+`Tune` (implementation-variant exploration) and `Promote` (publication to `releases/`) are optional flows outside the core workflow. `Tune` is implemented for one node on one target with an external tuner (`docs/TUNING_WORKFLOW.md`), `Promote` is not (`docs/WORKFLOW.md` §Optional flows), and no `spec` in this tree carries an official release.
 
 From `SourceReview` onward, `spec.ir.yaml` is the contract for the calling interface, the cases and the I/O contract; a default-shape `Generate` producer reads the calling interface from `interface.yaml` and is shown neither the IR nor `tests.md`. `Generate` and `SourceReview` alone also read `controlled_spec.md`: the producer takes the algorithm from it, and the reviewer judges the source against it.
 

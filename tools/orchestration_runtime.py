@@ -2213,7 +2213,11 @@ def _strip_certification_keys(meta_path: Path) -> bool:
 #             libraries — the node's own declarations, when it declares any;
 #             profiles — when the node adopts a profile, as for test_contract: the producer
 #               is seeded each one's text (`_leaf_profile_spec_document`), and the interface's
-#               output hash does not move when a profile's text alone does.
+#               output hash does not move when a profile's text alone does;
+#             lowering_specification — present only when a person wrote one for this node and
+#               this target (`lowering_specification_ref`, issue #926): its digest. The
+#               producer is seeded it; the reviewer is not, so it is no member of
+#               source_review. Absent, every earlier key is as it was.
 #             HARNESS — ir — this node's certified test_contract output hash (`spec.ir.yaml`:
 #               the case set its self-test runs);
 #             spec.{controlled_spec,tests} — the producer is shown both;
@@ -2746,6 +2750,12 @@ def _spec_file_hash(repo_root: Path, spec_ref: str, name: str) -> str:
         raise DerivationInputsUnresolvable(
             f"derivation_inputs_unresolvable: spec file {spec_ref}/{name} is missing")
     return digest
+
+
+def lowering_specification_ref(spec_ref: str, target_id: str) -> str:
+    """Where a person writes the lowering specification of the node at `spec_ref` for one target
+    (`docs/TUNING_WORKFLOW.md` §5): read by the generate key and by the producer's context."""
+    return f"{spec_ref}/tuning/{target_id}.md"
 
 
 def _physics_members(repo_root: Path, node_key: str, spec: str, *,
@@ -3449,6 +3459,11 @@ def phase_derivation_inputs(
         # The physics revision the seed's controlled spec carries in front of the method
         # (issue #865); tests are not seeded here.
         default_inputs |= _physics_members(repo_root, node_key, spec, tests=False)
+        # The lowering specification a person wrote for this node and target (issue #926), which
+        # the producer is seeded. Present only when the file is, so no other node's key moves.
+        lowering = repo_root / lowering_specification_ref(spec, target.target_id)
+        if lowering.is_file():
+            default_inputs["lowering_specification"] = _compute_sha256(lowering)
         return default_inputs
     ir = need("ir_ref", ir_ref)
     ir_hash = _certified_output_hash(

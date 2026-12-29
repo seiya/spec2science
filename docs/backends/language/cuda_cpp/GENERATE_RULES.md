@@ -223,13 +223,14 @@ fixed once Generate certifies the bundle (`docs/IMPL_PLAN_SPEC.md` §Position). 
 another allocation, transfer or launch shape in its `accelerator_mapping` object, with a reason
 about the operation, is the producer's own claim and record. No check holds the source to that
 plan, or to the default while the plan is silent (the review finds a lowering only where
-it makes a returned value wrong); the choice itself is never a finding. The optimization flow (`Tune`, whose
-variants override the lowering plan, `accelerator_mapping` included: `docs/TUNING_WORKFLOW.md`
-§The override-allowed boundary) tries, measures and selects among these shapes freely,
-per-call allocation and cross-unit inlining by `-dlto` included. A pointwise dependency called
+it makes a returned value wrong); the choice itself is never a finding. The optimization flow
+(`Tune`, `docs/TUNING_WORKFLOW.md`) varies these shapes in the node's own source, per-call
+allocation included, and the lowering specification written from its result may recommend another
+than the default to the producer (§5 there). The compiler flags are fixed, so cross-unit inlining
+by `-dlto` is not among them. A pointwise dependency called
 from a host loop rather than inside a kernel is not one of these shapes: it keeps that loop on
 the host, and §4's rule for a loop the plan keeps on the host applies (its reason is about the
-loop); how a tuning variant's host loop is reviewed is the tuning flow's to settle. No gate reads this section. A count of
+loop). No gate reads this section. A count of
 `cudaMalloc` inside a loop body is easy to dodge and over-refuses a buffer grown on a loop's first
 iteration, and the device trace does not attribute a launch to a loop. The record a reader has is
 the per-kernel `Instances` of `kernel_trace.csv` (`DEVICE_TRACE.md` §4).
@@ -281,11 +282,10 @@ they never name the harness (§3's rule is unchanged), and never assign it.
 
 A literal block size, a block size chosen from the device's properties or an occupancy query, or
 a block size that differs between launches makes the sweep compare runs of one configuration;
-beyond the gate below, no check holds it (it makes no returned value wrong). Choosing the block size is not taken from the
-optimization flow: `execution.block_size` is the one target-profile field a `Tune` variant may
-override (`docs/TUNING_WORKFLOW.md` §The override-allowed boundary), so a variant that tries
-another block runs every launch at it, is measured and selected like any other, and is still
-compared across every other block size the profile names (its certified one and its sweep's); what §6 leaves to a plan's
+beyond the gate below, no check holds it (it makes no returned value wrong). The optimization
+flow (`Tune`) does not vary the block size either; `docs/TUNING_WORKFLOW.md` §The
+override-allowed boundary names it as the one target-profile field a later form may override. What
+§6 leaves to a plan's
 `accelerator_mapping` is how the work maps onto blocks and grid, not the threads per block.
 
 The `Generate.gate` static check holds a necessary condition of B.1
