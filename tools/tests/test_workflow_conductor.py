@@ -2764,6 +2764,41 @@ class FailedTestNoticeTest(unittest.TestCase):
                       notice.splitlines())
         self.assertNotIn("0.125", notice)
 
+    def test_nothing_is_cut_from_a_notice_that_fits_the_cap(self) -> None:
+        """The generator reads no test contract, so it cannot look a cut part up: a case's member
+        and a `bind` longer than the later levels show, and every unsatisfied predicate of the
+        case, are whole while the notice fits. The same case with one member over the cap is cut."""
+        later = wc._NOTICE_CASE_LEVELS[1]
+        field = {"h": " + ".join(f"x{i}" for i in range(200))}
+        bind = {"e": " + ".join(f"y{i}" for i in range(200))}
+        for value in (field, bind):
+            self.assertGreater(len(json.dumps(value)), later[0])
+        names = [f"q{i}" for i in range(later[1] + 2)]
+
+        def notice(inputs: dict) -> str:
+            ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": inputs,
+                                              "initial_state": field}]},
+                  "io_contract": {"tests": [{"test_id": "t"}], "predicates": [
+                      {"test_id": "t", "quantity": names[0], "expr": "e", "op": "le",
+                       "value": 1.0, "bind": bind}]}}
+            return wc._failed_test_notice(ir, {
+                "self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+                    self._test("t", "fail", *({
+                        "quantity": q, "expr": "e", "op": "le", "satisfied": False,
+                        "evaluated": [{"case": "a", "value": 2.0, "rhs": 1.0,
+                                       "satisfied": False}]} for q in names))]})
+        whole = notice({"n": 3})
+        self.assertLessEqual(len(whole), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        self.assertIn(json.dumps(field), whole)
+        self.assertIn(json.dumps(bind), whole)
+        for q in names:
+            self.assertIn(f"    {q}: e le 1.0; actual 2.0", whole)
+        self.assertNotIn("[cut, ", whole)
+        cut = notice({"field": [0.5] * wc._EXECUTE_EXCERPT_MAX_CHARS})
+        self.assertLessEqual(len(cut), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        self.assertIn("[cut, ", cut)
+        self.assertIn("... 2 more unsatisfied predicate(s) of this case", cut)
+
     def test_a_test_s_cases_and_every_failed_test_id_are_bounded_to_the_cap(self) -> None:
         """Round 2 (V8): (a) one failed test over 17 cases (the corpus's largest case set) with
         280-character reasons rendered 8001 characters at the last level; its cases are now
