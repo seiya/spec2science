@@ -39,7 +39,7 @@ The configuration (YAML), written by a person per node and target::
       vary: {initial.shift_x_fraction: [0.0, 1.0]}   # optional: drawn uniformly per case
     bench:
       base_case: <case_id of a compared case>
-      inputs: {grid.nx: 256, grid.ny: 256}     # optional, as in tools/run_configuration.py
+      inputs: {grid.nx: 250, grid.ny: 253}     # optional
       repeats: 5
 
 A path that a case does not hold is left out of that case; one that no case holds is refused, as is
@@ -118,13 +118,12 @@ def _held(case: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
 
 
 def _with(case: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
-    """``case`` with the values it holds a path for. A contract writes a real input's whole value
-    as an integer (`f0: 0`): a real given for one is written as a real."""
-    values = _held(case, values)
+    """`run_configuration.apply_overrides`, but for one refusal of it: a contract writes a real
+    input's whole value as an integer (`f0: 0`), and a real given for one is written."""
     case = copy.deepcopy(case)
-    for path, value in values.items():
+    for path in (p for p, value in _held(case, values).items() if rc._is_real(value)):
         holder, key = rc._leaf(case["inputs"], path)
-        if rc._is_real(value) and rc._is_int(holder[key]):
+        if rc._is_int(holder[key]):
             holder[key] = float(holder[key])
     return rc.apply_overrides(case, values)
 
@@ -141,8 +140,8 @@ def comparison_cases(ir: dict[str, Any], config: dict[str, Any]) -> list[dict[st
         raise Refused(f"no compared case of the IR holds the inputs {absent}")
     chosen: dict[str, dict[str, Any]] = {}
     for cid, case in cases.items():
-        case = _with(case, config["set"])
-        same = _with(case, dict.fromkeys(config["extents"], 1))
+        case = _with(case, _held(case, config["set"]))
+        same = _with(case, _held(case, dict.fromkeys(config["extents"], 1)))
         judged = sorted({json.dumps([
             p["expr"], p.get("bind"), p["op"],
             p["value"]["per_case"][cid] if isinstance(p["value"], dict) else p["value"]])
@@ -154,8 +153,7 @@ def comparison_cases(ir: dict[str, Any], config: dict[str, Any]) -> list[dict[st
 def comparison_sets(ir: dict[str, Any], config: dict[str, Any], ranges: list[list[int]],
                     rng: random.Random) -> dict[str, list[dict[str, Any]]]:
     """{set id: its cases}: `EXTENT_SETS` sets for each member of ``ranges``, the first extent per
-    direction. Over those sets each case runs through the consecutive extents, direction ``k`` in
-    steps of ``2k + 1``. Within a set the cases ``2m`` and ``2m + 1`` have the same extents, and
+    direction. Over those sets each case runs through the consecutive extents. Within a set the cases ``2m`` and ``2m + 1`` have the same extents, and
     the directions change at different cases, so that an even extent in one meets an odd one in
     the other."""
     base = comparison_cases(ir, config)
@@ -165,10 +163,10 @@ def comparison_sets(ir: dict[str, Any], config: dict[str, Any], ranges: list[lis
         for i in range(EXTENT_SETS):
             cases = []
             for n, case in enumerate(base):
-                extents = {path: start + ((2 * k + 1) * i + (n >> (len(paths) - k))) % EXTENT_SETS
+                extents = {path: start + (i + (n >> (len(paths) - k))) % EXTENT_SETS
                            for k, (path, start) in enumerate(zip(paths, starts))}
                 drawn = {p: rng.uniform(*span) for p, span in config["vary"].items()} if out else {}
-                cases.append(_with(case, {**drawn, **extents}))
+                cases.append(_with(case, _held(case, {**drawn, **extents})))
             out[f"s{len(out)}"] = cases
     return out
 
@@ -249,7 +247,7 @@ def write_package(repo_root: Path, sel: rc.Selection, config: dict[str, Any], ro
     step = rc.step_inputs(repo_root, sel.spec_path)
     sets = comparison_sets(ir, config, ranges, rng)
     case = {**pe._cases_by_id(ir)[config["base_case"]], "case_id": config["base_case"]}
-    everything = {tp.BENCH_SET: [rc.apply_overrides(case, config["inputs"])], **sets}
+    everything = {tp.BENCH_SET: [_with(case, config["inputs"])], **sets}
     for set_id, cases in everything.items():
         write_set(ir, cases, step, root / "sets" / set_id)
     site = load_sites(repo_root).site_for(profile.target_id)
@@ -265,6 +263,7 @@ def write_package(repo_root: Path, sel: rc.Selection, config: dict[str, Any], ro
         return build_command(build_system, None, default_build_jobs(), list(overrides))
 
     exe = sel.binary.name
+    varied = [*config["extents"], *config["vary"]]
     package = {
         "node_key": sel.node_key, "target_id": profile.target_id, "source": source, "exe": exe,
         "output_format": profile.output_format,
@@ -277,9 +276,10 @@ def write_package(repo_root: Path, sel: rc.Selection, config: dict[str, Any], ro
         "sets": {s: [c["case_id"] for c in cases] for s, cases in everything.items()},
         "results": {c["case_id"]: rc.result_states(ir, c["case_id"])
                     for cases in everything.values() for c in cases},
-        "extents": {s: {c["case_id"]: [rc._leaf(c["inputs"], p)[0][p.split(".")[-1]]
-                                       for p in _held(c, dict.fromkeys(config["extents"]))]
-                        for c in cases} for s, cases in everything.items()},
+        # what tells a set's run of a case from another set's
+        "inputs": {s: {c["case_id"]: {p: rc._leaf(c["inputs"], p)[0][p.split(".")[-1]]
+                                      for p in _held(c, dict.fromkeys(varied))}
+                       for c in cases} for s, cases in everything.items()},
     }
     (root / tp.MANIFEST).write_text(json.dumps(package, indent=2) + "\n", encoding="utf-8")
     _refuse_refused_cases(package, sel.binary, root)
@@ -294,7 +294,7 @@ def _refuse_refused_cases(package: dict[str, Any], binary: Path, root: Path) -> 
                                         package, binary):
             for case, why in bad.items():
                 raise Refused(f"the certified source does not finish case {case} of set {set_id} "
-                              f"(extents {package['extents'][set_id][case]}): {why}")
+                              f"({package['inputs'][set_id][case]}): {why}")
     except tp.PackageError as exc:
         raise Refused(f"the certified binary: {exc}") from None
     finally:
@@ -359,7 +359,9 @@ file calls the operations of `deps/` through their public names.
 - [x] Same accuracy as the certified source: `python3 run.py test` (run in `BaseCode/`) exits with
   status 0. It builds the changed source, once more with the compiler's bounds checks where it has
   them, runs both on {cases} cases and compares the results with those of the certified source. Of
-  the cases that disagree by one criterion in one process it names the first alone.
+  the cases that disagree by one criterion in one process it names the first alone, as
+  `<build> <set> <case>`: `inputs` in `package.json` holds the grid size and the other inputs that set
+  runs the case with (a size in the name of a case is not the one it runs at).
 - Consecutive calls may come with the same grid size and other inputs, or with another grid size, and
   the number of threads differs between processes.
 - The agreement must hold at every grid size and every number of threads. The comparison is repeated
@@ -422,7 +424,8 @@ def gate_findings(repo_root: Path, sel: rc.Selection, source: str, text: str) ->
         bundle = json.loads(bundle_path.read_text("utf-8"))
         bundle["files"][0]["content"] = text
         bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
-        return validate_post_generate_stage(repo_root, "workspace", str(copied), source_id)
+        return [finding.replace(f"{tmp}/", "") for finding in validate_post_generate_stage(
+            repo_root, "workspace", str(copied), source_id)]
 
 
 def _new_trial(repo_root: Path, sel: rc.Selection) -> Path:
@@ -462,7 +465,7 @@ def check(repo_root: Path, args: argparse.Namespace) -> int:
             "certified_sha256": rc._sha256(root / "certified" / package["source"]),
             "variant": {"file": package["source"],
                         "sha256": rc._sha256(root / "src" / package["source"])},
-            "configuration": config, "seed": seed, "extents": package["extents"],
+            "configuration": config, "seed": seed, "inputs": package["inputs"],
             "environment": local_platform_record(), "launch_env": package["env"],
             "started_at": rc._now(), "status": "failed", "comparison": None, "timing": None,
             "gate_findings": gate_findings(repo_root, sel, package["source"], text),

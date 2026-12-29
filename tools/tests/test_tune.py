@@ -177,9 +177,10 @@ class _Toy(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def check(self, seed: int | None = None) -> tuple[int, Path, dict[str, Any]]:
+    def check(self, seed: int | None = None, source: str = MODEL
+              ) -> tuple[int, Path, dict[str, Any]]:
         path = self.tmp / "returned.f90"
-        path.write_text(MODEL)
+        path.write_text(source)
         rc_ = tune.check(self.repo, self.args(variant=path, seed=seed))
         trial = max((self.pipeline / "tune").iterdir())
         return rc_, trial, json.loads((trial / tune.RECORD).read_text())
@@ -267,6 +268,14 @@ class TuneTest(_Toy):
             self.in_process(edit)
             found = tp.test(package)["disagree"]
             self.assertTrue(found["variant s0 other"].startswith(why), found)
+        # the largest difference of all the sets, whichever has it
+        def second_set(out: Path, set_id: str) -> None:
+            if set_id == "s1":
+                path = tp.capture_store.snapshot_dir(out) / "other.json"
+                doc = json.loads(path.read_text())
+                path.write_text(json.dumps({**doc, "u": [x + 5.0 for x in doc["u"]]}))
+        self.in_process(second_set)
+        self.assertAlmostEqual(tp.test(package)["largest"], 5.0)
 
     def test_a_failed_program_is_no_result(self) -> None:
         package = self.export()
@@ -378,6 +387,10 @@ class TuneTest(_Toy):
                 for c in cases]
         self.assertEqual(amps[:3], [1, 4, 8])
         self.assertTrue(all(2.0 <= a <= 3.0 for a in amps[3:]))
+        self.in_process()
+        package = self.export({**CONFIG, "bench": {**CONFIG["bench"], "inputs": {"amp": 1.5}}})
+        ir = json.loads((package / "sets/bench/ir.json").read_text())
+        self.assertEqual(ir["case"]["test_case_set"][0]["inputs"]["amp"], 1.5)
 
     def test_refusals(self) -> None:
         self.in_process()
@@ -389,10 +402,13 @@ class TuneTest(_Toy):
         self.refused("not the shape", config("bench", repeats=2.5))
         self.refused("no compared case of the IR holds .*grid.nz", config("compare", extents=["grid.nz"]))
         self.refused("not a case the contract", config("bench", base_case="m9"))
+        self.refused("no compared case .*evry", config("compare", set={"evry": 0}))
+        self.refused("inputs.evry is not a key", config("bench", inputs={"evry": 0}))
         # an input that only a case nothing compares holds would vary nothing
         self.ir["case"]["test_case_set"].append({
             "case_id": "alone", "inputs": {"lone": 1.0}, "initial_state": {}})
         self.refused("no compared case .*lone", config("compare", vary={"lone": [0.0, 1.0]}))
+        self.refused("not a case the contract", config("bench", base_case="alone"))
         self.ir["case"]["test_case_set"].pop()
         self.bundle([SOURCE, "more.f90"])
         self.refused("is 2 files")
@@ -417,14 +433,19 @@ class TuneTest(_Toy):
 
     def test_the_check_records_what_it_found(self) -> None:
         self.in_process()
-        rc_, trial, record = self.check(seed=5)
+        judged = []
+        with mock.patch.object(tp, "build", lambda root, package, label: (
+                judged.append((root / "src" / SOURCE).read_text()), self.selection.binary)[1]):
+            rc_, trial, record = self.check(seed=5, source=variant("! tuned"))
+        self.assertEqual(set(judged), {variant("! tuned")})
         self.assertEqual((rc_, record["status"], record["gate_findings"]),
                          (0, "agree", ["noted"]))
         self.assertGreater(record["timing"]["speedup"], 0)
-        self.assertEqual((trial / SOURCE).read_text(), MODEL)
-        self.assertEqual(record["variant"]["sha256"], record["certified_sha256"])
-        sizes = [n for s, cases in record["extents"].items() if s != "bench"
-                 for (n,) in cases.values()]
+        self.assertEqual((trial / SOURCE).read_text(), variant("! tuned"))
+        self.assertNotEqual(record["variant"]["sha256"], record["certified_sha256"])
+        self.assertEqual(set(record["inputs"]["s1"]["m0"]), {"grid.nx", "amp"})
+        sizes = [case["grid.nx"] for s, cases in record["inputs"].items() if s != "bench"
+                 for case in cases.values()]
         self.assertEqual(min(sizes), tune.PUBLIC_START)
         self.assertGreaterEqual(max(sizes), tune.PRIVATE_START[0])
         self.assertEqual({env["OMP_NUM_THREADS"] for env in record["launch_env"].values()},
@@ -434,8 +455,14 @@ class TuneTest(_Toy):
         self.in_process(final(ok=0))
         rc_, second, wrong = self.check(seed=5)
         self.assertEqual((rc_, wrong["status"], wrong["timing"]), (1, "disagree", None))
-        self.assertEqual(wrong["extents"], record["extents"])
+        self.assertEqual(wrong["inputs"], record["inputs"])
         self.assertNotEqual(second, trial)
+        # with none, the cases are new: their extents too
+        with mock.patch.object(tune.secrets, "randbelow", return_value=6):
+            _rc, _trial, other = self.check()
+        self.assertEqual(other["seed"], 6)
+        self.assertNotEqual(other["inputs"]["s4"]["m0"]["grid.nx"],
+                            record["inputs"]["s4"]["m0"]["grid.nx"])
 
     def test_the_check_sees_a_source_wrong_on_the_timing_case_alone(self) -> None:
         def edit(out: Path, set_id: str) -> None:
@@ -463,7 +490,7 @@ class GateFindingsTest(unittest.TestCase):
             source = Path(pipeline) / "source" / source_id
             bundle = json.loads((source / "codegen_bundle.json").read_text())
             return [(source / "src" / SOURCE).read_text(), bundle["files"][0]["content"],
-                    str(Path(pipeline).is_relative_to(repo))]
+                    str(Path(pipeline).is_relative_to(repo)), f"{source}/src: wrong"]
 
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -476,7 +503,7 @@ class GateFindingsTest(unittest.TestCase):
             certified = (repo / refs["model_ref"]).read_text()
             with mock.patch("tools.validate_pipeline_semantics.validate_post_generate_stage", gate):
                 self.assertEqual(tune.gate_findings(repo, sel, SOURCE, "new"),
-                                 ["new", "new", "False"])
+                                 ["new", "new", "False", f"{Path(refs['source_meta']).parent}/src: wrong"])
             self.assertEqual((repo / refs["model_ref"]).read_text(), certified)
 
 
