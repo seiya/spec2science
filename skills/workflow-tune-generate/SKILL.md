@@ -15,7 +15,7 @@ Prepare a certified node for an external tuner, and turn what the tuner returns 
 
 ## Operations Rules
 1. Write `<spec_ref>/tuning/<target_id>.yaml` (§2 of that document). Take the names of the extents and inputs from the node's certified `spec.ir.yaml`, and the ranges of `compare.vary` from the inputs' admissible range in `controlled_spec.md`.
-2. In the Project root, run `python3 ../tools/tune.py export <spec_ref> --target <target_id> --config <spec_ref>/tuning/<target_id>.yaml --out <new directory>` (the path to `tools/` is the framework's). When it refuses because the certified source does not finish a case, narrow the range that case was drawn from.
+2. In the Project root, run `python3 ../tools/tune.py export <spec_ref> --target <target_id> --config <spec_ref>/tuning/<target_id>.yaml --out <new directory>` (the path to `tools/` is the framework's). When it refuses because the certified source does not finish a case, narrow the ranges of `compare.vary`. When the set it names is `s0`, which draws nothing, the case cannot take that extent and the node is not covered (§4 Limits of that document).
 3. In `<out>/BaseCode/`, run `python3 run.py test` and `python3 run.py bench` once before the hand-over. The source to change is still the certified one, so the comparison reports no disagreement and the speedup is 1 within the machine's noise.
 4. Fill the last section of `<out>/requirement_definition.md` and hand `<out>` to whoever runs the tuner.
 5. Check the returned source with `workflow-tune-verify`. Continue only when its status is `agree`.

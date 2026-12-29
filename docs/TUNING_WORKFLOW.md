@@ -9,14 +9,14 @@ State: steps 1 to 3 of §1 are implemented (`tools/tune.py`). Steps 5 and 6 are 
 
 | fixed | what a tuner varies |
 |---|---|
-| `controlled_spec.md`: the equations, the discretization, the number of steps, the public interface (§5.1) | the lowering of the node's own source: loop structure and order, which parts run in parallel, blocking, fusion, vectorization, and the layout and lifetime of work arrays |
+| `controlled_spec.md`: the equations, the discretization, the number of steps, the public interface (§5.1) | the lowering of the node's own source: loop structure and order, which parts run in parallel, blocking, fusion, vectorization, the layout and lifetime of work arrays, and the mapping of the work onto a device (what the plan's `accelerator_mapping` states) |
 | `spec.ir.yaml` (every section) | |
 | the target profile: `hardware.*` / `toolchain.*` / `parallel.backend` / `execution.*` / `harness`, and with it the compiler flags | |
 | the sources of the node's dependencies | |
 
 A change of algorithm belongs in `controlled_spec.md`. A build for other hardware or another compiler is another target profile and a run of the core workflow for it (`--target <target_id>`).
 
-`execution.block_size`, the threads per block the host imposes on a run's kernel launches ([issue #512](https://github.com/seiya/spec2science/issues/512)), is the one field of the target profile a later form of `Tune` may override; the minimal form does not. A variant run with another block size is compared across every block size the profile names.
+`execution.block_size`, the threads per block the host imposes on a run's kernel launches ([issue #512](https://github.com/seiya/spec2science/issues/512)), is the one field of the target profile a later form of `Tune` may override, and inlining across translation units is the one build option; the minimal form varies neither. A variant run with another block size is compared across every block size the profile names.
 
 Performance is a recommendation at every step: it is recorded, and it is never a gate.
 
@@ -27,7 +27,7 @@ Performance is a recommendation at every step: it is recorded, and it is never a
 3. **Check** (host, no `LLM`). `tools/tune.py check` compares the returned source with the certified one and times both (§4). Nothing the tuner reports is used as a result. A source that disagrees is not used further.
 4. **Lowering specification.** An `LLM` drafts the text of §5 from the certified source, the returned source and the log. A person edits and commits it.
 5. **Regeneration.** The core workflow generates the node anew with that text as a recommendation, and certifies it as it certifies any source.
-6. **Closing check** (host). Step 3 on the regenerated source against the source certified before it. When the regenerated source is slower than the returned one, it stays certified, the text is edited, and steps 5 and 6 are repeated, three rounds in all at most; the shortfall that remains is recorded.
+6. **Closing check** (host). The regenerated source is the certified one, and step 3 is run on two sources against it: the returned source, whose speedup is then what the regeneration did not reach, and the source certified before, whose speedup is the inverse of what the regeneration gained. When the regenerated source is slower than the returned one, it stays certified, the text is edited, and steps 5 and 6 are repeated, three rounds in all at most; the shortfall that remains is recorded.
 
 The returned source is never imported as a `Generate` output: the next `Generate` of the node would lose it, and no specification would stand behind the certified code.
 
@@ -38,28 +38,30 @@ The operator's procedures are `skills/workflow-tune-generate` (steps 1, 2 and 4)
 
 - `compare.vary` names the inputs whose value changes what the kernel does beyond its size, over their admissible range. A comparison at the contract's values alone misses a defect that shows only where, for example, a flow meets the topography ([issue #900](https://github.com/seiya/spec2science/issues/900)).
 - `compare.set` shortens the runs and turns off the captures no predicate reads.
-- `bench` is one configuration long enough that its time is the kernel's.
+- `bench` is one configuration, long enough that its time repeats. Its case has no zero field and no direction in which the state is uniform: a source that branches on either is faster on that case alone.
 
 ## 3. The package and the comparison
 The package is `requirement_definition.md` and `BaseCode/`. `BaseCode/src/` holds the source to change, with the driver and the build control file `Build` wrote. The certified source, the dependencies' certified sources, the case files and the judging program are beside it, so the package runs without this repository. `python3 run.py test` compares, `python3 run.py bench` times.
 
 - **Judgment.** The contract's own cross-target predicates, with the captures of the certified source as the comparand. No threshold is introduced. A case that yields no comparison is a disagreement.
-- **Cases.** The cases those predicates compare, one per physical setting, continuation cases excluded, at 32 consecutive extents in each direction. Every remainder by every factor up to 32 therefore occurs, and the comparison does not need the source's block size.
+- **Cases.** The cases those predicates compare, one per physical setting, continuation cases excluded, at 32 consecutive extents in each direction, from 8 on. Every remainder by every factor up to 32 therefore occurs, and the comparison does not need the source's block size. The cases one process runs differ in their extents, so a work array kept between calls meets another size.
 - **Inputs.** The first extents run the contract's own values, which hold the exact zeros and the points where a kernel branches. The others draw the inputs of `compare.vary`.
+- **Execution shapes.** The processes take the certified shape of the target profile and those of its `execution.sweep` in turn, so a loop divided for one number of threads meets another.
+- **Result.** A case in which the kernel reports failure through its result argument is a disagreement.
 - **Bounds.** The source is also built with the target compiler's bounds checks and compared on the same cases.
-- **Timing.** The two sources run in turn, and the median of the times the harness records is compared. The captures of the timed runs are judged too: a source that stops early has no speed.
+- **Timing.** The two sources run in turn, and the median of the times the harness records is compared. The captures of the last timed runs are judged too: a source that stops early has no speed.
 
 An export is refused when the certified kernel itself refuses one of the cases: two sources that both stop at once agree about nothing.
 
 ## 4. The check
-`check` reads one file of the tuner's, the source. It writes a package of its own from the certified output, with extents and drawn inputs that are not in the exported package, and runs the comparison and the timing there. `--seed` repeats the cases of an earlier check.
+`check` reads one file of the tuner's, the source. It writes a package of its own from the certified output, with drawn inputs that are not in the exported package, at the exported package's extents and at 32 larger ones chosen at random, and runs the comparison and the timing there. `--seed` repeats the cases of an earlier check.
 
 The record is `<pipeline_ref>/tune/<trial_id>/tune_meta.json`, beside a copy of the source. Its `status` is `agree`, `disagree`, or `failed` for a source that does not build or run. `gate_findings` lists what the static half of `Generate.gate` reports on the source. It decides nothing about the source, and it is read before step 4: a form the gate refuses cannot be regenerated, so the lowering specification does not ask for it. `SourceReview` does not read the returned source; it reviews the regenerated one.
 
 Limits:
-- A defect common to both sources is not seen, nor is one in a refused input, a remainder by a factor above 32, or a race that agrees on every run.
+- A defect common to both sources is not seen, nor is one in a refused input, at an extent below 8, in a remainder by a factor above 32, or a race that agrees on every run.
 - One process at the local site; no external library in the closure; one source file per node.
-- A node whose interface fixes the extents has no `extents` to name and is not covered.
+- A node is covered when each compared case can take any extent. It is not when its interface fixes the extents, when a case gives an array as literal values, or when another input must follow the extent (`nx_total = nx + 2 ng`). Most `component` nodes of the sample Project are of the last two kinds; a `problem` that calls them is the subject to tune.
 
 ## 5. The lowering specification
 `<spec_ref>/tuning/<target_id>.md`, one per node and target. It states how the computation is laid out: loop structure, which serial parts to thread, blocking, fusion, layout and lifetime of work arrays, with the measured effect of each. It does not state the algorithm, expected values or test cases, and it contains no source text to copy. It is a recommendation to the generator.
