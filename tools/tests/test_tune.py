@@ -225,6 +225,7 @@ class TuneTest(unittest.TestCase):
         sets = self.sets([16], ["grid.nx"])
         amps = [[c["inputs"]["amp"] for c in cases] for cases, _e in sets.values()]
         self.assertEqual(amps[0], [1.0, 4.0])
+        self.assertEqual({c["inputs"]["every"] for cases, _e in sets.values() for c in cases}, {0})
         drawn = [a for row in amps[1:] for a in row]
         self.assertTrue(all(2.0 <= a <= 3.0 for a in drawn))
         self.assertEqual(len(set(drawn)), len(drawn))
