@@ -71,7 +71,7 @@ names a `SKILL`.
 - Repair turns: `tools/prompt_templates/workshop_ir_repair.txt` on `TestContract.generate`, `workshop_bundle_repair.txt` (`m3c`), `workshop_bundle_repair_failed_test.txt` (`m3c`, a turn over the tests its source failed) and `workshop_bundle_repair_harness.txt` (`harness`) on `Generate.generate`, and `workshop_verdict_repair.txt` on the judging substeps, `SourceReview confirm` and `TestContract dispute` (`pure_bundle_repair.txt` was the pure leaf's, deleted in PR-J4-b)
 
 ## phase-to-Skill correspondence table (optional flows)
-- `Tune generate`: `skills/workflow-tune-generate/SKILL.md` (the export to an external tuner, and the draft of the lowering specification from its result)
+- `Tune generate`: `skills/workflow-tune-generate/SKILL.md` (the export to an external tuner, the draft of the lowering specification from its result, and the regeneration)
 - `Tune verify`: `skills/workflow-tune-verify/SKILL.md` (the check of the tuner's result, and of the regenerated source)
 - `Promote`: `skills/workflow-promote/SKILL.md`
 
