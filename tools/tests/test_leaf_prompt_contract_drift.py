@@ -1391,6 +1391,9 @@ PINNED: dict[str, str] = {
     # specification it is seeded when a person wrote one, and the CUDA C++ generator's fragment
     # drops its sentence on the optimization flow. Moved: those two.
     "leaf-138": "3a99e331d84cfcfa13acec45c0937454efb9c1b218d46277b2d0cf105d5ca0ec",
+    # leaf-139: rule (5) of the default-shape generator's template states the call the gate
+    # requires, one per dependency. Moved: that template.
+    "leaf-139": "5d8ab9921cf1253c226dc7b2d2aed9b29451cc03b98605f072217fc9b580fd48",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
