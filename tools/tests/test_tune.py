@@ -268,6 +268,20 @@ class TuneTest(_Toy):
             found = tp.test(package)["disagree"]
             self.assertTrue(found["variant s0 other"].startswith(why), found)
 
+    def test_a_failed_program_is_no_result(self) -> None:
+        package = self.export()
+        manifest = tp.load(package)
+        program = self.tmp / "program"
+        program.write_text("#!/bin/sh\necho $OMP_NUM_THREADS\nexit 3\n")
+        program.chmod(0o755)
+        with self.assertRaisesRegex(tp.PackageError, "variant: .* set s1 ended with status 3\n2"):
+            tp.run(package, {**manifest, "env": {"s1": {"OMP_NUM_THREADS": "2"}}}, tp.VARIANT,
+                   program, "s1")
+        # a build that fails leaves no program, or one an earlier step wrote
+        for argv in (["false"], ["sh", "-c", f"cp {program} {tp.BIN}/drv_toy_runner; exit 1"]):
+            with self.assertRaisesRegex(tp.PackageError, "variant: the build failed"):
+                tp.build(package, {**manifest, "build": argv}, tp.VARIANT)
+
     def test_every_timed_run_is_judged(self) -> None:
         package = self.export()
 
