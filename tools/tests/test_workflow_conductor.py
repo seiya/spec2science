@@ -2745,6 +2745,24 @@ class FailedTestNoticeTest(unittest.TestCase):
             ('    q: log2(e_c / e_f) ge 3.5; not valued: e_f is zero; '
              'where {"e_c": "maxabs(final.h)"}')])
 
+    def test_each_record_is_shown_with_its_own_predicate_s_bind(self) -> None:
+        """Two predicates of a test can share `quantity` and `expr` and differ in `bind` (the
+        mirror pairs of `shallow_water2d_rusanov_p0_ssprk2`): a record is shown with the `bind` it
+        was evaluated with, the records that held counted."""
+        binds = [{"b": f"at('{c}').final.h"} for c in ("p", "q", "r")]
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 3}}]},
+              "io_contract": {"tests": [{"test_id": "t"}], "predicates": [
+                  {"test_id": "t", "quantity": "q", "expr": "maxabs(final.h - b)", "op": "le",
+                   "value": 0.5, "bind": bind} for bind in binds]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t", "fail", *({
+                "quantity": "q", "expr": "maxabs(final.h - b)", "op": "le", "satisfied": held,
+                "evaluated": [{"case": "a", "value": value, "rhs": 0.5, "satisfied": held}]}
+                for value, held in ((0.0, True), (1.0, False), (2.0, False))))]}
+        self.assertEqual(wc._failed_test_notice(ir, doc).splitlines()[3:], [
+            f"    q: maxabs(final.h - b) le 0.5; actual {value}; where {json.dumps(bind)}"
+            for value, bind in ((1.0, binds[1]), (2.0, binds[2]))])
+
     def test_a_per_case_threshold_is_shown_for_its_own_case_alone(self) -> None:
         """Round 4 (X4): a record that carries no `rhs` for a case is shown the contract's
         value, and a `{per_case: ...}` value lists every case's threshold; the notice shows the
@@ -2763,6 +2781,41 @@ class FailedTestNoticeTest(unittest.TestCase):
         self.assertIn("    q: maxabs(final.h) le 0.0625; not valued: h is not finite",
                       notice.splitlines())
         self.assertNotIn("0.125", notice)
+
+    def test_nothing_is_cut_from_a_notice_that_fits_the_cap(self) -> None:
+        """The generator reads no test contract, so it cannot look a cut part up: a case's member
+        and a `bind` longer than the later levels show, and every unsatisfied predicate of the
+        case, are whole while the notice fits. The same case with one member over the cap is cut."""
+        later = wc._NOTICE_CASE_LEVELS[1]
+        field = {"h": " + ".join(f"x{i}" for i in range(200))}
+        bind = {"e": " + ".join(f"y{i}" for i in range(200))}
+        for value in (field, bind):
+            self.assertGreater(len(json.dumps(value)), later[0])
+        names = [f"q{i}" for i in range(later[1] + 2)]
+
+        def notice(inputs: dict) -> str:
+            ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": inputs,
+                                              "initial_state": field}]},
+                  "io_contract": {"tests": [{"test_id": "t"}], "predicates": [
+                      {"test_id": "t", "quantity": names[0], "expr": "e", "op": "le",
+                       "value": 1.0, "bind": bind}]}}
+            return wc._failed_test_notice(ir, {
+                "self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+                    self._test("t", "fail", *({
+                        "quantity": q, "expr": "e", "op": "le", "satisfied": False,
+                        "evaluated": [{"case": "a", "value": 2.0, "rhs": 1.0,
+                                       "satisfied": False}]} for q in names))]})
+        whole = notice({"n": 3})
+        self.assertLessEqual(len(whole), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        self.assertIn(json.dumps(field), whole)
+        self.assertIn(json.dumps(bind), whole)
+        for q in names:
+            self.assertIn(f"    {q}: e le 1.0; actual 2.0", whole)
+        self.assertNotIn("[cut, ", whole)
+        cut = notice({"field": [0.5] * wc._EXECUTE_EXCERPT_MAX_CHARS})
+        self.assertLessEqual(len(cut), wc._EXECUTE_EXCERPT_MAX_CHARS)
+        self.assertIn("[cut, ", cut)
+        self.assertIn("... 2 more unsatisfied predicate(s) of this case", cut)
 
     def test_a_test_s_cases_and_every_failed_test_id_are_bounded_to_the_cap(self) -> None:
         """Round 2 (V8): (a) one failed test over 17 cases (the corpus's largest case set) with
@@ -2941,6 +2994,16 @@ class RuntimeErrorNoticeTests(unittest.TestCase):
         control = self._leaked(wc._failed_test_notice(self.IR, doc))
         self.assertIn(json.dumps(7.25e-11), control)
         self.assertIn("t_conservation", control)
+
+    def test_nothing_is_cut_from_a_notice_that_fits_the_cap(self) -> None:
+        field = {"h": "x" * 2 * wc._RUN_NOTICE_FIELD_MAX_CHARS}
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 3},
+                                          "initial_state": field}]}}
+        notice = wc._runtime_error_notice(ir, "a", return_code=2, error=None)
+        self.assertIn(f"initial_state {json.dumps(field)}", notice)
+        self.assertNotIn("[cut, ", notice)
+        # The same line inside a longer report keeps its bound.
+        self.assertIn("[cut, ", wc._failed_run_case_line(ir, "a"))
 
     def test_it_is_bounded_whatever_the_case_holds(self) -> None:
         ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"field": [0.5] * 50000},

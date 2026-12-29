@@ -479,13 +479,20 @@ def _oracle_disagreement_report(check: dict[str, Any]) -> str:
 
 #: How each level of the failed-test notice bounds a failed case (issue #816 W-4a, round 1): the
 #: characters of the case's `inputs` it shows, and the unsatisfied predicates it lists. The
-#: notice takes the first level that fits `_EXECUTE_EXCERPT_MAX_CHARS`, so a failed test's id
-#: and clause and each failed case's id, with one predicate and its value, are kept while they
-#: fit: a case's `inputs` can be megabytes, and a cut of the joined block's tail dropped the
-#: tests it named first. When even they do not fit, each failed test keeps one case and the
-#: rest are counted; then the first tests keep theirs and the others their id line alone; and
-#: only when the id lines alone do not fit are the last ones counted.
-_NOTICE_CASE_LEVELS: tuple[tuple[int, int], ...] = ((400, 3), (100, 1), (0, 1))
+#: notice takes the first level that fits `_EXECUTE_EXCERPT_MAX_CHARS`: the first cuts no
+#: input, `bind` or predicate that could fit, because the generator reads no test contract to
+#: look a cut part up in. A failed test's id and clause and each failed case's id, with one
+#: predicate and its value, are kept while they fit: a case's `inputs` can be megabytes, and a
+#: cut of the joined block's tail dropped the tests it named first. When even they do not fit,
+#: each failed test keeps one case and the rest are counted; then the first tests keep theirs
+#: and the others their id line alone; and only when the id lines alone do not fit are the last
+#: ones counted.
+_NOTICE_CASE_LEVELS: tuple[tuple[int, int], ...] = (
+    (_EXECUTE_EXCERPT_MAX_CHARS, _EXECUTE_EXCERPT_MAX_CHARS), (400, 3), (100, 1), (0, 1))
+#: The characters of each member of a case the line on a failed run shows as one line of a
+#: quality-check report, or in a runtime-error notice that is over the cap whole
+#: (`_failed_run_case_line`).
+_RUN_NOTICE_FIELD_MAX_CHARS = 400
 #: The members of a contract's case the notice shows, each bounded as `inputs` is.
 _NOTICE_CASE_FIELDS = ("inputs", "initial_state", "restart", "derived")
 #: A predicate the host could not value shows at most this much of why.
@@ -535,10 +542,11 @@ def _exit_status(return_code: Any) -> str:
 
 
 def _failed_run_case_line(ir: Any, case_id: str | None, *, case_known: bool = True,
-                          fields: bool = True, continuation: bool = False) -> str:
+                          fields: bool = True, continuation: bool = False,
+                          field_max: int = _RUN_NOTICE_FIELD_MAX_CHARS) -> str:
     """What the host establishes of where a failed run stopped, for a notice a Generate repair
     is handed: the first of its cases with no final record and, with `fields`, what the contract
-    evaluates that case from (shown as `_failed_test_notice` shows a case, at its first level).
+    evaluates that case from, each member cut to `field_max`.
     `None` is a run every case of which wrote its final record, and `case_known` False a run
     whose directory the host did not read. It says "the first case with no final record", not
     the case the run ended in: a build-system re-run can exit before the binary starts, and
@@ -555,8 +563,7 @@ def _failed_run_case_line(ir: Any, case_id: str | None, *, case_known: bool = Tr
     if not fields:
         return line
     shown = _notice_case_fields(ir).get(case_id) or {"inputs": None}
-    inputs_max = _NOTICE_CASE_LEVELS[0][0]
-    return line + ": " + "; ".join(f"{k} {_notice_bounded(v, inputs_max)}"
+    return line + ": " + "; ".join(f"{k} {_notice_bounded(v, field_max)}"
                                    for k, v in shown.items())
 
 
@@ -574,12 +581,15 @@ def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, err
     not in it: the certifying run is handed every base case, and what the candidate prints there
     could carry another case's inputs back to its repair; the operator reads it in the substep's
     returned stderr (`dialogs/deterministic.stderr.log`; the command log records no output). The
-    whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: the case's fields are bounded each,
-    and the reason, last, is cut to what they leave."""
-    lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated.",
-             "  " + _failed_run_case_line(ir, case_id, case_known=case_known,
-                                          continuation=continuation)]
+    whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: nothing is cut when it fits; otherwise the
+    case's fields are bounded each, and the reason, last, is cut to what they leave."""
     reason = f"  {error}" if error else f"  {_exit_status(return_code)}"
+    for field_max in (_EXECUTE_EXCERPT_MAX_CHARS, _RUN_NOTICE_FIELD_MAX_CHARS):
+        lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated.",
+                 "  " + _failed_run_case_line(ir, case_id, case_known=case_known,
+                                              continuation=continuation, field_max=field_max)]
+        if len("\n".join([*lines, reason])) <= _EXECUTE_EXCERPT_MAX_CHARS:
+            break
     room = _EXECUTE_EXCERPT_MAX_CHARS - len("\n".join(lines)) - 1
     if len(reason) > room:
         cut = f" ... [cut, {len(reason) - 2} characters]"
@@ -616,9 +626,10 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     generator reads the specification; what it is told of the contract is where its source
     fails, and no more (`docs/design/three_phase_workflow.md` §Repair and routes).
 
-    The notice is bounded per case, not by its tail (`_NOTICE_CASE_LEVELS`): what it shows of a
-    case's `inputs` and how many of its predicates shrink until the whole fits, and every failed
-    test is still named unless the id lines alone are over the cap."""
+    The notice is bounded per case, not by its tail (`_NOTICE_CASE_LEVELS`): when it fits, a long
+    reason alone is cut (`_NOTICE_REASON_MAX_CHARS`); otherwise what it shows of a case's `inputs`
+    and how many of its predicates shrink until it does, and every failed test is still named
+    unless the id lines alone are over the cap."""
     io = ir.get("io_contract") if isinstance(ir, dict) else None
     tests = io.get("tests") if isinstance(io, dict) else None
     clause_of = {t.get("test_id"): t.get("clause") for t in (tests if isinstance(tests, list)
@@ -626,10 +637,14 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     case_of = _notice_case_fields(ir)
     # The contract's predicate a verdict record evaluated: its `bind` (what the names in `expr`
     # measure) and its right-hand side, which an evaluation error's record does not carry.
+    # A test's records are in the contract's order, and two predicates of a test can share
+    # `quantity` and `expr` and differ in `bind`: the n-th such record is the n-th such entry.
     contract_predicates = io.get("predicates") if isinstance(io, dict) else None
-    predicate_of = {(d.get("test_id"), d.get("quantity"), d.get("expr")): d for d in (
-        contract_predicates if isinstance(contract_predicates, list) else [])
-        if isinstance(d, dict)}
+    predicates_of: dict[tuple[Any, Any, Any], list[dict[str, Any]]] = {}
+    for d in (contract_predicates if isinstance(contract_predicates, list) else []):
+        if isinstance(d, dict):
+            predicates_of.setdefault((d.get("test_id"), d.get("quantity"), d.get("expr")),
+                                     []).append(d)
     head = [f"{_VERDICT_FAIL_MARKER} the source fails the tests below, or they could not be "
             f"valued against it (failure_class={verdict_doc.get('failure_class')})."]
     error = verdict_doc.get("predicate_error")
@@ -648,10 +663,14 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
         basis = item.get("basis")
         records = basis.get("predicates") if isinstance(basis, dict) else None
         failed: dict[Any, list[tuple[str, Any]]] = {}
+        definitions = {key: iter(entries) for key, entries in predicates_of.items()}
         for rec in (records if isinstance(records, list) else []):
-            if not isinstance(rec, dict) or rec.get("satisfied"):
+            if not isinstance(rec, dict):
                 continue
-            defined = predicate_of.get((test_id, rec.get("quantity"), rec.get("expr")), {})
+            defined = next(definitions.get((test_id, rec.get("quantity"), rec.get("expr")),
+                                           iter(())), {})
+            if rec.get("satisfied"):
+                continue
             for ev in (rec.get("evaluated") if isinstance(rec.get("evaluated"), list) else []):
                 if not isinstance(ev, dict) or ev.get("satisfied"):
                     continue

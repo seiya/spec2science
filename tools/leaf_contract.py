@@ -148,7 +148,9 @@ from typing import Any, NamedTuple
 # person wrote for the node and target (`lowering_specification.md`), when there is one, and is told
 # it is a recommendation. The CUDA C++ generator's fragment no longer describes a `Tune` that
 # overrides the plan.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-138"
+# `leaf-139`: rule (5) of the default-shape generator says one call per dependency is owed, not one
+# per operation, and an operation whose result is not used is left out.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-139"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple
