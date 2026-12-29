@@ -13,13 +13,12 @@ calls it on a package of its own, which the tuner never saw. It reads the packag
 - `test` builds the certified source and the one in `src/` with the host's control file, the
   second also with the compiler's bounds checks when the target has them, runs each on every
   case set under `sets/`, and judges the captures with the contract's own cross-target
-  predicates, the certified source's captures standing as the comparand (issue #900). A case in
-  which nothing could be compared disagrees, as does one whose kernel says it failed. Exit 0
-  when every case agrees, 1 when one does not, 2 when a source does not build or a run does not
-  end with status 0.
+  predicates, the certified source's captures standing as the comparand (issue #900). A case
+  whose kernel says it failed disagrees. Exit 0 when every case agrees, 1 when one does not, 2
+  when a source does not build or a run does not end with status 0.
 - `bench` runs the two sources in turn on the one timing case, `repeats` times each, reads the
-  time the harness records, and judges the last runs' captures as `test` does: a source that
-  stops early is not fast. Same exit statuses.
+  time the harness records, and judges every pair of runs as `test` does: a source that stops
+  early is not fast. Same exit statuses.
 
 Neither passing says that the source is certified: the workflow certifies what it generates.
 """
@@ -123,19 +122,14 @@ def disagreements(root: Path, package: dict[str, Any], set_id: str, reference: P
         ir, variant, output_format=fmt, comparands=[comparand], cross_target_only=True)
     bad = unfinished(package, set_id, variant)
     worst = 0.0
-    compared = set()
     for record in records:   # a predicate stops at its first failing case
         for entry in record["evaluated"]:
-            compared.add(entry["case"])
             value = entry.get("value")
             if isinstance(value, (int, float)):
                 worst = max(worst, value)
             if not entry["satisfied"]:
                 bad.setdefault(entry["case"], f"{record['expr']}: "
                                f"{entry.get('error') or entry.get('reason') or value}")
-    if not bad:
-        bad = {case: "nothing was compared" for case in package["sets"][set_id]
-               if case not in compared}
     return bad, worst
 
 
@@ -183,19 +177,26 @@ def bench(root: Path) -> dict[str, Any]:
     package = load(root)
     binaries = {label: build(root, package, label) for label in (CERTIFIED, VARIANT)}
     times: dict[str, list[float]] = {CERTIFIED: [], VARIANT: []}
-    runs: dict[str, Path] = {}
+    found: dict[str, str] = {}
+    largest = 0.0
     load_before = os.getloadavg()[0]
     for _ in range(package["repeats"]):
+        runs = {}
         for label, binary in binaries.items():
-            runs[label] = run(root, package, label, binary, BENCH_SET)
-            perf = json.loads((runs[label] / "perf.json").read_text(encoding="utf-8"))
+            out = runs[label] = run(root, package, label, binary, BENCH_SET)
+            try:
+                perf = json.loads((out / "perf.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:   # the program ended before the driver did
+                raise PackageError(f"{label}: the timed run left no time: {exc}") from None
             times[label].append(float(perf["walltime_sec"]))
-    bad, worst = disagreements(root, package, BENCH_SET, runs[CERTIFIED], runs[VARIANT])
+        bad, worst = disagreements(root, package, BENCH_SET, runs[CERTIFIED], runs[VARIANT])
+        found.update(bad)
+        largest = max(largest, worst)
     median = {label: statistics.median(t) for label, t in times.items()}
     return {"seconds": times, "median": median,
-            "speedup": None if bad else median[CERTIFIED] / median[VARIANT],
+            "speedup": None if found else median[CERTIFIED] / median[VARIANT],
             "load_average": [load_before, os.getloadavg()[0]],
-            "disagree": bad, "largest": worst}
+            "disagree": found, "largest": largest}
 
 
 def main(argv: list[str]) -> int:

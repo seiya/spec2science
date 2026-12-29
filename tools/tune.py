@@ -22,9 +22,10 @@ and is cheaper to learn of here. It decides nothing.
 
 The cases (issue #900): each compared case of the IR (`oracle.compared_cases`), one per physical
 setting, at `EXTENT_SETS` consecutive extents per direction, so that every remainder by every
-factor up to that number occurs whatever block size the source uses. The extents change from
-case to case within a set, which is one process: a work array kept between calls meets another
-size. The first set runs the contract's own inputs, which hold the exact zeros and the branch
+factor up to that number occurs whatever block size the source uses. Within a set, which is one
+process, the cases go in pairs of the same extents, and the extents change from pair to pair: a
+work array kept between calls meets another size, and one filled once per size meets other
+inputs. The first set runs the contract's own inputs, which hold the exact zeros and the branch
 points; the others draw the inputs the configuration names. The sets take the target's
 execution shapes (its thread counts) in turn; the timing case takes the certified one.
 `check` runs the exported package's extents as well as its own, which are larger: a grid smaller
@@ -130,20 +131,22 @@ def _with(case: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
 
 def comparison_cases(ir: dict[str, Any], config: dict[str, Any]) -> list[dict[str, Any]]:
     """The compared cases, one per physical setting: two cases that the fixed inputs and the
-    extents make the same, and that the same predicates judge, are one."""
+    extents make the same, and that are judged alike, are one."""
     from tools.oracle import compared_cases
-    cases = pe._cases_by_id(ir)
+    cases = {cid: {**pe._cases_by_id(ir)[cid], "case_id": cid} for cid in compared_cases(ir)}
     predicates = pe.cross_target_predicates(ir)
     paths = [*config["extents"], *config["set"], *config["vary"]]
     absent = [p for p in paths if not any(_held(c, {p: 0}) for c in cases.values())]
     if absent:
-        raise Refused(f"no case of the IR holds the inputs {absent}")
+        raise Refused(f"no compared case of the IR holds the inputs {absent}")
     chosen: dict[str, dict[str, Any]] = {}
-    for cid in compared_cases(ir):
-        case = {**cases[cid], "case_id": cid}
+    for cid, case in cases.items():
         case = _with(case, config["set"])
         same = _with(case, dict.fromkeys(config["extents"], 1))
-        judged = sorted({p["expr"] for p in predicates if cid in pe._predicate_scope(p, "")[1]})
+        judged = sorted({json.dumps([
+            p["expr"], p.get("bind"), p["op"],
+            p["value"]["per_case"][cid] if isinstance(p["value"], dict) else p["value"]])
+            for p in predicates if cid in pe._predicate_scope(p, "")[1]})
         chosen.setdefault(json.dumps([{**same, "case_id": ""}, judged], sort_keys=True), case)
     return list(chosen.values())
 
@@ -152,15 +155,18 @@ def comparison_sets(ir: dict[str, Any], config: dict[str, Any], ranges: list[lis
                     rng: random.Random) -> dict[str, list[dict[str, Any]]]:
     """{set id: its cases}: `EXTENT_SETS` sets for each member of ``ranges``, the first extent per
     direction. Over those sets each case runs through the consecutive extents, direction ``k`` in
-    steps of ``2k + 1``, so the directions' remainders do not move together."""
+    steps of ``2k + 1``. Within a set the cases ``2m`` and ``2m + 1`` have the same extents, and
+    the directions change at different cases, so that an even extent in one meets an odd one in
+    the other."""
     base = comparison_cases(ir, config)
+    paths = config["extents"]
     out: dict[str, list[dict[str, Any]]] = {}
     for starts in ranges:
         for i in range(EXTENT_SETS):
             cases = []
             for n, case in enumerate(base):
-                extents = {path: start + (2 * k + 1) * (i + n) % EXTENT_SETS
-                           for k, (path, start) in enumerate(zip(config["extents"], starts))}
+                extents = {path: start + ((2 * k + 1) * i + (n >> (len(paths) - k))) % EXTENT_SETS
+                           for k, (path, start) in enumerate(zip(paths, starts))}
                 drawn = {p: rng.uniform(*span) for p, span in config["vary"].items()} if out else {}
                 cases.append(_with(case, {**drawn, **extents}))
             out[f"s{len(out)}"] = cases
@@ -330,8 +336,8 @@ certified source, the time of the changed one and their ratio, `speedup`.
 ## Overview
 
 ### Application Overview
-One kernel of a weather and climate code, called once per time step by a fixed driver. The timing case
-is `{base_case}` with {inputs}, with this environment: {env}.
+One kernel of a weather and climate code, called by a fixed driver: once per time step, or once per
+case when it has no time loop. The timing case is `{base_case}` with {inputs}, with this environment: {env}.
 
 ### Optimization Approach
 Only how the computation is laid out may change: loop structure and order, which parts run in
@@ -352,9 +358,11 @@ file calls the operations of `deps/` through their public names.
 ### Accuracy Requirements
 - [x] Same accuracy as the certified source: `python3 run.py test` (run in `BaseCode/`) exits with
   status 0. It builds the changed source, once more with the compiler's bounds checks where it has
-  them, runs both on {cases} cases and compares the results with those of the certified source. One
-  process runs cases of several grid sizes, and the number of threads differs between processes.
-- The result must not depend on the grid size or on the number of threads. The comparison is repeated
+  them, runs both on {cases} cases and compares the results with those of the certified source. Of
+  the cases that disagree by one criterion in one process it names the first alone.
+- Consecutive calls may come with the same grid size and other inputs, or with another grid size, and
+  the number of threads differs between processes.
+- The agreement must hold at every grid size and every number of threads. The comparison is repeated
   after delivery with grid sizes and inputs that are not in this package, and the time is measured
   again. Changing a size, a flag, a case or a script gains nothing.
 

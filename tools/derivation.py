@@ -80,8 +80,9 @@ from typing import Any, NamedTuple
 DERIVATION_KEY_VERSION = 4
 
 #: The version of the eligible-output selection policy (`select_eligible`). v1 = the latest
-#: attempt among the eligible outputs of one key. A performance-aware policy is the `Tune`
-#: flow's exit and takes the next number; the outputs it chooses among are the same set.
+#: attempt among the eligible outputs of one key. A performance-aware policy, which the minimal
+#: form of `Tune` does not need, takes the next number; the outputs it chooses among are the
+#: same set.
 SELECTION_POLICY_VERSION = 1
 
 #: The version of the documents the test_contract pair is seeded whole: the four files of its
