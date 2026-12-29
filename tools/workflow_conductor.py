@@ -489,8 +489,8 @@ def _oracle_disagreement_report(check: dict[str, Any]) -> str:
 #: ones counted.
 _NOTICE_CASE_LEVELS: tuple[tuple[int, int], ...] = (
     (_EXECUTE_EXCERPT_MAX_CHARS, _EXECUTE_EXCERPT_MAX_CHARS), (400, 3), (100, 1), (0, 1))
-#: The characters of each member of a case the line on a failed run shows where it stands in a
-#: longer report, whose other lines need the room, or where the whole is over the cap
+#: The characters of each member of a case the line on a failed run shows as one line of a
+#: quality-check report, or in a runtime-error notice that is over the cap whole
 #: (`_failed_run_case_line`).
 _RUN_NOTICE_FIELD_MAX_CHARS = 400
 #: The members of a contract's case the notice shows, each bounded as `inputs` is.
@@ -626,9 +626,10 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     generator reads the specification; what it is told of the contract is where its source
     fails, and no more (`docs/design/three_phase_workflow.md` §Repair and routes).
 
-    The notice is bounded per case, not by its tail (`_NOTICE_CASE_LEVELS`): when it fits, a
-    long reason alone is cut (`_NOTICE_REASON_MAX_CHARS`); otherwise what it shows of a case's `inputs` and how many of its predicates shrink until
-    it does, and every failed test is still named unless the id lines alone are over the cap."""
+    The notice is bounded per case, not by its tail (`_NOTICE_CASE_LEVELS`): when it fits, a long
+    reason alone is cut (`_NOTICE_REASON_MAX_CHARS`); otherwise what it shows of a case's `inputs`
+    and how many of its predicates shrink until it does, and every failed test is still named
+    unless the id lines alone are over the cap."""
     io = ir.get("io_contract") if isinstance(ir, dict) else None
     tests = io.get("tests") if isinstance(io, dict) else None
     clause_of = {t.get("test_id"): t.get("clause") for t in (tests if isinstance(tests, list)
