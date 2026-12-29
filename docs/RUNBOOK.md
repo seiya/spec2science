@@ -538,7 +538,7 @@ an isolated `CODEX_HOME`; both went with the leaf hook layer in Z4 (issue #171).
 An automatic retry to `Spec` is not performed in the core workflow. When a return to `Spec` is needed (the diagnostician answers a defect in the human-authored spec with `fail_closed`), the conductor stops with `fail_closed`; on the `dev` path `tools/run_workflow.py` writes `failure_analysis.json`.
 
 Optional flows:
-- Performance shortfall (insufficient exploration of B) → launch the lowering-plan variant exploration of the optional flow `Tune`.
+- Performance shortfall (insufficient exploration of B) → the optional flow `Tune` (`docs/TUNING_WORKFLOW.md`).
 - Official-version promotion → go to `releases/` with the optional flow `Promote`.
 
 ## 3-0. Auto-running dependencies (`--with-deps`)

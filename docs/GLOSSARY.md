@@ -194,7 +194,7 @@ This project divides "algorithms" into 2 kinds.
 ### B) Execution algorithms (Execution-only / Performance-affecting)
 - Choices that (ideally) do not change the physics result but affect the computation process (performance, memory, parallel efficiency).
 - Examples: loop order, tiling / blocking, array layout, fusion / splitting, vectorization, `GPU` kernel splitting, async, numerically equivalent expression transformation, communication overlap.
-- **The `target profile` fixes the target, and the CodegenBundle's `target lowering plan`, authored by `Generate`, expresses the core-workflow lowering choices (`docs/IMPL_PLAN_SPEC.md`). The Tune flow specifies the lowering-plan override exploration targets via `tuning.spec` (an input dedicated to the optional flow)**.
+- **The `target profile` fixes the target, and the CodegenBundle's `target lowering plan`, authored by `Generate`, expresses the core-workflow lowering choices (`docs/IMPL_PLAN_SPEC.md`). The `Tune` flow has an external tuner explore other lowerings of a certified node (`docs/TUNING_WORKFLOW.md`)**.
 
 Note:
 - Differences in rounding error can still occur even in execution algorithms. The tolerance is absorbed by "physical-validity agreement".

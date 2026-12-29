@@ -1,100 +1,71 @@
-# Auto-tuning operational workflow (optional flow)
+# Tune: performance tuning with an external tuner (optional flow)
 
 ## Position
-`Tune` is treated as an **optional flow** separated from the core workflow (`Spec → Compile → TestContract → Generate → SourceReview → Build → Validate`). The core workflow fixes the target profile (`spec/targets/<target_id>.yaml`) at launch and fixes the lowering plan (the CodegenBundle's `target_lowering_plan`) when `Generate` certifies the bundle (`docs/IMPL_PLAN_SPEC.md`). `Tune` explores variants of the lowering plan with `spec.ir.yaml` and the target profile as invariant premises.
+`Tune` is an **optional flow** separated from the core workflow (`Spec → Compile → TestContract → Generate → SourceReview → Build → Validate`). It starts from a node certified for one target and ends with the same node certified for the same target from a faster source. The search for the faster source is an external `LLM` tuner's; the host hands the tuner a package, judges what it returns, and certifies nothing outside the core workflow. The first tuner is [VibeCodeHPC](https://github.com/Katagiri-Hoshino-Lab/VibeCodeHPC). The minimal form is tracked in [issue #926](https://github.com/seiya/spec2science/issues/926).
 
-## Basic policy
-The tuner is separated from the generator, and the following loop is the standard operation.
-
-1. Fix the structural IR (`spec.ir.yaml`, already passed in the core workflow) and the target profile
-2. Explore implementation-discretion variants (define overrides of **only the lowering plan** in `tuning.spec`)
-3. Automate generation/build/execution/evaluation (run the same Generate / Build / Validate as the core workflow per variant)
-4. Optimize a performance objective function with physical passing as a constraint
-5. Fix the best candidate and move to regression monitoring
+State: steps 1 to 3 of §1 are implemented (`tools/tune.py`). Steps 5 and 6 are not: `Generate` does not read a lowering specification yet (the second pull request of that issue).
 
 ## The override-allowed boundary (must read)
-The range `Tune` can override via `tuning.spec` is **limited to the lowering plan** (`target_lowering_plan`, `docs/workflow/CODEGEN_BUNDLE_CONTRACT.md`), plus ONE field of the target profile: `execution.block_size`, the threads per block the host imposes on a run's kernel launches (issue #512). Until R4-a PR-3 (issue #284) the boundary was drawn inside an IR `impl_defaults` section; the IR no longer carries one.
 
-| crossing-forbidden (fixed) | override-allowed (knob) |
+| fixed | what a tuner varies |
 |---|---|
-| `spec.ir.yaml` (every section) | `target_lowering_plan.parallelization` (model, loop scope, schedule, chunk size, collapse) |
-| the target profile: `hardware.*` / `toolchain.*` / `parallel.backend` / `execution.*` except `execution.block_size` / `harness` | `execution.block_size` (a value the target's parallel backend admits; the variant's certified run is launched with it, and its block-size sweep is every other block size the profile names — its `execution.block_size` and its `execution.sweep.block_size` — so every variant is still compared across the same block sizes); `target_lowering_plan.data_layout` / `decomposition` / `communication` / `accelerator_mapping` (the intent of layout / loop fusion / tiling / vectorization, etc.) and `fusion` (which unit members are fused) |
+| `controlled_spec.md`: the equations, the discretization, the number of steps, the public interface (§5.1) | the lowering of the node's own source: loop structure and order, which parts run in parallel, blocking, fusion, vectorization, and the layout and lifetime of work arrays |
+| `spec.ir.yaml` (every section) | |
+| the target profile: `hardware.*` / `toolchain.*` / `parallel.backend` / `execution.*` / `harness`, and with it the compiler flags | |
+| the sources of the node's dependencies | |
 
-The plan's `parallelization.model` names a parallel model the target's `parallel.backend` supports, or `"none"`. The variant's source follows its plan; since [issue #724](https://github.com/seiya/spec2science/issues/724) no check holds a source to its plan beyond the deterministic floors of `Generate.gate`, in the core workflow or here, and since [issue #737](https://github.com/seiya/spec2science/issues/737) the IR restates no algorithm; what, if anything, holds a variant to its plan is decided with `Tune`'s design (`TODO.md`). Introducing a NEW member inside an optional plan section is unrestricted — the interior of an optional section is a target-backend extension point — and that is the exploration space.
+A change of algorithm belongs in `controlled_spec.md`. A build for other hardware or another compiler is another target profile and a run of the core workflow for it (`--target <target_id>`).
 
-When `tuning.spec` includes an entry that overrides the IR or the target profile (other than `execution.block_size`), `Tune` shall **stop with fail_closed at launch**, and must not generate a variant inside `Tune`. This guarantees that Tune does not break the structure of `spec.ir.yaml` or change the target.
+`execution.block_size`, the threads per block the host imposes on a run's kernel launches ([issue #512](https://github.com/seiya/spec2science/issues/512)), is the one field of the target profile a later form of `Tune` may override; the minimal form does not. A variant run with another block size is compared across every block size the profile names.
 
-To build for new hardware or a new compiler, author or select another target profile and run the core workflow for it (`--target <target_id>`). The IR is target-free, so this does not re-run `TestContract`. This is not the responsibility of Tune.
+Performance is a recommendation at every step: it is recorded, and it is never a gate.
 
-Design points:
-- The physics guarantee (A fixed) and the performance exploration (B exploration) can be clearly separated (separation at the IR level)
-- Even if the generation model is replaced, the tuner's logic does not change
-- The cause is easy to localize on failure (physics fail vs performance noise vs unimplemented)
+## 1. Flow
 
-## 1. Composition of the loop (the practical minimal form)
-### Inputs
-- `spec.ir.yaml` (invariant, finalized in the core workflow)
-- the target profile (invariant, the one the core workflow ran for)
-- `tuning.spec` (a Tune-dedicated input that defines the search_space of the exploration range)
-- code templates (a group of implementation patterns)
+1. **Export** (host, no `LLM`). `tools/tune.py export` writes the package of §3 for one certified node and target.
+2. **Tuning** (outside the workflow, the tuner's own cost). The tuner returns the one changed source file and a log of its changes.
+3. **Check** (host, no `LLM`). `tools/tune.py check` compares the returned source with the certified one and times both (§4). Nothing the tuner reports is used as a result. A source that disagrees is not used further.
+4. **Lowering specification.** An `LLM` drafts the text of §5 from the certified source, the returned source and the log. A person edits and commits it.
+5. **Regeneration.** The core workflow generates the node anew with that text as a recommendation, and certifies it as it certifies any source.
+6. **Closing check** (host). Step 3 on the regenerated source against the source certified before it. When the regenerated source is slower than the returned one, it stays certified, the text is edited, and steps 5 and 6 are repeated, three rounds in all at most; the shortfall that remains is recorded.
 
-### Per-trial Outputs
-- the variant's `target_lowering_plan` (the core workflow's plan overridden by `tuning.spec`)
-- `<stage>_meta.json` (the result of the in-`LLM`-stage verification)
-- `raw/state_snapshots/` (physics)
-- `perf.json` (performance)
-- `verdict.json` (physics pass/fail + performance judgment if possible)
-- `trial_meta.json` (build log, environment, random seed, git sha)
+The returned source is never imported as a `Generate` output: the next `Generate` of the node would lose it, and no specification would stand behind the certified code.
 
-### Loop
-- candidate generation (LLM-assisted / BO / rules)
-- (if needed) generate a code diff with the generator
-- LLM-using candidate generation / code generation applies the "Handling of the LLM" of `SPEC.md`
-- the standard operation is `debug_mode=false`, and does not save failed-attempt artifacts. Only during investigation is `debug_mode=true` permitted
-- recommended: **fix the code structure with templates and branch with impl knobs**. Use the LLM only when adding a new implementation pattern.
-- build (per target)
-- quick physics gate (a subset of L0-L2)
-- perf measurement (multiple times, statistics)
-- model update (propose the next candidate)
+The operator's procedures are `skills/workflow-tune-generate` (steps 1, 2 and 4) and `skills/workflow-tune-verify` (steps 3 and 6).
 
-## 2. Candidate-generation method
-Select a staged strategy.
+## 2. Configuration
+`<spec_ref>/tuning/<target_id>.yaml`, written by a person and passed as `--config`, states which inputs the comparison varies and which case is timed. The module docstring of `tools/tune.py` is canonical for its keys. No phase reads it and no `derivation key` holds it. The configuration of `shallow_water2d_rusanov_p0_ssprk2` in the sample Project is the example.
 
-### Stage A: rule-based (required first)
-- only safe knobs (tile, fuse, vectorize, layout)
-- narrow the number of exploration points (e.g. 20-50)
-- purpose: find the region that "clearly gets faster"
+- `compare.vary` names the inputs whose value changes what the kernel does beyond its size, over their admissible range. A comparison at the contract's values alone misses a defect that shows only where, for example, a flow meets the topography ([issue #900](https://github.com/seiya/spec2science/issues/900)).
+- `compare.set` shortens the runs and turns off the captures no predicate reads.
+- `bench` is one configuration long enough that its time is the kernel's.
 
-### Stage B: Bayesian optimization (recommended)
-- assume a BO that can handle discrete knobs (TPE etc.)
-- considering noise, re-measure the same point
+## 3. The package and the comparison
+The package is `requirement_definition.md` and `BaseCode/`. `BaseCode/src/` holds the source to change, with the driver and the build control file `Build` wrote. The certified source, the dependencies' certified sources, the case files and the judging program are beside it, so the package runs without this repository. `python3 run.py test` compares, `python3 run.py bench` times.
 
-### Stage C: LLM-assisted (only when needed)
-- add a new implementation pattern (e.g. newly create a fused kernel, add an async halo)
-- propose "knob additions" and expand the search_space
-- note: the LLM is not the main player of the exploration but is used to assist the design of the exploration space
+- **Judgment.** The contract's own cross-target predicates, with the captures of the certified source as the comparand. No threshold is introduced. A case that yields no comparison is a disagreement.
+- **Cases.** The cases those predicates compare, one per physical setting, continuation cases excluded, at 32 consecutive extents in each direction. Every remainder by every factor up to 32 therefore occurs, and the comparison does not need the source's block size.
+- **Inputs.** The first extents run the contract's own values, which hold the exact zeros and the points where a kernel branches. The others draw the inputs of `compare.vary`.
+- **Bounds.** The source is also built with the target compiler's bounds checks and compared on the same cases.
+- **Timing.** The two sources run in turn, and the median of the times the harness records is compared. The captures of the timed runs are judged too: a source that stops early has no speed.
 
-## 3. Physics-passing gate
-- do not evaluate the performance of a physics-fail candidate (reduce evaluation cost)
-- the tolerance is physical-validity agreement (bitwise not needed)
-- select the 2-stage quick→full
-- quick: small nx / short t_end (the balance of noise and time)
-- full: a case close to production
+An export is refused when the certified kernel itself refuses one of the cases: two sources that both stop at once agree about nothing.
 
-## 4. Handling of performance measurement
-- `perf.json` requires at minimum `walltime_sec`, `throughput_cells_per_sec`, and `parallelism`
-- for GPU, add a warm-up, measure multiple times, and save the mean/variance
-- a performance regression compared with the baseline can be added to L3
+## 4. The check
+`check` reads one file of the tuner's, the source. It writes a package of its own from the certified output, with extents and drawn inputs that are not in the exported package, and runs the comparison and the timing there. `--seed` repeats the cases of an earlier check.
 
-## 5. Cache and reuse
-- cache the result by `case_hash` and `impl_hash` (`docs/PERFORMANCE_DIAGNOSTICS.md` §3), and do not re-run the same trial
-- reuse the build artifact by hash too (if possible)
+The record is `<pipeline_ref>/tune/<trial_id>/tune_meta.json`, beside a copy of the source. Its `status` is `agree`, `disagree`, or `failed` for a source that does not build or run. `gate_findings` lists what the static half of `Generate.gate` reports on the source. It decides nothing about the source, and it is read before step 4: a form the gate refuses cannot be regenerated, so the lowering specification does not ask for it. `SourceReview` does not read the returned source; it reviews the regenerated one.
 
-## 6. When to "fix"
-- fix the best impl obtained by tuning as an override variant of the lowering plan (`target_lowering_plan`) for its target profile.
-- after fixing, move to regression (physics + performance).
-- re-tune only for a new architecture / new compiler
-- promote the adopted variant to `releases/` with the optional flow `Promote`.
+Limits:
+- A defect common to both sources is not seen, nor is one in a refused input, a remainder by a factor above 32, or a race that agrees on every run.
+- One process at the local site; no external library in the closure; one source file per node.
+- A node whose interface fixes the extents has no `extents` to name and is not covered.
+
+## 5. The lowering specification
+`<spec_ref>/tuning/<target_id>.md`, one per node and target. It states how the computation is laid out: loop structure, which serial parts to thread, blocking, fusion, layout and lifetime of work arrays, with the measured effect of each. It does not state the algorithm, expected values or test cases, and it contains no source text to copy. It is a recommendation to the generator.
+
+## 6. Running the tuner
+A tuner may start its agents with their permission checks off; VibeCodeHPC does. It runs in an account or a container that sees the exported package alone and holds no credential to a billed machine. `check` runs the returned source as the operator's user, unconfined.
 
 ## 7. Implementation choices
-An implementation choice is a variant of one node version on one target that a run can request: the layout of its public arguments (structure of arrays or array of structures) or its call granularity (one column per call or one volume per call). The core workflow has none; a node version has one implementation per target, and a column call and a volume call are two `spec_id`s. Such a choice changes §5.1 of the `Controlled Spec`, so it lies outside the override-allowed boundary above, which holds the IR fixed; a layout internal to the implementation is a lowering-plan field already. `Tune`'s design decides whether to widen the boundary, and owns the choice and its coordinates: the choice in the derivation keys, readiness and repair per choice, agreement among the implementations of one target, and retirement of a choice. `docs/design/physical_problem_and_methods.md` states the requirements, and its §Decision criteria rows on SoA and AoS variants and on column and volume calls are `Tune`'s acceptance ([issue #865](https://github.com/seiya/spec2science/issues/865) Part 4).
+An implementation choice is a variant of one node version on one target that a run can request: the layout of its public arguments (structure of arrays or array of structures) or its call granularity (one column per call or one volume per call). The core workflow has none; a node version has one implementation per target, and a column call and a volume call are two `spec_id`s. Such a choice changes §5.1 of the `Controlled Spec`, so it lies outside the override-allowed boundary above; a layout internal to the implementation is inside it. `Tune`'s design decides whether to widen the boundary, and owns the choice and its coordinates: the choice in the derivation keys, readiness and repair per choice, agreement among the implementations of one target, and retirement of a choice. `docs/design/physical_problem_and_methods.md` states the requirements, and its §Decision criteria rows on SoA and AoS variants and on column and volume calls are `Tune`'s acceptance ([issue #865](https://github.com/seiya/spec2science/issues/865) Part 4).

@@ -19,7 +19,7 @@ This document defines the workflow's phase sequence, inter-phase input/output co
 - `ORCHESTRATION.md` defines the workflow's orchestration conventions — how the conductor launches each leaf and records it — as the canonical source.
 - `SPEC.md` defines the overall policy, `spec` management requirements, and registry requirements as the canonical source.
 - The core phases have no `SKILL.md`: a leaf reads none, and its whole contract is the launch prompt the host renders (`docs/AGENT_SKILLS.md`). The retry procedure and on-failure operations of each phase are canonical in its file under [phases/](phases/) and in `ORCHESTRATION.md`.
-- The contracts of the optional flows (`Tune` / `Promote`) are reserved and not yet designed; `docs/design/simplification_program.md` §Premise statements records that both are required and that their reserved surface stays. They are not included in the core workflow.
+- The optional flows are not included in the core workflow. `docs/TUNING_WORKFLOW.md` is canonical for `Tune`. The contract of `Promote` is reserved and not yet designed; `docs/design/simplification_program.md` §Premise statements records that both are required.
 
 ## term rules
 - `phase` refers to the logical unit that composes the workflow, including `Spec` / `Compile` / `TestContract` / `Generate` / `SourceReview` / `Build` / `Validate`.

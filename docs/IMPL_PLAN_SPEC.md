@@ -8,7 +8,7 @@ Implementation discretion (B) is held in two places, and neither is `spec.ir.yam
 
 `spec.ir.yaml` is target-free: its sections are `meta` / `dependency` / `public_api` (composed by `Compile`) and `case` / `drive` / `io_contract` (written by `TestContract`), and a TestContract reply that carries an `impl_defaults` section is refused by the host. Until R4-a PR-3 (issue #284) the IR carried an `impl_defaults` section holding the toolchain and a knob layer; the toolchain moved to the target profile and the knob layer moved to the lowering plan.
 
-In the core workflow the target profile is a fixed input of every stage from `Generate` onward, and the lowering plan is fixed once `Generate` certifies the bundle. Variant exploration of implementation discretion is the responsibility of the optional flow `Tune` (`docs/TUNING_WORKFLOW.md`), whose variants are over the lowering plan.
+In the core workflow the target profile is a fixed input of every stage from `Generate` onward, and the lowering plan is fixed once `Generate` certifies the bundle. Exploring implementation discretion is the responsibility of the optional flow `Tune` (`docs/TUNING_WORKFLOW.md`), which leaves the target profile fixed.
 
 ## Design Policy
 - The target profile names each axis value as an opaque token. The host asks the backend registry (`tools/backends/registry.py`) about the token and does not interpret it (`docs/BACKEND_BOUNDARY.md`).
