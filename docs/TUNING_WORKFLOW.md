@@ -3,7 +3,7 @@
 ## Position
 `Tune` is an **optional flow** separated from the core workflow (`Spec → Compile → TestContract → Generate → SourceReview → Build → Validate`). It starts from a node certified for one target and ends with the same node certified for the same target from a faster source. The search for the faster source is an external `LLM` tuner's; the host hands the tuner a package, judges what it returns, and certifies nothing outside the core workflow. The first tuner is [VibeCodeHPC](https://github.com/Katagiri-Hoshino-Lab/VibeCodeHPC). The minimal form is tracked in [issue #926](https://github.com/seiya/spec2science/issues/926).
 
-State: steps 1 to 3 of §1 are implemented (`tools/tune.py`). Step 4 is a person's work with an `LLM` of their choice. Steps 5 and 6 are not implemented: `Generate` does not read a lowering specification yet (the second pull request of that issue). No external tuner has worked on a package yet.
+State: steps 1, 3 and 6 of §1 are `tools/tune.py`, step 4 is a person's work with an `LLM` of their choice, and step 5 is the core workflow, whose `Generate` reads the lowering specification (§5). The flow has not been run: no external tuner has worked on a package, and no source has been generated from a lowering specification, so whether a generator given the text reaches the returned source's speed is not known.
 
 ## The override-allowed boundary (must read)
 
@@ -26,12 +26,12 @@ Performance is a recommendation at every step: it is recorded, and it is never a
 2. **Tuning** (outside the workflow, the tuner's own cost). The tuner returns the one changed source file and a log of its changes.
 3. **Check** (host, no `LLM`). `tools/tune.py check` compares the returned source with the certified one and times both (§4). Nothing the tuner reports is used as a result. A source that disagrees is not used further.
 4. **Lowering specification.** An `LLM` drafts the text of §5 from the certified source, the returned source and the log. A person edits and commits it.
-5. **Regeneration.** The core workflow generates the node anew with that text as a recommendation, and certifies it as it certifies any source.
+5. **Regeneration.** The core workflow, run for the node and target as usual, generates the node anew with that text as a recommendation, and certifies it as it certifies any source. A new or edited text moves the node's `generate` key, so no `--rederive` is needed. From the moment the file is written until that run has certified the node, the node is not certified for the target, and `tools/tune.py` refuses it. Removing the file brings back the source certified without it.
 6. **Closing check** (host). The regenerated source is the certified one, and step 3 is run on two sources against it: the returned source, whose speedup is then what the regeneration did not reach, and the source certified before, whose speedup is the inverse of what the regeneration gained. When the regenerated source is slower than the returned one, it stays certified, the text is edited, and steps 5 and 6 are repeated, three rounds in all at most; the shortfall that remains is recorded.
 
 The returned source is never imported as a `Generate` output: the next `Generate` of the node would lose it, and no specification would stand behind the certified code.
 
-The operator's procedures are `skills/workflow-tune-generate` (steps 1, 2 and 4) and `skills/workflow-tune-verify` (steps 3 and 6).
+The operator's procedures are `skills/workflow-tune-generate` (steps 1, 2, 4 and 5) and `skills/workflow-tune-verify` (steps 3 and 6).
 
 ## 2. Configuration
 `<spec_ref>/tuning/<target_id>.yaml`, written by a person and passed as `--config`, states which inputs the comparison varies and which case is timed. The module docstring of `tools/tune.py` is canonical for its keys. No phase reads it and no `derivation key` holds it. The configuration of `shallow_water2d_rusanov_p0_ssprk2` in the sample Project is the example.
@@ -67,7 +67,9 @@ Limits:
 - A node is covered when each compared case can take any extent. It is not when its interface fixes the extents, when a case gives an array as literal values, or when another input must follow the extent (`nx_total = nx + 2 ng`). Most `component` nodes of the sample Project are of the last two kinds; the sources of such a dependency stay fixed when a `problem` that calls it is tuned.
 
 ## 5. The lowering specification
-`<spec_ref>/tuning/<target_id>.md`, one per node and target. It states how the computation is laid out: loop structure, which serial parts to thread, blocking, fusion, layout and lifetime of work arrays, with the effect the tuner measured for each, marked as the tuner's figure: the host times the source as a whole. It does not state the algorithm, expected values or test cases, and it contains no source text to copy. It is a recommendation to the generator.
+`<spec_ref>/tuning/<target_id>.md`, one per node and target. It states how the computation is laid out: loop structure, which serial parts to thread, blocking, fusion, layout and lifetime of work arrays, with the effect the tuner measured for each, marked as the tuner's figure: the host times the source as a whole. It does not state the algorithm, expected values or test cases, and it contains no source text to copy.
+
+It is a recommendation to the generator. When the file exists, the host seeds it to `Generate.generate` of that node and target as `lowering_specification.md`, and its digest is a member of the `generate` key (`lowering_specification`). A node or target without one has neither, so its key does not move. The generator is told to follow it in place of its own lowering defaults, and to leave out a statement that would break the `Controlled Spec`, the interface or another obligation of its prompt, or change a result by more than rounding. Which loops run in parallel or on the device is the text's to recommend. No check asks whether the source followed it: step 6 measures the outcome. `SourceReview` is not given the text and judges the source as it judges any. The generator of an `infrastructure` node is given none.
 
 ## 6. Running the tuner
 A tuner may start its agents with their permission checks off; VibeCodeHPC does. It runs in an account or a container that sees the exported package alone and holds no credential to a billed machine. `check` runs the returned source as the operator's user, unconfined.

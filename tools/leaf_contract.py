@@ -144,7 +144,11 @@ from typing import Any, NamedTuple
 # `leaf-137` re-pinned in place: the drift pin hashes the wrapper's tool definitions
 # (`workshop_mcp.TOOL_DEFINITIONS`) and the operations each kind of producing lineage is served
 # (`workshop_wrapper`); neither changed, so no leaf reads anything new.
-LEAF_PROMPT_CONTRACT_VERSION = "leaf-137"
+# `leaf-138` (issue #926): the default-shape generator is seeded the lowering specification a
+# person wrote for the node and target (`lowering_specification.md`), when there is one, and is told
+# it is a recommendation. The CUDA C++ generator's fragment no longer describes a `Tune` that
+# overrides the plan.
+LEAF_PROMPT_CONTRACT_VERSION = "leaf-138"
 
 # The keyed half of the contract (issue #574): what one phase's READING leaf reads, which is what
 # "valid" means for that phase. Each is a member of its phase's transformation tuple

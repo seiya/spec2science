@@ -6586,10 +6586,15 @@ class Conductor:
         driver (issue #816 W-2c, Design Policy 1): the source is judged by tests derived without
         sight of it, and a generator that holds them can write to them. The history of the
         controlled_spec.md read is issue #724 change 1 (an IR-only producer let a
-        guard-ordering defect through)."""
+        guard-ordering defect through).
+
+        The lowering specification a person wrote for this node and target
+        (`docs/TUNING_WORKFLOW.md` §5, issue #926) joins them when the file exists: a
+        recommendation, whose digest is in the generate key."""
         from tools.codegen_bundle import harness_capability_manifest_document_for
+        from tools.orchestration_runtime import lowering_specification_ref
         from tools.target_profile import harness_capabilities
-        return {
+        context = {
             "harness_capabilities": json.dumps(
                 harness_capability_manifest_document_for(
                     self._leaf_harness_node_key(refs.node_key),
@@ -6605,6 +6610,11 @@ class Conductor:
             "profile_spec_document": self._leaf_profile_spec_document(
                 refs, refs.interface_ref),
         }
+        lowering = lowering_specification_ref(refs.spec_path, self.target.target_id)
+        if (self.repo_root / lowering).is_file():
+            context["lowering_specification_document"] = self._leaf_node_document(
+                lowering, "lowering_specification")
+        return context
 
     def _leaf_target_profile_document(self) -> str:
         """The `<target_profile>` a pure Generate leaf is shown — the producer on both bundle
@@ -7880,6 +7890,8 @@ class Conductor:
             "controlled_spec_document": "controlled_spec.md",
             "interface_document": "interface.yaml",
             "profile_spec_document": "profile_spec.yaml",
+            # The default shape's, on a node and target a person wrote one for (issue #926).
+            "lowering_specification_document": "lowering_specification.md",
             # The harness producer alone carries this key (`_build_leaf_harness_context`).
             "controlled_spec_sections_document": "controlled_spec_sections.md",
             "runner_output_contract_document": "runner_output_contract.md",

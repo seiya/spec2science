@@ -21047,6 +21047,19 @@ class DerivationInputsTests(unittest.TestCase):
                 **before,
                 "repair_notice": "sha256:" + hashlib.sha256(b"# Repair notice\n").hexdigest()})
             notice.unlink()
+            # The lowering specification of this node and target (issue #926) joins the generate
+            # key alone, by digest; another target's joins none.
+            before = {step: self._inputs(repo, refs, step) for step in expected}
+            tuning = repo / self._spec_dir("problem", "spec_x") / "tuning"
+            tuning.mkdir()
+            (tuning / "another_target.md").write_bytes(b"thread the update\n")
+            self.assertEqual({s: self._inputs(repo, refs, s) for s in expected}, before)
+            (tuning / "fortran_cpu.md").write_bytes(b"thread the update\n")
+            digest = "sha256:" + hashlib.sha256(b"thread the update\n").hexdigest()
+            self.assertEqual({s: self._inputs(repo, refs, s) for s in expected}, {
+                **before,
+                "generate": {**before["generate"], "lowering_specification": digest}})
+            (tuning / "fortran_cpu.md").unlink()
             self.assertEqual(set(self._inputs(repo, refs, "build")["toolchain"]),
                              {"target_id", "language", "standard", "build_system", "backend",
                               "compiler", "compiler_version"})

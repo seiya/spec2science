@@ -137,7 +137,7 @@ program the compiler builds.
   uniformly for every node, and the compile and link
   lines both carry it, so the link line device-links (measured with nvcc 13.4, issue #380). Two
   costs, recorded: relocatable device code turns off whole-program device optimization across
-  translation units — `-dlto` restores it and is an optimization variant (`docs/TUNING_WORKFLOW.md`),
-  not the default — and a kernel's static shared memory over the device's limit is no longer
+  translation units — `-dlto` restores it and is not used; `docs/TUNING_WORKFLOW.md` names it as an
+  option of a later form of `Tune` — and a kernel's static shared memory over the device's limit is no longer
   refused when its file is compiled but when the program is linked (`nvlink error … uses too much
   shared data`), so Build reports it, not the `Generate.gate` syntax stage.

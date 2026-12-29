@@ -967,6 +967,18 @@ class SeedTests(_Base):
                     set(keys) - set(wc.Conductor._WORKSHOP_DOCUMENT_SEEDS_BY_PHASE["generate"]) - {"runner_document"},
                     set())
 
+    def test_the_lowering_specification_of_the_target_is_a_seed_when_one_is_written(self) -> None:
+        """Issue #926: `tuning/<target_id>.md` reaches the generator as
+        `lowering_specification.md`; another target's file does not."""
+        name = "lowering_specification.md"
+        tuning = self.repo / self.refs.spec_path / "tuning"
+        tuning.mkdir(parents=True)
+        (tuning / "another_target.md").write_text("fuse the loops\n", encoding="utf-8")
+        self.assertNotIn(name, _seeds(self.c, self.refs, self.c._build_leaf_context(self.refs)))
+        (tuning / f"{self.c.target.target_id}.md").write_text("thread it\n", encoding="utf-8")
+        seeds = _seeds(self.c, self.refs, self.c._build_leaf_context(self.refs))
+        self.assertEqual(seeds[name], "thread it\n")
+
     def test_the_node_s_own_interface_header_is_a_seed(self) -> None:
         with mock.patch.object(wc.Conductor, "_interface_header_text",
                                return_value=("node_model.h", "// header\n")):

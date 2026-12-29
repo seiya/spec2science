@@ -1387,6 +1387,10 @@ PINNED: dict[str, str] = {
     # notice's digest in its key (`repair_notice`), so no key moves. The digest above is the
     # one before, last live at d9317457.
     "leaf-137": "92ef35a6ba75224f07f52a7503d7de1a02b0affa38492033e5273d2de3c23811",
+    # leaf-138 (issue #926): the default-shape generator's template names the lowering
+    # specification it is seeded when a person wrote one, and the CUDA C++ generator's fragment
+    # drops its sentence on the optimization flow. Moved: those two.
+    "leaf-138": "3a99e331d84cfcfa13acec45c0937454efb9c1b218d46277b2d0cf105d5ca0ec",
 }
 
 # sha256 of each phase's reader subset (`_reader_tuples`), by reader contract version; the same
