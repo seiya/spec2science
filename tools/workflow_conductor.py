@@ -636,10 +636,14 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     case_of = _notice_case_fields(ir)
     # The contract's predicate a verdict record evaluated: its `bind` (what the names in `expr`
     # measure) and its right-hand side, which an evaluation error's record does not carry.
+    # A test's records are in the contract's order, and two predicates of a test can share
+    # `quantity` and `expr` and differ in `bind`: the n-th such record is the n-th such entry.
     contract_predicates = io.get("predicates") if isinstance(io, dict) else None
-    predicate_of = {(d.get("test_id"), d.get("quantity"), d.get("expr")): d for d in (
-        contract_predicates if isinstance(contract_predicates, list) else [])
-        if isinstance(d, dict)}
+    predicates_of: dict[tuple[Any, Any, Any], list[dict[str, Any]]] = {}
+    for d in (contract_predicates if isinstance(contract_predicates, list) else []):
+        if isinstance(d, dict):
+            predicates_of.setdefault((d.get("test_id"), d.get("quantity"), d.get("expr")),
+                                     []).append(d)
     head = [f"{_VERDICT_FAIL_MARKER} the source fails the tests below, or they could not be "
             f"valued against it (failure_class={verdict_doc.get('failure_class')})."]
     error = verdict_doc.get("predicate_error")
@@ -658,10 +662,14 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
         basis = item.get("basis")
         records = basis.get("predicates") if isinstance(basis, dict) else None
         failed: dict[Any, list[tuple[str, Any]]] = {}
+        definitions = {key: iter(entries) for key, entries in predicates_of.items()}
         for rec in (records if isinstance(records, list) else []):
-            if not isinstance(rec, dict) or rec.get("satisfied"):
+            if not isinstance(rec, dict):
                 continue
-            defined = predicate_of.get((test_id, rec.get("quantity"), rec.get("expr")), {})
+            defined = next(definitions.get((test_id, rec.get("quantity"), rec.get("expr")),
+                                           iter(())), {})
+            if rec.get("satisfied"):
+                continue
             for ev in (rec.get("evaluated") if isinstance(rec.get("evaluated"), list) else []):
                 if not isinstance(ev, dict) or ev.get("satisfied"):
                     continue

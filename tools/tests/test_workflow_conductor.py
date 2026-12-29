@@ -2745,6 +2745,24 @@ class FailedTestNoticeTest(unittest.TestCase):
             ('    q: log2(e_c / e_f) ge 3.5; not valued: e_f is zero; '
              'where {"e_c": "maxabs(final.h)"}')])
 
+    def test_each_record_is_shown_with_its_own_predicate_s_bind(self) -> None:
+        """Two predicates of a test can share `quantity` and `expr` and differ in `bind` (the
+        mirror pairs of `shallow_water2d_rusanov_p0_ssprk2`): a record is shown with the `bind` it
+        was evaluated with, the records that held counted."""
+        binds = [{"b": f"at('{c}').final.h"} for c in ("p", "q", "r")]
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 3}}]},
+              "io_contract": {"tests": [{"test_id": "t"}], "predicates": [
+                  {"test_id": "t", "quantity": "q", "expr": "maxabs(final.h - b)", "op": "le",
+                   "value": 0.5, "bind": bind} for bind in binds]}}
+        doc = {"self_verdict": "fail", "failure_class": "physics_fail", "per_test": [
+            self._test("t", "fail", *({
+                "quantity": "q", "expr": "maxabs(final.h - b)", "op": "le", "satisfied": held,
+                "evaluated": [{"case": "a", "value": value, "rhs": 0.5, "satisfied": held}]}
+                for value, held in ((0.0, True), (1.0, False), (2.0, False))))]}
+        self.assertEqual(wc._failed_test_notice(ir, doc).splitlines()[3:], [
+            f"    q: maxabs(final.h - b) le 0.5; actual {value}; where {json.dumps(bind)}"
+            for value, bind in ((1.0, binds[1]), (2.0, binds[2]))])
+
     def test_a_per_case_threshold_is_shown_for_its_own_case_alone(self) -> None:
         """Round 4 (X4): a record that carries no `rhs` for a case is shown the contract's
         value, and a `{per_case: ...}` value lists every case's threshold; the notice shows the
