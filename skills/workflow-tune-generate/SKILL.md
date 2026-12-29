@@ -21,7 +21,7 @@ Prepare a certified node for an external tuner, and turn what the tuner returns 
 5. Check the returned source with `workflow-tune-verify`. Continue only when its status is `agree`.
 6. Draft `<spec_ref>/tuning/<target_id>.md` (§5 of that document) from the certified source, the returned source and the tuner's log. State each change of layout, the part of the computation it applies to, and the effect the tuner's log gives for it, marked as the tuner's figure (`check` times the source as a whole; for the effect of one change by the host, run it on a source with that change alone). Leave out a form that `gate_findings` names.
 7. Give the draft to the operator to edit and commit.
-8. The operator regenerates the node: `python3 ../tools/run_workflow.py <spec_ref> validate --target <target_id>` in the Project root. The new text re-derives `Generate` and what follows it. Then go on with the closing check of `workflow-tune-verify`.
+8. The operator regenerates the node: `python3 ../tools/run_workflow.py <spec_ref> validate --target <target_id>` in the Project root. The new text re-derives `Generate`, and what follows it when the source changes. Then go on with the closing check of `workflow-tune-verify`.
 
 ## Decision Criteria
 - The package's own `test` agrees on the unchanged source.
