@@ -14,7 +14,7 @@ the host's driver and control file as Build wrote them, the case files (`sets/`)
 under change with the certified one, `python3 run.py bench` times both.
 
 `check` judges a source the tuner returned. It reads that one file and nothing else of the
-tuner's: it writes a package of its own, with extents and inputs that are not in the exported
+tuner's: it writes a package of its own, with inputs and extents that are not in the exported
 one, puts the source in it, and runs the same `test` and `bench`. The record and the source are
 written to `<pipeline_ref>/tune/<trial_id>/`. The record also holds what `Generate.gate`'s static
 half reports on the source (`gate_findings`): a tuned form the gate refuses cannot be regenerated,
@@ -22,9 +22,13 @@ and is cheaper to learn of here. It decides nothing.
 
 The cases (issue #900): each compared case of the IR (`oracle.compared_cases`), one per physical
 setting, at `EXTENT_SETS` consecutive extents per direction, so that every remainder by every
-factor up to that number occurs whatever block size the source uses. The first extents run the
-contract's own inputs, which hold the exact zeros and the branch points; the others draw the
-inputs the configuration names.
+factor up to that number occurs whatever block size the source uses. The extents change from
+case to case within a set, which is one process: a work array kept between calls meets another
+size. The first set runs the contract's own inputs, which hold the exact zeros and the branch
+points; the others draw the inputs the configuration names. The sets take the target's
+execution shapes (its thread counts) in turn; the timing case takes the certified one.
+`check` runs the exported package's extents as well as its own, which are larger: a grid smaller
+than one block is among the first alone.
 
 The configuration (YAML), written by a person per node and target::
 
@@ -71,10 +75,10 @@ from tools import yaml_cache
 
 #: Consecutive extents per direction, one case set each.
 EXTENT_SETS = 32
-#: The first extent of the exported package's sets, and the range `check` draws its own from:
-#: no extent of one is in the other.
-PUBLIC_START = 16
-PRIVATE_START = (48, 64)
+#: The first extent of the exported package's sets, and the range `check` draws the first of its
+#: own from: no extent of one is in the other.
+PUBLIC_START = 8
+PRIVATE_START = (40, 56)
 #: What a package carries of the framework: the modules `run.py` imports.
 PACKAGE_MODULES = ("tools/capture_store.py", "tools/primary_evidence.py",
                    "tools/verdict_evaluator.py", "tools/yaml_cache.py",
@@ -94,13 +98,14 @@ def read_config(path: Path) -> dict[str, Any]:
         if not (set(doc) == {"compare", "bench"}
                 and set(compare) <= {"extents", "set", "vary"} and compare["extents"]
                 and set(bench) <= {"base_case", "inputs", "repeats"}
-                and bench["base_case"] and bench["repeats"] >= 1):
+                and bench["base_case"] and rc._is_int(bench["repeats"])
+                and bench["repeats"] >= 1):
             raise ValueError("unknown or empty key")
         return {"extents": list(compare["extents"]), "set": dict(compare.get("set") or {}),
                 "vary": {k: (float(lo), float(hi))
                          for k, (lo, hi) in (compare.get("vary") or {}).items()},
                 "base_case": bench["base_case"], "inputs": dict(bench.get("inputs") or {}),
-                "repeats": int(bench["repeats"])}
+                "repeats": bench["repeats"]}
     except (OSError, UnicodeError, yaml.YAMLError, KeyError, TypeError, ValueError,
             AttributeError) as exc:
         raise Refused(f"--config {path}: not the shape tools/tune.py states "
@@ -109,6 +114,18 @@ def read_config(path: Path) -> dict[str, Any]:
 
 def _held(case: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
     return {p: v for p, v in values.items() if rc._leaf(case.get("inputs"), p) is not None}
+
+
+def _with(case: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
+    """``case`` with the values it holds a path for. A contract writes a real input's whole value
+    as an integer (`f0: 0`): a real given for one is written as a real."""
+    values = _held(case, values)
+    case = copy.deepcopy(case)
+    for path, value in values.items():
+        holder, key = rc._leaf(case["inputs"], path)
+        if rc._is_real(value) and rc._is_int(holder[key]):
+            holder[key] = float(holder[key])
+    return rc.apply_overrides(case, values)
 
 
 def comparison_cases(ir: dict[str, Any], config: dict[str, Any]) -> list[dict[str, Any]]:
@@ -124,33 +141,35 @@ def comparison_cases(ir: dict[str, Any], config: dict[str, Any]) -> list[dict[st
     chosen: dict[str, dict[str, Any]] = {}
     for cid in compared_cases(ir):
         case = {**cases[cid], "case_id": cid}
-        case = rc.apply_overrides(case, _held(case, config["set"]))
-        same = rc.apply_overrides(case, _held(case, dict.fromkeys(config["extents"], 1)))
+        case = _with(case, config["set"])
+        same = _with(case, dict.fromkeys(config["extents"], 1))
         judged = sorted({p["expr"] for p in predicates if cid in pe._predicate_scope(p, "")[1]})
         chosen.setdefault(json.dumps([{**same, "case_id": ""}, judged], sort_keys=True), case)
     return list(chosen.values())
 
 
-def comparison_sets(ir: dict[str, Any], config: dict[str, Any], starts: list[int],
-                    rng: random.Random) -> dict[str, tuple[list[dict[str, Any]], dict[str, int]]]:
-    """{set id: (its cases, its extents)}. Direction ``k`` runs through its consecutive extents
-    in its own order (steps of ``2k + 1``), so the directions' remainders do not move together."""
+def comparison_sets(ir: dict[str, Any], config: dict[str, Any], ranges: list[list[int]],
+                    rng: random.Random) -> dict[str, list[dict[str, Any]]]:
+    """{set id: its cases}: `EXTENT_SETS` sets for each member of ``ranges``, the first extent per
+    direction. Over those sets each case runs through the consecutive extents, direction ``k`` in
+    steps of ``2k + 1``, so the directions' remainders do not move together."""
     base = comparison_cases(ir, config)
-    out = {}
-    for i in range(EXTENT_SETS):
-        extents = {path: start + (2 * k + 1) * i % EXTENT_SETS
-                   for k, (path, start) in enumerate(zip(config["extents"], starts))}
-        cases = []
-        for case in base:
-            drawn = {p: rng.uniform(*span) for p, span in config["vary"].items()} if i else {}
-            cases.append(rc.apply_overrides(case, _held(case, {**drawn, **extents})))
-        out[f"s{i}"] = (cases, extents)
+    out: dict[str, list[dict[str, Any]]] = {}
+    for starts in ranges:
+        for i in range(EXTENT_SETS):
+            cases = []
+            for n, case in enumerate(base):
+                extents = {path: start + (2 * k + 1) * (i + n) % EXTENT_SETS
+                           for k, (path, start) in enumerate(zip(config["extents"], starts))}
+                drawn = {p: rng.uniform(*span) for p, span in config["vary"].items()} if out else {}
+                cases.append(_with(case, {**drawn, **extents}))
+            out[f"s{len(out)}"] = cases
     return out
 
 
 def write_set(ir: dict[str, Any], cases: list[dict[str, Any]], step: Any, where: Path
-              ) -> dict[str, Any]:
-    """Write a set's case files and its IR; the IR. A node with Step rules has each case's step
+              ) -> None:
+    """Write a set's case files and its IR. A node with Step rules has each case's step
     planned by the host, as a run of a person's configuration has, but not onto its experiments'
     observation times: nothing is observed here, and a comparison's runs end before them."""
     ids = {case["case_id"] for case in cases}
@@ -170,19 +189,20 @@ def write_set(ir: dict[str, Any], cases: list[dict[str, Any]], step: Any, where:
         raise Refused(f"set {where.name}: the host does not evaluate it: {exc}") from None
     pe._write_case_files(payloads, where / pe.CASE_INPUTS_DIRNAME)
     (where / "ir.json").write_text(json.dumps(ir), encoding="utf-8")
-    return ir
 
 
 def write_package(repo_root: Path, sel: rc.Selection, config: dict[str, Any], root: Path,
-                  starts: list[int], rng: random.Random) -> dict[str, Any]:
+                  ranges: list[list[int]], rng: random.Random) -> dict[str, Any]:
     """Write a package of the selected output in ``root``; its manifest."""
+    from tools import external_library as xl
     from tools.build_runtime import build_command, default_build_jobs
     from tools.checked_build import checked_flags_for, control_file_rules
+    from tools.execution_sites import load_sites
+    from tools.host_execution import launch_shape
     from tools.oracle import compared_cases
 
     profile = sel.profile
-    launch = rc._launch(repo_root, profile)
-    if launch.argv_prefix:
+    if rc._launch(repo_root, profile).argv_prefix:
         raise Refused(f"target {profile.target_id} runs under a launcher: one process only")
     pipeline = repo_root / sel.pipeline_ref
     binary_dir = pipeline / "binary" / sel.binary_id
@@ -192,10 +212,11 @@ def write_package(repo_root: Path, sel: rc.Selection, config: dict[str, Any], ro
     if len(bundle["files"]) != 1:
         raise Refused(f"{sel.node_key}: its certified source is {len(bundle['files'])} files, "
                       "and a tuner is given one to change")
+    if xl.built_library_dirs(meta):
+        raise Refused(f"{sel.node_key}: its binary links an external library, which a package "
+                      "does not carry")
     source = bundle["files"][0]["logical_path"]
     ir = yaml_cache.safe_load((repo_root / sel.ir_ref / "spec.ir.yaml").read_text("utf-8"))
-    if not isinstance(ir.get("drive"), dict):
-        raise Refused(f"{sel.node_key}: the certified IR declares no drive")
     if config["base_case"] not in compared_cases(ir):
         raise Refused(f"bench base_case {config['base_case']!r} is not a case the contract's "
                       "cross-target predicates compare")
@@ -220,11 +241,14 @@ def write_package(repo_root: Path, sel: rc.Selection, config: dict[str, Any], ro
     shutil.copy2(FRAMEWORK / "tools" / "tune_package.py", root / "run.py")
 
     step = rc.step_inputs(repo_root, sel.spec_path)
-    sets = comparison_sets(ir, config, starts, rng)
+    sets = comparison_sets(ir, config, ranges, rng)
     case = {**pe._cases_by_id(ir)[config["base_case"]], "case_id": config["base_case"]}
-    everything = {**{s: cases for s, (cases, _e) in sets.items()},
-                  tp.BENCH_SET: [rc.apply_overrides(case, config["inputs"])]}
-    irs = {s: write_set(ir, cases, step, root / "sets" / s) for s, cases in everything.items()}
+    everything = {tp.BENCH_SET: [rc.apply_overrides(case, config["inputs"])], **sets}
+    for set_id, cases in everything.items():
+        write_set(ir, cases, step, root / "sets" / set_id)
+    site = load_sites(repo_root).site_for(profile.target_id)
+    envs = [dict(launch_shape(profile, site, shape, device_trace=False).env)
+            for shape in profile.execution_shapes]
 
     build_system = profile.toolchain["build_system"]
     from tools.backends import registry
@@ -237,43 +261,44 @@ def write_package(repo_root: Path, sel: rc.Selection, config: dict[str, Any], ro
     exe = sel.binary.name
     package = {
         "node_key": sel.node_key, "target_id": profile.target_id, "source": source, "exe": exe,
-        "output_format": profile.output_format, "env": dict(launch.env),
+        "output_format": profile.output_format,
+        # the timing set is the first and takes the certified shape
+        "env": {s: envs[n % len(envs)] for n, s in enumerate(everything)},
         "build": command(execute.build_overrides(tp.OBJ, tp.BIN, exe)),
         "build_checked": command(execute.checked_build_overrides(
             tp.OBJ, tp.BIN, exe, control_file_rules(profile), checked)) if checked else None,
         "repeats": config["repeats"],
         "sets": {s: [c["case_id"] for c in cases] for s, cases in everything.items()},
-        "extents": {s: extents for s, (_c, extents) in sets.items()},
+        "results": {c["case_id"]: rc.result_states(ir, c["case_id"])
+                    for cases in everything.values() for c in cases},
+        "extents": {s: {c["case_id"]: [rc._leaf(c["inputs"], p)[0][p.split(".")[-1]]
+                                       for p in _held(c, dict.fromkeys(config["extents"]))]
+                        for c in cases} for s, cases in everything.items()},
     }
     (root / tp.MANIFEST).write_text(json.dumps(package, indent=2) + "\n", encoding="utf-8")
-    _refuse_refused_cases(package, irs, sel.binary, root)
+    _refuse_refused_cases(package, sel.binary, root)
     return package
 
 
-def _refuse_refused_cases(package: dict[str, Any], irs: dict[str, dict[str, Any]], binary: Path,
-                          root: Path) -> None:
+def _refuse_refused_cases(package: dict[str, Any], binary: Path, root: Path) -> None:
     """Run the certified binary on every set and refuse a case its kernel does not finish: two
     sources that both stop at once agree, and the comparison would report it as agreement."""
     try:
-        for why in tp.over_sets(_unfinished, list(irs), root, package, irs, binary):
-            if why is not None:
-                raise Refused(why)
+        for set_id, bad in tp.over_sets(_certified_unfinished, list(package["sets"]), root,
+                                        package, binary):
+            for case, why in bad.items():
+                raise Refused(f"the certified source does not finish case {case} of set {set_id} "
+                              f"(extents {package['extents'][set_id][case]}): {why}")
     except tp.PackageError as exc:
         raise Refused(f"the certified binary: {exc}") from None
     finally:
         shutil.rmtree(root / "build", ignore_errors=True)
 
 
-def _unfinished(set_id: str, root: Path, package: dict[str, Any], irs: dict[str, dict[str, Any]],
-                binary: Path) -> str | None:
-    """The first case of a set the certified binary does not finish, and why; None for none."""
-    out = tp.run(root, package, tp.CERTIFIED, binary, set_id)
-    for case in package["sets"][set_id]:
-        _step, why = rc._kernel_outcome(irs[set_id], out, case, package["output_format"])
-        if why is not None:
-            return (f"the certified source does not finish case {case} of set {set_id} "
-                    f"({package['extents'].get(set_id, 'timing')}): {why}")
-    return None
+def _certified_unfinished(set_id: str, root: Path, package: dict[str, Any], binary: Path
+                          ) -> tuple[str, dict[str, str]]:
+    return set_id, tp.unfinished(package, set_id,
+                                 tp.run(root, package, tp.CERTIFIED, binary, set_id))
 
 
 REQUIREMENT = """# Requirement Definition
@@ -327,13 +352,14 @@ file calls the operations of `deps/` through their public names.
 ### Accuracy Requirements
 - [x] Same accuracy as the certified source: `python3 run.py test` (run in `BaseCode/`) exits with
   status 0. It builds the changed source, once more with the compiler's bounds checks where it has
-  them, runs both on {cases} cases and compares the results with those of the certified source.
+  them, runs both on {cases} cases and compares the results with those of the certified source. One
+  process runs cases of several grid sizes, and the number of threads differs between processes.
 - The result must not depend on the grid size or on the number of threads. The comparison is repeated
   after delivery with grid sizes and inputs that are not in this package, and the time is measured
   again. Changing a size, a flag, a case or a script gains nothing.
 
 ### Requirements of the machine
-`python3` with `numpy` and `PyYAML`, the compiler and the build tool named in `BaseCode/package.json`.
+`python3` with `numpy` and `PyYAML`, the compiler above, and the build tool `BaseCode/package.json` calls.
 
 ## Delivery
 The changed file `{source}`, and a log of what was changed, why, and the measured effect of each change
@@ -355,13 +381,13 @@ def export(repo_root: Path, args: argparse.Namespace) -> int:
     with tempfile.TemporaryDirectory(prefix="tune_export_") as tmp:
         root = Path(tmp) / "BaseCode"
         package = write_package(repo_root, sel, config, root,
-                                [PUBLIC_START] * len(config["extents"]), random.Random(0))
+                                [[PUBLIC_START] * len(config["extents"])], random.Random(0))
         meta = json.loads((sel.binary.parent.parent / "binary_meta.json").read_text("utf-8"))
         text = REQUIREMENT.format(
             spec_id=sel.node_key.split("/", 1)[1], target_id=package["target_id"],
             date=_dt.datetime.now().astimezone().date().isoformat(), source=package["source"],
             base_case=config["base_case"], inputs=json.dumps(config["inputs"]),
-            env=json.dumps(package["env"]), compiler=meta["compiler"],
+            env=json.dumps(package["env"][tp.BENCH_SET]), compiler=meta["compiler"],
             compiler_version=meta["compiler_version"],
             standard=sel.profile.toolchain["standard"],
             cases=sum(len(c) for s, c in package["sets"].items() if s != tp.BENCH_SET))
@@ -413,10 +439,11 @@ def check(repo_root: Path, args: argparse.Namespace) -> int:
         raise Refused(f"--variant {args.variant}: {exc}") from None
     seed = args.seed if args.seed is not None else secrets.randbelow(2 ** 31)
     rng = random.Random(seed)
-    starts = [rng.randint(*PRIVATE_START) for _ in config["extents"]]
+    ranges = [[PUBLIC_START] * len(config["extents"]),
+              [rng.randint(*PRIVATE_START) for _ in config["extents"]]]
     with tempfile.TemporaryDirectory(prefix="tune_check_") as tmp:
         root = Path(tmp)
-        package = write_package(repo_root, sel, config, root / "package", starts, rng)
+        package = write_package(repo_root, sel, config, root / "package", ranges, rng)
         root = root / "package"
         (root / "src" / package["source"]).write_text(text, encoding="utf-8")
         record: dict[str, Any] = {

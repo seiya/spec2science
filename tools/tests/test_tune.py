@@ -169,17 +169,46 @@ class TuneTest(unittest.TestCase):
         rc_, result = self.run_package(package, "test", MODEL)
         # `twin` is `m0` at the set's extent, so each set runs two of the three cases
         self.assertEqual((rc_, result), (0, {"cases": 16, "disagree": {}, "largest": 0.0}))
-        # wrong at one extent, which is the first set's, and between the contract's amplitudes 1
-        # and 4, where the inputs the other sets draw are
+        # wrong between the contract's amplitudes 1 and 4, where the inputs the other sets draw
+        # are, and in the first set at its first extent, which one of its two cases has
         rc_, result = self.run_package(package, "test", variant(
-            "if (nx == 16 .or. (u(1) > 2.05_dp .and. u(1) < 4.05_dp)) u(1) = 0.0_dp"))
+            "if ((u(1) < 1.3_dp .and. nx == 8) .or. (u(1) > 2.05_dp .and. u(1) < 4.05_dp)) &\n"
+            "      u(1) = 0.0_dp"))
         self.assertEqual(rc_, 1)
-        self.assertEqual({k.split()[1] for k in result["disagree"]}, {f"s{n}" for n in range(8)})
+        # (a predicate names its first failing case)
+        self.assertEqual({tuple(k.split()[1:]) for k in result["disagree"]},
+                         {(f"s{n}", "m0") for n in range(8)})
         self.assertGreater(result["largest"], 1.0)
         rc_, result = self.run_package(
-            package, "test", variant("if (nx == 20) u(nx + 1) = u(nx + 1)"))
+            package, "test", variant("if (nx == 12) u(nx + 1) = u(nx + 1)"))
         self.assertEqual(rc_, 2)
-        self.assertIn("variant_checked: the run on set s4", result)
+        self.assertIn("variant_checked: the run on set s3", result)
+
+    def test_what_one_process_of_one_size_and_shape_does_not_show(self) -> None:
+        package = self.export()
+        # a work array that keeps its first size
+        rc_, result = self.run_package(package, "test", variant(
+            "block\n real(dp), allocatable, save :: kept(:)\n"
+            " if (.not. allocated(kept)) allocate(kept(nx))\n"
+            " if (size(kept) /= nx) u(1) = 0.0_dp\n end block"))
+        self.assertEqual((rc_, len({k.split()[1] for k in result["disagree"]})), (1, 8))
+        # a loop split for the certified thread count: the profile's sweep names 2 and 3 as well
+        rc_, result = self.run_package(package, "test", variant(
+            "block\n integer, external :: omp_get_max_threads\n"
+            " if (omp_get_max_threads() == 3) u(1) = 0.0_dp\n end block"))
+        self.assertEqual((rc_, {k.split()[1] for k in result["disagree"]}), (1, {"s1", "s4", "s7"}))
+
+    def test_a_kernel_that_says_it_failed_disagrees(self) -> None:
+        # a contract whose comparison does not see the state a refused last step leaves
+        self.ir["io_contract"]["predicates"][0]["expr"] = (
+            "0.0 * maxabs(final.u - comparand.final.u)")
+        source = MODEL.replace("    if (mode == 1 .and. stepno == 2) then\n",
+                               "    if (stepno == 3) ok = .false.\n"
+                               "    if (mode == 1 .and. stepno == 2) then\n")
+        self.assertNotEqual(source, MODEL)
+        rc_, result = self.run_package(self.export(), "test", source)
+        self.assertEqual((rc_, len(result["disagree"]), result["largest"]), (1, 32, 0.0))
+        self.assertEqual(set(result["disagree"].values()), {"ok not true in the final capture"})
 
     def test_a_source_that_cuts_the_timing_case_short_has_no_speedup(self) -> None:
         package = self.export()
@@ -205,27 +234,33 @@ class TuneTest(unittest.TestCase):
 
     # ------------------------------------------------------------------ the cases
 
-    def sets(self, starts: list[int], extents: list[str]) -> Any:
+    def sets(self, ranges: list[list[int]], extents: list[str]) -> Any:
         config = copy.deepcopy(CONFIG)
         config["compare"]["extents"] = extents
         for case in self.ir["case"]["test_case_set"]:
             case["inputs"]["grid"]["ny"] = 7
         read = tune.read_config(self.args(config).config)
         with mock.patch.object(tune, "EXTENT_SETS", 32):
-            return tune.comparison_sets(self.ir, read, starts, random.Random(1))
+            return tune.comparison_sets(self.ir, read, ranges, random.Random(1))
 
     def test_every_remainder_occurs_and_the_directions_do_not_move_together(self) -> None:
-        sets = self.sets([16, 16], ["grid.nx", "grid.ny"])
-        nx, ny = ([e[p] for _c, e in sets.values()] for p in ("grid.nx", "grid.ny"))
-        self.assertEqual((sorted(nx), sorted(ny)), (list(range(16, 48)),) * 2)
-        self.assertGreater(len({a - b for a, b in zip(nx, ny)}), 8)
-        self.assertGreater(tune.PRIVATE_START[0], max(nx))
+        sets = self.sets([[8, 8], [40, 50]], ["grid.nx", "grid.ny"])
+        self.assertEqual(len(sets), 64)
+        for case in range(2):
+            grids = [cases[case]["inputs"]["grid"] for cases in sets.values()]
+            for path, second in (("nx", 40), ("ny", 50)):
+                self.assertEqual(sorted(g[path] for g in grids),
+                                 [*range(8, 40), *range(second, second + 32)])
+            self.assertGreater(len({g["nx"] - g["ny"] for g in grids[:32]}), 8)
+        for cases in sets.values():   # one process meets more than one size
+            self.assertGreater(len({c["inputs"]["grid"]["nx"] for c in cases}), 1)
+        self.assertGreaterEqual(tune.PRIVATE_START[0], tune.PUBLIC_START + tune.EXTENT_SETS)
 
     def test_the_first_set_keeps_the_contract_s_values(self) -> None:
-        sets = self.sets([16], ["grid.nx"])
-        amps = [[c["inputs"]["amp"] for c in cases] for cases, _e in sets.values()]
+        sets = self.sets([[8]], ["grid.nx"])
+        amps = [[c["inputs"]["amp"] for c in cases] for cases in sets.values()]
         self.assertEqual(amps[0], [1.0, 4.0])
-        self.assertEqual({c["inputs"]["every"] for cases, _e in sets.values() for c in cases}, {0})
+        self.assertEqual({c["inputs"]["every"] for cases in sets.values() for c in cases}, {0})
         drawn = [a for row in amps[1:] for a in row]
         self.assertTrue(all(2.0 <= a <= 3.0 for a in drawn))
         self.assertEqual(len(set(drawn)), len(drawn))
@@ -235,7 +270,7 @@ class TuneTest(unittest.TestCase):
         predicates[0]["target_cases"] = ["m0", "other"]
         predicates.append({**predicates[0], "target_cases": ["twin"],
                            "expr": "maxabs(final.w - comparand.final.w)"})
-        cases, _extents = self.sets([16], ["grid.nx"])["s0"]
+        cases = self.sets([[8]], ["grid.nx"])["s0"]
         self.assertEqual([c["case_id"] for c in cases], ["m0", "twin", "other"])
 
     def test_a_planned_case_is_not_mapped_onto_observation_times(self) -> None:
@@ -245,11 +280,20 @@ class TuneTest(unittest.TestCase):
         (_ir, case, given, _dt), _kw = plan.call_args
         self.assertEqual((case, given.mapped, given.observations), ("m0", {}, {}))
 
+    def test_a_real_input_written_as_an_integer_varies(self) -> None:
+        for case in self.ir["case"]["test_case_set"]:
+            case["inputs"]["amp"] = int(case["inputs"]["amp"])
+        amps = [c["inputs"]["amp"] for cases in self.sets([[8]], ["grid.nx"]).values()
+                for c in cases]
+        self.assertEqual(amps[:2], [1, 4])
+        self.assertTrue(all(2.0 <= a <= 3.0 for a in amps[2:]))
+
     def test_refusals(self) -> None:
         def config(section: str, **kw: Any) -> dict[str, Any]:
             return {**CONFIG, section: {**CONFIG[section], **kw}}
         self.refused("not the shape", config("compare", sizes=[]))
         self.refused("not the shape", config("bench", repeats=0))
+        self.refused("not the shape", config("bench", repeats=2.5))
         self.refused("no case of the IR holds .*grid.nz", config("compare", extents=["grid.nz"]))
         self.refused("not a case the contract", config("bench", base_case="m9"))
         self.bundle([SOURCE, "more.f90"])
@@ -258,9 +302,18 @@ class TuneTest(unittest.TestCase):
         launch = mock.Mock(argv_prefix=("run",))
         with mock.patch.object(tune.rc, "_launch", return_value=launch):
             self.refused("under a launcher")
+        with mock.patch("tools.external_library.built_library_dirs", return_value=("/lib",)):
+            self.refused("links an external library")
         # mode 1 refuses its third step: both sources would stop at once and agree
+        self.refused("does not finish case m0 of set bench", config("bench", inputs={"mode": 1}))
         self.ir["case"]["test_case_set"][2]["inputs"]["mode"] = 1
         self.refused("does not finish case other of set s0")
+
+    def test_a_refusal_ends_with_status_2(self) -> None:
+        with mock.patch("sys.stderr"):
+            self.assertEqual(tune.main(["export", "toy", "--target", "fortran_cpu", "--config",
+                                        str(self.tmp / "none.yaml"), "--out",
+                                        str(self.tmp / "out")]), 2)
 
     # ------------------------------------------------------------------ the check
 
@@ -271,8 +324,13 @@ class TuneTest(unittest.TestCase):
         self.assertGreater(record["timing"]["speedup"], 0)
         self.assertEqual((trial / SOURCE).read_text(), MODEL)
         self.assertEqual(record["variant"]["sha256"], record["certified_sha256"])
-        extents = [e["grid.nx"] for e in record["extents"].values()]
-        self.assertGreaterEqual(min(extents), tune.PRIVATE_START[0])
+        sizes = [n for s, cases in record["extents"].items() if s != "bench"
+                 for (n,) in cases.values()]
+        self.assertEqual(min(sizes), tune.PUBLIC_START)
+        self.assertGreaterEqual(max(sizes), tune.PRIVATE_START[0])
+        self.assertEqual({env["OMP_NUM_THREADS"] for env in record["launch_env"].values()},
+                         {"2", "3", "4"})
+        self.assertEqual(record["launch_env"]["bench"]["OMP_NUM_THREADS"], "4")
         # the same seed is the same cases, and a wrong source is not timed
         rc_, second, wrong = self.check(variant("if (mod(nx, 8) == 1) u(nx) = 0.0_dp"), seed=5)
         self.assertEqual((rc_, wrong["status"], wrong["timing"]), (1, "disagree", None))

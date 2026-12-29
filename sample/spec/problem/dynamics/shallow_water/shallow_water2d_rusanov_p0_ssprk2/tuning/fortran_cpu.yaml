@@ -11,6 +11,7 @@ compare:
     x_c_fraction: [0.0, 1.0]
     y_c_fraction: [0.0, 1.0]
 bench:
-  base_case: swe2d_flat_ref_n032_sx000_sy000_dts100
+  # An oblique wave over the topography: no field is zero or uniform in a direction.
+  base_case: swe2d_ref_n032_sx000_sy000_dts100
   inputs: {grid.nx: 256, grid.ny: 256, history.every: 0}
   repeats: 5

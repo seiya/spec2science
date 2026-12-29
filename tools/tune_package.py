@@ -14,8 +14,9 @@ calls it on a package of its own, which the tuner never saw. It reads the packag
   second also with the compiler's bounds checks when the target has them, runs each on every
   case set under `sets/`, and judges the captures with the contract's own cross-target
   predicates, the certified source's captures standing as the comparand (issue #900). A case in
-  which nothing could be compared disagrees. Exit 0 when every case agrees, 1 when one does
-  not, 2 when a source does not build or a run does not end with status 0.
+  which nothing could be compared disagrees, as does one whose kernel says it failed. Exit 0
+  when every case agrees, 1 when one does not, 2 when a source does not build or a run does not
+  end with status 0.
 - `bench` runs the two sources in turn on the one timing case, `repeats` times each, reads the
   time the harness records, and judges the last runs' captures as `test` does: a source that
   stops early is not fast. Same exit statuses.
@@ -84,7 +85,7 @@ def run(root: Path, package: dict[str, Any], label: str, binary: Path, set_id: s
         out.joinpath(*parts).mkdir(parents=True)
     argv = [str(binary), "--cases", str(root / "sets" / set_id / pe.CASES_ARGUMENT_BASENAME),
             *package["sets"][set_id]]
-    done = subprocess.run(argv, cwd=out, env={**os.environ, **package["env"]},
+    done = subprocess.run(argv, cwd=out, env={**os.environ, **package["env"][set_id]},
                           capture_output=True, text=True, errors="replace", check=False)
     if done.returncode:
         raise PackageError(f"{label}: the run on set {set_id} ended with status "
@@ -92,17 +93,35 @@ def run(root: Path, package: dict[str, Any], label: str, binary: Path, set_id: s
     return out
 
 
+def unfinished(package: dict[str, Any], set_id: str, out: Path) -> dict[str, str]:
+    """{case of a set whose kernel did not finish it: why}: a kernel that refuses a case ends with
+    status 0 and leaves its result false (`run_configuration._kernel_outcome`)."""
+    store = capture_store.store(package["output_format"])
+    bad = {}
+    for case in package["sets"][set_id]:
+        try:
+            doc = store.read_record(capture_store.snapshot_dir(out), capture_store.FINAL, case)
+        except capture_store.CaptureError as exc:
+            bad[case] = f"no readable final capture ({exc})"
+            continue
+        false = [name for name in package["results"][case] if doc.get(name) != 1]
+        if false:
+            bad[case] = f"{', '.join(false)} not true in the final capture"
+    return bad
+
+
 def disagreements(root: Path, package: dict[str, Any], set_id: str, reference: Path,
                   variant: Path) -> tuple[dict[str, str], float]:
     """({case: why it disagrees}, the largest value a predicate took) over a set's cases; of the
-    cases one predicate fails, the first alone is named."""
+    cases one predicate fails, the first alone is named. The certified kernel finished every case
+    (`tools/tune.py` refuses to write a package otherwise)."""
     ir = json.loads((root / "sets" / set_id / "ir.json").read_text(encoding="utf-8"))
     fmt = package["output_format"]
     comparand = pe.ComparandEvidence(target_id=CERTIFIED, pipeline_ref="", run_id="",
                                      run_dir=reference, output_format=fmt)
     records = pe.evaluate_primary_predicates(
         ir, variant, output_format=fmt, comparands=[comparand], cross_target_only=True)
-    bad: dict[str, str] = {}
+    bad = unfinished(package, set_id, variant)
     worst = 0.0
     compared = set()
     for record in records:   # a predicate stops at its first failing case
