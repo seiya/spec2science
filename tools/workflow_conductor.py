@@ -479,17 +479,19 @@ def _oracle_disagreement_report(check: dict[str, Any]) -> str:
 
 #: How each level of the failed-test notice bounds a failed case (issue #816 W-4a, round 1): the
 #: characters of the case's `inputs` it shows, and the unsatisfied predicates it lists. The
-#: notice takes the first level that fits `_EXECUTE_EXCERPT_MAX_CHARS`: the first cuts nothing
-#: that could fit, because the generator reads no test contract to look a cut part up in. A
-#: failed test's id and clause and each failed case's id, with one predicate and its value, are
-#: kept while they fit: a case's `inputs` can be megabytes, and a cut of the joined block's tail
-#: dropped the tests it named first. When even they do not fit, each failed test keeps one case
-#: and the rest are counted; then the first tests keep theirs and the others their id line
-#: alone; and only when the id lines alone do not fit are the last ones counted.
+#: notice takes the first level that fits `_EXECUTE_EXCERPT_MAX_CHARS`: the first cuts no
+#: input, `bind` or predicate that could fit, because the generator reads no test contract to
+#: look a cut part up in. A failed test's id and clause and each failed case's id, with one
+#: predicate and its value, are kept while they fit: a case's `inputs` can be megabytes, and a
+#: cut of the joined block's tail dropped the tests it named first. When even they do not fit,
+#: each failed test keeps one case and the rest are counted; then the first tests keep theirs
+#: and the others their id line alone; and only when the id lines alone do not fit are the last
+#: ones counted.
 _NOTICE_CASE_LEVELS: tuple[tuple[int, int], ...] = (
     (_EXECUTE_EXCERPT_MAX_CHARS, _EXECUTE_EXCERPT_MAX_CHARS), (400, 3), (100, 1), (0, 1))
-#: The characters of each member of a case the line on a failed run shows: that line stands in a
-#: longer report, whose other lines need the room (`_failed_run_case_line`).
+#: The characters of each member of a case the line on a failed run shows where it stands in a
+#: longer report, whose other lines need the room, or where the whole is over the cap
+#: (`_failed_run_case_line`).
 _RUN_NOTICE_FIELD_MAX_CHARS = 400
 #: The members of a contract's case the notice shows, each bounded as `inputs` is.
 _NOTICE_CASE_FIELDS = ("inputs", "initial_state", "restart", "derived")
@@ -540,10 +542,11 @@ def _exit_status(return_code: Any) -> str:
 
 
 def _failed_run_case_line(ir: Any, case_id: str | None, *, case_known: bool = True,
-                          fields: bool = True, continuation: bool = False) -> str:
+                          fields: bool = True, continuation: bool = False,
+                          field_max: int = _RUN_NOTICE_FIELD_MAX_CHARS) -> str:
     """What the host establishes of where a failed run stopped, for a notice a Generate repair
     is handed: the first of its cases with no final record and, with `fields`, what the contract
-    evaluates that case from, each member cut to `_RUN_NOTICE_FIELD_MAX_CHARS`.
+    evaluates that case from, each member cut to `field_max`.
     `None` is a run every case of which wrote its final record, and `case_known` False a run
     whose directory the host did not read. It says "the first case with no final record", not
     the case the run ended in: a build-system re-run can exit before the binary starts, and
@@ -560,7 +563,7 @@ def _failed_run_case_line(ir: Any, case_id: str | None, *, case_known: bool = Tr
     if not fields:
         return line
     shown = _notice_case_fields(ir).get(case_id) or {"inputs": None}
-    return line + ": " + "; ".join(f"{k} {_notice_bounded(v, _RUN_NOTICE_FIELD_MAX_CHARS)}"
+    return line + ": " + "; ".join(f"{k} {_notice_bounded(v, field_max)}"
                                    for k, v in shown.items())
 
 
@@ -578,12 +581,15 @@ def _runtime_error_notice(ir: Any, case_id: str | None, *, return_code: Any, err
     not in it: the certifying run is handed every base case, and what the candidate prints there
     could carry another case's inputs back to its repair; the operator reads it in the substep's
     returned stderr (`dialogs/deterministic.stderr.log`; the command log records no output). The
-    whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: the case's fields are bounded each,
-    and the reason, last, is cut to what they leave."""
-    lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated.",
-             "  " + _failed_run_case_line(ir, case_id, case_known=case_known,
-                                          continuation=continuation)]
+    whole is under `_EXECUTE_EXCERPT_MAX_CHARS`: nothing is cut when it fits; otherwise the
+    case's fields are bounded each, and the reason, last, is cut to what they leave."""
     reason = f"  {error}" if error else f"  {_exit_status(return_code)}"
+    for field_max in (_EXECUTE_EXCERPT_MAX_CHARS, _RUN_NOTICE_FIELD_MAX_CHARS):
+        lines = [f"{_RUNTIME_ERROR_MARKER} the run ended before any predicate could be evaluated.",
+                 "  " + _failed_run_case_line(ir, case_id, case_known=case_known,
+                                              continuation=continuation, field_max=field_max)]
+        if len("\n".join([*lines, reason])) <= _EXECUTE_EXCERPT_MAX_CHARS:
+            break
     room = _EXECUTE_EXCERPT_MAX_CHARS - len("\n".join(lines)) - 1
     if len(reason) > room:
         cut = f" ... [cut, {len(reason) - 2} characters]"
@@ -620,8 +626,8 @@ def _failed_test_notice(ir: Any, verdict_doc: Mapping[str, Any]) -> str:
     generator reads the specification; what it is told of the contract is where its source
     fails, and no more (`docs/design/three_phase_workflow.md` §Repair and routes).
 
-    The notice is bounded per case, not by its tail (`_NOTICE_CASE_LEVELS`): it is whole when it
-    fits; otherwise what it shows of a case's `inputs` and how many of its predicates shrink until
+    The notice is bounded per case, not by its tail (`_NOTICE_CASE_LEVELS`): when it fits, a
+    long reason alone is cut (`_NOTICE_REASON_MAX_CHARS`); otherwise what it shows of a case's `inputs` and how many of its predicates shrink until
     it does, and every failed test is still named unless the id lines alone are over the cap."""
     io = ir.get("io_contract") if isinstance(ir, dict) else None
     tests = io.get("tests") if isinstance(io, dict) else None

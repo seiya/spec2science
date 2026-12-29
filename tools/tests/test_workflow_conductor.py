@@ -2977,6 +2977,16 @@ class RuntimeErrorNoticeTests(unittest.TestCase):
         self.assertIn(json.dumps(7.25e-11), control)
         self.assertIn("t_conservation", control)
 
+    def test_nothing_is_cut_from_a_notice_that_fits_the_cap(self) -> None:
+        field = {"h": "x" * 2 * wc._RUN_NOTICE_FIELD_MAX_CHARS}
+        ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"n": 3},
+                                          "initial_state": field}]}}
+        notice = wc._runtime_error_notice(ir, "a", return_code=2, error=None)
+        self.assertIn(f"initial_state {json.dumps(field)}", notice)
+        self.assertNotIn("[cut, ", notice)
+        # The same line inside a longer report keeps its bound.
+        self.assertIn("[cut, ", wc._failed_run_case_line(ir, "a"))
+
     def test_it_is_bounded_whatever_the_case_holds(self) -> None:
         ir = {"case": {"test_case_set": [{"case_id": "a", "inputs": {"field": [0.5] * 50000},
                                           "initial_state": {"h": "x" * 9000},
