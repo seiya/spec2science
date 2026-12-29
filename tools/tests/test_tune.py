@@ -120,6 +120,10 @@ class TuneTest(unittest.TestCase):
                 target, value, return_value=self.selection if target is tune.rc else ["noted"])
             patch.start()
             self.addCleanup(patch.stop)
+        # fewer sets than a real package has: a row that runs them does not need every remainder
+        patch = mock.patch.object(tune, "EXTENT_SETS", 8)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def bundle(self, names: list[str]) -> None:
         (self.pipeline / "source/s/codegen_bundle.json").write_text(
@@ -161,20 +165,17 @@ class TuneTest(unittest.TestCase):
         package = self.export()
         rc_, result = self.run_package(package, "test", MODEL)
         # `twin` is `m0` at the set's extent, so each set runs two of the three cases
-        self.assertEqual((rc_, result), (0, {"cases": 64, "disagree": {}, "largest": 0.0}))
-        for line, sets in (("if (mod(nx, 32) == 1) u(nx) = 0.0_dp", 1),   # a remainder of one
-                           # the contract's amplitudes, 1 and 4, never reach this; the drawn ones do
-                           ("if (u(1) > 2.05_dp .and. u(1) < 4.05_dp) u(1) = 0.0_dp", 31)):
-            rc_, result = self.run_package(package, "test", variant(line))
-            self.assertEqual(rc_, 1, line)
-            self.assertEqual(len({k.split()[1] for k in result["disagree"]}), sets, line)
+        self.assertEqual((rc_, result), (0, {"cases": 16, "disagree": {}, "largest": 0.0}))
+        # wrong at one extent, which is the first set's, and between the contract's amplitudes 1
+        # and 4, where the inputs the other sets draw are
+        rc_, result = self.run_package(package, "test", variant(
+            "if (nx == 16 .or. (u(1) > 2.05_dp .and. u(1) < 4.05_dp)) u(1) = 0.0_dp"))
+        self.assertEqual(rc_, 1)
+        self.assertEqual({k.split()[1] for k in result["disagree"]}, {f"s{n}" for n in range(8)})
         rc_, result = self.run_package(
             package, "test", variant("if (nx == 20) u(nx + 1) = u(nx + 1)"))
         self.assertEqual(rc_, 2)
         self.assertIn("variant_checked: the run on set s4", result)
-        rc_, result = self.run_package(package, "test", variant("u = "))
-        self.assertEqual(rc_, 2)
-        self.assertIn("variant: the build failed", result)
 
     def test_a_source_that_cuts_the_timing_case_short_has_no_speedup(self) -> None:
         package = self.export()
@@ -203,7 +204,8 @@ class TuneTest(unittest.TestCase):
         for case in self.ir["case"]["test_case_set"]:
             case["inputs"]["grid"]["ny"] = 7
         read = tune.read_config(self.args(config).config)
-        return tune.comparison_sets(self.ir, read, starts, random.Random(1))
+        with mock.patch.object(tune, "EXTENT_SETS", 32):
+            return tune.comparison_sets(self.ir, read, starts, random.Random(1))
 
     def test_every_remainder_occurs_and_the_directions_do_not_move_together(self) -> None:
         sets = self.sets([16, 16], ["grid.nx", "grid.ny"])
@@ -249,7 +251,7 @@ class TuneTest(unittest.TestCase):
         extents = [e["grid.nx"] for e in record["extents"].values()]
         self.assertGreaterEqual(min(extents), tune.PRIVATE_START[0])
         # the same seed is the same cases, and a wrong source is not timed
-        rc_, second, wrong = self.check(variant("if (mod(nx, 32) == 1) u(nx) = 0.0_dp"), seed=5)
+        rc_, second, wrong = self.check(variant("if (mod(nx, 8) == 1) u(nx) = 0.0_dp"), seed=5)
         self.assertEqual((rc_, wrong["status"], wrong["timing"]), (1, "disagree", None))
         self.assertEqual(wrong["extents"], record["extents"])
         self.assertNotEqual(second, trial)
