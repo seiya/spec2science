@@ -41,7 +41,7 @@ all: ; cd $(OBJDIR) && gfortran $(FFLAGS) harness_fortran_cpu_model.f90 $(CURDIR
 $(CURDIR)/drv_toy_runner.f90 -o $(BINDIR)/$(BIN)
 """
 CONFIG = {"compare": {"extents": ["grid.nx"], "set": {"every": 0}, "vary": {"amp": [2.0, 3.0]}},
-          "bench": {"base_case": "m0", "inputs": {"grid.nx": 100}, "repeats": 1}}
+          "bench": {"base_case": "m0", "inputs": {"grid.nx": 100}, "repeats": 2}}
 
 
 def toy_ir() -> dict[str, Any]:
@@ -147,7 +147,10 @@ class TuneTest(unittest.TestCase):
 
     def run_package(self, package: Path, command: str, source: str) -> tuple[int, Any]:
         (package / "src" / SOURCE).write_text(source)
-        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        other = self.tmp / "other"   # another package named `tools` on the tuner's machine
+        (other / "tools").mkdir(parents=True, exist_ok=True)
+        (other / "tools/__init__.py").touch()
+        env = {**os.environ, "PYTHONPATH": str(other)}
         done = subprocess.run([sys.executable, str(package / "run.py"), command], cwd="/",
                               env=env, capture_output=True, text=True, check=False)
         return done.returncode, json.loads(done.stdout) if done.stdout else done.stderr
@@ -172,6 +175,7 @@ class TuneTest(unittest.TestCase):
             "if (nx == 16 .or. (u(1) > 2.05_dp .and. u(1) < 4.05_dp)) u(1) = 0.0_dp"))
         self.assertEqual(rc_, 1)
         self.assertEqual({k.split()[1] for k in result["disagree"]}, {f"s{n}" for n in range(8)})
+        self.assertGreater(result["largest"], 1.0)
         rc_, result = self.run_package(
             package, "test", variant("if (nx == 20) u(nx + 1) = u(nx + 1)"))
         self.assertEqual(rc_, 2)
@@ -181,7 +185,10 @@ class TuneTest(unittest.TestCase):
         package = self.export()
         rc_, result = self.run_package(package, "bench", MODEL)
         self.assertEqual((rc_, result["disagree"]), (0, {}))
-        self.assertGreater(result["speedup"], 0)
+        median = result["median"]
+        self.assertEqual({label: len(t) for label, t in result["seconds"].items()},
+                         {"certified": 2, "variant": 2})
+        self.assertEqual(result["speedup"], median["certified"] / median["variant"])
         rc_, result = self.run_package(package, "bench", variant("if (nx == 100) return"))
         self.assertEqual((rc_, list(result["disagree"]), result["speedup"]), (1, ["m0"], None))
 
@@ -221,6 +228,21 @@ class TuneTest(unittest.TestCase):
         drawn = [a for row in amps[1:] for a in row]
         self.assertTrue(all(2.0 <= a <= 3.0 for a in drawn))
         self.assertEqual(len(set(drawn)), len(drawn))
+
+    def test_two_cases_judged_apart_are_two(self) -> None:
+        predicates = self.ir["io_contract"]["predicates"]
+        predicates[0]["target_cases"] = ["m0", "other"]
+        predicates.append({**predicates[0], "target_cases": ["twin"],
+                           "expr": "maxabs(final.w - comparand.final.w)"})
+        cases, _extents = self.sets([16], ["grid.nx"])["s0"]
+        self.assertEqual([c["case_id"] for c in cases], ["m0", "twin", "other"])
+
+    def test_a_planned_case_is_not_mapped_onto_observation_times(self) -> None:
+        step = rc.StepInputs(*[{"x": 1}] * len(rc.StepInputs._fields))
+        with mock.patch.object(tune.rc, "plan_case", side_effect=lambda ir, *_a: (ir, None)) as plan:
+            tune.write_set(self.ir, self.ir["case"]["test_case_set"][:1], step, self.tmp / "set")
+        (_ir, case, given, _dt), _kw = plan.call_args
+        self.assertEqual((case, given.mapped, given.observations), ("m0", {}, {}))
 
     def test_refusals(self) -> None:
         def config(section: str, **kw: Any) -> dict[str, Any]:
