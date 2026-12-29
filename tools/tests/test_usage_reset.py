@@ -309,11 +309,13 @@ class ExchangeTests(unittest.TestCase):
                 return stat.split(") ", 1)[1][:1] != "Z"
             except (ProcessLookupError, FileNotFoundError):
                 return False
+        # The first reading that says gone decides: asked again, a zombie being reaped reads
+        # state `X` for a moment and would count as alive (issue #907).
         settle = threading.Event()
         deadline = time.monotonic() + 5
-        while _alive() and time.monotonic() < deadline:
+        while (alive := _alive()) and time.monotonic() < deadline:
             settle.wait(0.05)
-        self.assertFalse(_alive(), "the descendant outlived the probe")
+        self.assertFalse(alive, "the descendant outlived the probe")
 
     def test_an_interrupted_probe_is_killed_before_the_interruption_propagates(self) -> None:
         """Codex review (round 2): the probe runs in a session of its own, so the driver's
