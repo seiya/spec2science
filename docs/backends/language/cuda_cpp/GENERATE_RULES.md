@@ -107,7 +107,8 @@ sends every case the run covers to the host (a size threshold above them) — is
 since issue #724: the spec-relative review finds a lowering only where it makes a
 returned value wrong. A loop of the model source the plan keeps on the host is the plan's claim,
 like a declared `none`: its reason must be about the loop itself (a carried dependence, a
-reduction, a copy that only reshapes host state), not about a gate or a run in which a kernel did
+reduction, a copy that only reshapes host state) or the lowering specification's recommendation
+(`docs/TUNING_WORKFLOW.md` §5), not about a gate or a run in which a kernel did
 not execute. The
 producer is told the same, and told that a kernel the trace never saw is launched where the cases
 reach it, in blocks of the run's `spec2science::launch_block_size` threads (§7) with a grid computed from
@@ -229,8 +230,7 @@ allocation included, and the lowering specification written from its result may 
 than the default to the producer (§5 there). The compiler flags are fixed, so cross-unit inlining
 by `-dlto` is not among them. A pointwise dependency called
 from a host loop rather than inside a kernel is not one of these shapes: it keeps that loop on
-the host, and §4's rule for a loop the plan keeps on the host applies (its reason is about the
-loop). No gate reads this section. A count of
+the host, and §4's rule for a loop the plan keeps on the host applies. No gate reads this section. A count of
 `cudaMalloc` inside a loop body is easy to dodge and over-refuses a buffer grown on a loop's first
 iteration, and the device trace does not attribute a launch to a loop. The record a reader has is
 the per-kernel `Instances` of `kernel_trace.csv` (`DEVICE_TRACE.md` §4).
